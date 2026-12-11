@@ -40,6 +40,11 @@ import {
   Clock,
   ShieldAlert,
   Wand2,
+  Link2,
+  Image as ImageIcon,
+  Mic,
+  Gift,
+  Radio,
 } from 'lucide-react';
 
 export default function GuildExecutiveOverviewPage() {
@@ -67,6 +72,11 @@ export default function GuildExecutiveOverviewPage() {
     levels: false,
     ai: false,
     schedules: false,
+    invites: false,
+    media: false,
+    tempvoice: false,
+    streams: false,
+    giveaways: false,
   });
 
   const [loading, setLoading] = useState(true);
@@ -121,6 +131,11 @@ export default function GuildExecutiveOverviewPage() {
         checkModule('levels', 'levels', (d) => Boolean(d?.settings?.enabled)),
         checkModule('ai', 'ai', (d) => Boolean(d?.settings?.enabled)),
         checkModule('schedules', 'schedules', (d) => Array.isArray(d?.schedules) && d.schedules.some((s) => s.enabled)),
+        checkModule('invites', 'invites', (d) => Boolean(d?.settings?.enabled)),
+        checkModule('media', 'media', (d) => Array.isArray(d?.items) && d.items.length > 0),
+        checkModule('tempvoice', 'tempvoice', (d) => Boolean(d?.settings?.enabled)),
+        checkModule('streams', 'streams', (d) => Array.isArray(d?.items) && d.items.some((s) => s.enabled !== false)),
+        checkModule('giveaways', 'giveaways', (d) => Array.isArray(d?.giveaways) && d.giveaways.some((g) => g.status === 'ACTIVE')),
       ]);
     } catch (err) {
       console.error('Genel bakış verileri yüklenirken hata:', err);
@@ -195,6 +210,11 @@ export default function GuildExecutiveOverviewPage() {
     { id: 'autoresponder', name: 'Oto Cevaplayıcı', icon: MessageCircle, href: `/dashboard/${guildId}/autoresponder`, active: moduleStatuses.autoresponder },
     { id: 'schedules', name: 'Zamanlanmış Mesaj', icon: Clock, href: `/dashboard/${guildId}/schedules`, active: moduleStatuses.schedules },
     { id: 'modlog', name: 'Güvenlik Logları', icon: ShieldAlert, href: `/dashboard/${guildId}/modlog`, active: moduleStatuses.modlog },
+    { id: 'invites', name: 'Davet Takip', icon: Link2, href: `/dashboard/${guildId}/invites`, active: moduleStatuses.invites },
+    { id: 'media', name: 'Sadece Medya', icon: ImageIcon, href: `/dashboard/${guildId}/media`, active: moduleStatuses.media },
+    { id: 'tempvoice', name: 'Özel Ses Odası', icon: Mic, href: `/dashboard/${guildId}/tempvoice`, active: moduleStatuses.tempvoice },
+    { id: 'streams', name: 'Canlı Yayın Bildirimi', icon: Radio, href: `/dashboard/${guildId}/streams`, active: moduleStatuses.streams },
+    { id: 'giveaways', name: 'Çekiliş Sistemi', icon: Gift, href: `/dashboard/${guildId}/giveaways`, active: moduleStatuses.giveaways },
   ];
 
   if (loading) {
