@@ -1,0 +1,135 @@
+<div align="center">
+
+<img src="web/public/logo.svg" alt="Midnight Bot Logo" width="76" height="76" />
+
+# Midnight Bot
+
+**Yeni Nesil Discord Yönetim, Yapay Zeka, Ekonomi & Müzik Botu + Modern Web Paneli**
+
+[![Node.js](https://img.shields.io/badge/Node.js-20+-18181b?style=for-the-badge&logo=node.js&logoColor=white)](https://nodejs.org/)
+[![Next.js](https://img.shields.io/badge/Next.js-14-18181b?style=for-the-badge&logo=next.js&logoColor=white)](https://nextjs.org/)
+[![Discord.js](https://img.shields.io/badge/Discord.js-v14-18181b?style=for-the-badge&logo=discord&logoColor=white)](https://discord.js.org/)
+[![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-18181b?style=for-the-badge&logo=postgresql&logoColor=white)](https://www.postgresql.org/)
+[![Docker](https://img.shields.io/badge/Docker-Compose-18181b?style=for-the-badge&logo=docker&logoColor=white)](https://www.docker.com/)
+
+<br />
+
+![Midnight Bot Ana Sayfa](docs/screenshots/landing.png)
+
+</div>
+
+---
+
+## Nedir?
+
+**Midnight Bot**; Discord sunucularınızı karmaşık komutlarla değil, tek bir **Carbon Dark** temalı modern web panelinden yönetmenizi sağlayan tam kapsamlı, açık kaynaklı bir Discord bot ve dashboard altyapısıdır.
+
+Yapay zeka destekli sunucu mimarından (AI Server Builder) özelleştirilebilir bahis oyunlu ekonomiye, canlı yayın bildirimlerinden (Kick, Twitch, YouTube) çekilişlere ve gerçek zamanlı Web Music Player'a kadar 18'den fazla modülü tek bir çatı altında sunar.
+
+---
+
+## Öne Çıkan Özellikler
+
+### Yönetim & Topluluk
+- **Genel Bakış & Canlı İstatistikler:** Sunucu özeti, bot yetki kontrolü, modül entegrasyon durumu ve zirve liderleri.
+- **Sunucuya Özel Bot Profili:** Discord Per-Guild Member Profile ile her sunucu için ayrı bot adı ve avatarı (canlı önizlemeli).
+- **Otorol & Kayıt Sistemi:** Yeni üyelere otomatik rol, cinsiyet/yaş tabanlı kayıt ve karşılama akışı.
+- **Buton Rol & Klan Tag Sistemi:** Tek tıkla rol alma panelleri ve kullanıcı adına göre otomatik klan rolü.
+- **Davet Takip (Invite Tracker):** Sahte hesap filtreli davet sayacı ve liderlik tablosu.
+
+### Güvenlik & Moderasyon
+- **Anti-Raid & Koruma:** Kanal/rol silme koruması, spam ve toplu giriş engelleme.
+- **Güvenlik & Mod-Log:** Mesaj silme/düzenleme, rol, kanal, yasaklama ve ses hareketlerini detaylı loglama.
+- **Destek (Ticket) Sistemi:** Çoklu kategori, özel karşılama mesajı ve transcript destekli talep sistemi.
+
+### Sohbet, Medya & Otomasyon
+- **Sadece Medya Kanalları:** Belirli kanallarda yalnızca resim, yalnızca video veya resim+video paylaşımına izin verme, otomatik thread ve tepki ekleme.
+- **Özel Ses Odaları (Join-to-Create):** Tek tıkla geçici ses odası oluşturma ve oda yönetimi.
+- **Zamanlanmış Mesajlar & Oto Cevaplayıcı:** Periyodik duyurular, mesaj havuzu rotasyonu ve anahtar kelime tepkileri.
+- **Canlı Yayın & Video Bildirimleri:** Kick, Twitch ve YouTube kanalları için otomatik canlı yayın/video duyuruları.
+
+### Ekonomi, Seviye & Eğlence
+- **Dinamik Ekonomi & Mağaza:** Özelleştirilebilir meslekler, evlilik yüzükleri, yatırımlar, rol marketi ve büyülü tılsımlar.
+- **Özel Bahis Oyunları:** Yazı Tura, Blackjack, Mayın Tarlası düzenleyici + panelden sınırsız özel bahis oyunu (`/bahis`) ekleme.
+- **Çekiliş (Giveaway) Sistemi:** `/cekilis` komutu ve web paneli üzerinden zamanlı çekilişler, yeniden çekim (reroll) ve bitirme.
+- **Seviye & XP + Canlı Liderlik Tablosu:** Ses ve mesaj XP sistemi, rol ödülleri ve herkese açık paylaşılabilir liderlik sayfası.
+- **Canlı Web Music Player:** Tarayıcıdan şarkı arama, kuyruk yönetimi ve anlık oynatıcı kontrolü.
+
+### Yapay Zeka (AI)
+- **AI Sunucu Mimarı:** Prompt ile sıfırdan sunucu tasarlama, mevcut sunucuyu çekip AI ile düzenleme, `.json` şablon yükleme ve detaylı rol/kanal izin editörü.
+- **Yapay Zeka Asistanı (AI Bot):** Sunucuya özel kişilik, hafıza (memory) yönetimi ve sohbet asistanı.
+
+---
+
+## Ekran Görüntüleri
+
+### Genel Bakış & Modül Ekosistemi
+![Genel Bakış](docs/screenshots/overview.jpg)
+
+### AI Sunucu Mimarı
+![AI Sunucu Mimarı](docs/screenshots/ai-builder.png)
+
+### Ekonomi, Mağaza & Bahis Oyunları
+![Ekonomi ve Mağaza](docs/screenshots/economy.jpg)
+
+### Sunucuya Özel Bot Profili
+![Bot Profili](docs/screenshots/bot-profile.png)
+
+---
+
+## Hızlı Kurulum (Docker Compose)
+
+Proje `db` (PostgreSQL 16), `bot` (Discord.js v14 + Express API) ve `web` (Next.js 14) olmak üzere 3 konteyner olarak çalışır.
+
+### 1. Repoyu Klonlayın
+```bash
+git clone https://github.com/MrCaniwes/Midnight-Bot.git
+cd Midnight-Bot
+```
+
+### 2. Ortam Değişkenlerini Ayarlayın
+`.env.example` dosyasını `.env` olarak kopyalayın ve kendi bilgilerinizle doldurun:
+
+```bash
+cp .env.example .env
+```
+
+| Değişken | Açıklama |
+| :--- | :--- |
+| `DISCORD_TOKEN` | Discord Developer Portal'dan alınan Bot Token |
+| `DISCORD_CLIENT_ID` | Discord Application Client ID |
+| `DISCORD_CLIENT_SECRET` | Discord OAuth2 Client Secret |
+| `NEXT_PUBLIC_APP_URL` | Panelin yayınlanacağı adres (örn. `https://panel.domain.com`) |
+| `DB_PASSWORD` | PostgreSQL veritabanı için güçlü şifre |
+| `BOT_API_SECRET` | Web paneli ile bot iç API'si arasındaki gizli anahtar (`x-api-key`) |
+| `SESSION_SECRET` | Oturum çerezlerini imzalamak için 32+ karakter rastgele anahtar |
+| `AI_BASE_URL` | OpenAI uyumlu AI endpoint adresi (opsiyonel) |
+| `AI_API_KEY` | AI sağlayıcısı API anahtarı (opsiyonel) |
+
+> **Discord OAuth2 Ayarı:** Discord Developer Portal → OAuth2 → Redirects bölümüne `${NEXT_PUBLIC_APP_URL}/api/auth/callback` adresini eklemeyi unutmayın.
+
+### 3. Servisleri Başlatın
+```bash
+docker compose up -d --build
+```
+
+> `docker-compose.yml` varsayılan olarak **Traefik** reverse proxy (`proxy-network`) ile çalışacak şekilde yapılandırılmıştır ve `db`, `bot`, `web` portlarını dış dünyaya kapatır. Yerel test için `web` servisine `ports: - "3000:3000"` ekleyebilirsiniz.
+
+---
+
+## Güvenlik Mimarisi
+
+- **Ağ İzolasyonu:** PostgreSQL (`5432`) ve Bot API (`4000`) dış ağa kapalıdır; yalnızca Docker iç ağından erişilir.
+- **İç API Kimlik Doğrulaması:** Web paneli ile bot arasındaki tüm istekler `BOT_API_SECRET` (`x-api-key`) başlığı ile doğrulanır.
+- **İmzalı Oturumlar:** Kullanıcı oturumları `HMAC-SHA256` ile imzalanmış `httpOnly` çerezlerde saklanır.
+- **Sunucu Yetki Doğrulaması:** Dashboard ve API rotaları, kullanıcının ilgili sunucuda `Yönetici` veya `Sunucuyu Yönet` yetkisine sahip olduğunu doğrular.
+
+---
+
+## Katkıda Bulunma
+
+Hata bildirimleri, yeni modül fikirleri ve Pull Request'ler her zaman memnuniyetle karşılanır.
+
+<div align="center">
+  <sub>Midnight Bot — <a href="https://github.com/MrCaniwes">MrCaniwes</a> tarafından geliştirilmiştir.</sub>
+</div>
