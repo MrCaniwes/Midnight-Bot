@@ -45,6 +45,8 @@ import {
   Wand2,
   Gift,
   Radio,
+  Cake,
+  AlertTriangle,
 } from 'lucide-react';
 
 export default function DashboardGuildLayout({ children }) {
@@ -74,6 +76,8 @@ export default function DashboardGuildLayout({ children }) {
   const [mediaStatus, setMediaStatus] = useState(false);
   const [giveawaysStatus, setGiveawaysStatus] = useState(false);
   const [streamsStatus, setStreamsStatus] = useState(false);
+  const [birthdaysStatus, setBirthdaysStatus] = useState(false);
+  const [warningsStatus, setWarningsStatus] = useState(false);
   const [loading, setLoading] = useState(true);
   const [searchModule, setSearchModule] = useState('');
   const [searchFocused, setSearchFocused] = useState(false);
@@ -286,6 +290,24 @@ export default function DashboardGuildLayout({ children }) {
             }
           })
           .catch(() => {});
+
+        fetch(`/api/guilds/${guildId}/birthdays`)
+          .then((r) => r.json())
+          .then((d) => {
+            if (d?.settings?.enabled) {
+              setBirthdaysStatus(true);
+            }
+          })
+          .catch(() => {});
+
+        fetch(`/api/guilds/${guildId}/warnings`)
+          .then((r) => r.json())
+          .then((d) => {
+            if (d?.settings?.enabled) {
+              setWarningsStatus(true);
+            }
+          })
+          .catch(() => {});
       } catch (err) {
         console.error('Layout yükleme hatası:', err);
       } finally {
@@ -317,6 +339,8 @@ export default function DashboardGuildLayout({ children }) {
       media: setMediaStatus,
       giveaways: setGiveawaysStatus,
       streams: setStreamsStatus,
+      birthdays: setBirthdaysStatus,
+      warnings: setWarningsStatus,
     };
 
     const handleModuleStatus = (e) => {
@@ -410,6 +434,14 @@ export default function DashboardGuildLayout({ children }) {
           active: pathname.includes('/invites'),
           status: invitesStatus,
         },
+        {
+          id: 'birthdays',
+          name: 'Doğum Günü Takvimi',
+          icon: Cake,
+          href: `/dashboard/${guildId}/birthdays`,
+          active: pathname.includes('/birthdays'),
+          status: birthdaysStatus,
+        },
       ],
     },
     {
@@ -425,6 +457,14 @@ export default function DashboardGuildLayout({ children }) {
           href: `/dashboard/${guildId}/guard`,
           active: pathname.includes('/guard'),
           status: guardStatus,
+        },
+        {
+          id: 'warnings',
+          name: 'Uyarı & Sicil Sistemi',
+          icon: AlertTriangle,
+          href: `/dashboard/${guildId}/warnings`,
+          active: pathname.includes('/warnings'),
+          status: warningsStatus,
         },
         {
           id: 'modlog',
@@ -586,6 +626,8 @@ export default function DashboardGuildLayout({ children }) {
     { name: 'Anti-Raid & Koruma', desc: 'Spam, küfür, reklam, caps ve bot koruması', href: `/dashboard/${guildId}/guard`, icon: ShieldCheck, keywords: ['guard', 'koruma', 'anti raid', 'spam', 'küfür', 'reklam', 'link', 'güvenlik'] },
     { name: 'Zamanlanmış Mesajlar', desc: 'Döngülü duyurular ve periyodik havuz mesajları', href: `/dashboard/${guildId}/schedules`, icon: Clock, keywords: ['zamanlanmış', 'otomatik mesaj', 'duyuru', 'zamanlayıcı', 'schedule'] },
     { name: 'Güvenlik & Mod-Log', desc: 'Tüm yetkili işlemleri ve denetim kayıtları', href: `/dashboard/${guildId}/modlog`, icon: ShieldAlert, keywords: ['modlog', 'log', 'denetim', 'güvenlik günlüğü', 'ban log'] },
+    { name: 'Doğum Günü Takvimi', desc: 'Otomatik kutlama mesajı, 24s rol ve hediye coin', href: `/dashboard/${guildId}/birthdays`, icon: Cake, keywords: ['doğum günü', 'birthday', 'takvim', 'kutlama', 'pasta'] },
+    { name: 'Uyarı & Sicil Sistemi', desc: 'Üye uyarıları, sicil kaydı ve otomatik ceza kademeleri', href: `/dashboard/${guildId}/warnings`, icon: AlertTriangle, keywords: ['uyarı', 'warn', 'sicil', 'timeout', 'jail', 'ceza'] },
     { name: 'Canlı Web Player', desc: 'Ses odası müzik çaları ve karaoke şarkı sözleri', href: `/player`, icon: Music, keywords: ['müzik', 'player', 'çalar', 'şarkı', 'karaoke', 'lyrics', 'spicy'] },
   ];
 

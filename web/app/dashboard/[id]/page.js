@@ -45,6 +45,8 @@ import {
   Mic,
   Gift,
   Radio,
+  Cake,
+  AlertTriangle,
 } from 'lucide-react';
 
 export default function GuildExecutiveOverviewPage() {
@@ -77,6 +79,8 @@ export default function GuildExecutiveOverviewPage() {
     tempvoice: false,
     streams: false,
     giveaways: false,
+    birthdays: false,
+    warnings: false,
   });
 
   const [loading, setLoading] = useState(true);
@@ -136,6 +140,8 @@ export default function GuildExecutiveOverviewPage() {
         checkModule('tempvoice', 'tempvoice', (d) => Boolean(d?.settings?.enabled)),
         checkModule('streams', 'streams', (d) => Array.isArray(d?.items) && d.items.some((s) => s.enabled !== false)),
         checkModule('giveaways', 'giveaways', (d) => Array.isArray(d?.giveaways) && d.giveaways.some((g) => g.status === 'ACTIVE')),
+        checkModule('birthdays', 'birthdays', (d) => Boolean(d?.settings?.enabled)),
+        checkModule('warnings', 'warnings', (d) => Boolean(d?.settings?.enabled)),
       ]);
     } catch (err) {
       console.error('Genel bakış verileri yüklenirken hata:', err);
@@ -215,6 +221,8 @@ export default function GuildExecutiveOverviewPage() {
     { id: 'tempvoice', name: 'Özel Ses Odası', icon: Mic, href: `/dashboard/${guildId}/tempvoice`, active: moduleStatuses.tempvoice },
     { id: 'streams', name: 'Canlı Yayın Bildirimi', icon: Radio, href: `/dashboard/${guildId}/streams`, active: moduleStatuses.streams },
     { id: 'giveaways', name: 'Çekiliş Sistemi', icon: Gift, href: `/dashboard/${guildId}/giveaways`, active: moduleStatuses.giveaways },
+    { id: 'birthdays', name: 'Doğum Günü Takvimi', icon: Cake, href: `/dashboard/${guildId}/birthdays`, active: moduleStatuses.birthdays },
+    { id: 'warnings', name: 'Uyarı & Sicil Sistemi', icon: AlertTriangle, href: `/dashboard/${guildId}/warnings`, active: moduleStatuses.warnings },
   ];
 
   if (loading) {

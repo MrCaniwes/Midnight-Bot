@@ -513,3 +513,60 @@ model StreamNotification {
   @@index([guildId])
   @@index([enabled])
 }
+
+model BirthdaySettings {
+  guildId         String   @id
+  enabled         Boolean  @default(false)
+  channelId       String?  @default("")
+  roleId          String?  @default("")
+  announceHour    Int      @default(9)
+  rewardCoins     Int      @default(500)
+  embedColor      String   @default("#EC4899")
+  messageTemplate String   @default("🎂 Mutlu yıllar {user}! Bugün senin günün, iyi ki aramızdasın! 🎉")
+  mentionEveryone Boolean  @default(false)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+}
+
+model UserBirthday {
+  id                 String    @id
+  guildId            String
+  userId             String
+  username           String?   @default("")
+  day                Int
+  month              Int
+  year               Int?
+  lastCelebratedYear Int       @default(0)
+  roleAssignedAt     DateTime?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  @@unique([guildId, userId])
+  @@index([guildId, month, day])
+}
+
+model WarningSettings {
+  guildId      String   @id
+  enabled      Boolean  @default(true)
+  logChannelId String?  @default("")
+  jailRoleId   String?  @default("")
+  dmNotify     Boolean  @default(true)
+  rules        Json?    @default("[]")
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+}
+
+model UserWarning {
+  id            String   @id
+  guildId       String
+  userId        String
+  username      String?  @default("")
+  moderatorId   String
+  moderatorName String?  @default("")
+  reason        String
+  active        Boolean  @default(true)
+  createdAt     DateTime @default(now())
+
+  @@index([guildId, userId])
+  @@index([guildId, createdAt])
+}

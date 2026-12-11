@@ -65,7 +65,7 @@ export async function middleware(request) {
     if (guildMatch && guildMatch[1]) {
       const guildId = guildMatch[1];
       const subPath = guildMatch[2] || '';
-      const isSensitiveRoute = /^\/(server-builder|guard|economy|bot-profile|messages|buttonroles|tickets|levels)/.test(subPath);
+      const isSensitiveRoute = /^\/(server-builder|guard|economy|bot-profile|messages|buttonroles|tickets|levels|warnings)/.test(subPath);
       const cacheKey = `${user.id}:${guildId}`;
       const cached = guildAuthCache.get(cacheKey);
 

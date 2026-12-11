@@ -7,6 +7,7 @@ const { startScheduler } = require('./src/scheduler');
 const { startVoiceTracker } = require('./src/levels');
 const { startGiveawayTicker } = require('./src/giveaways');
 const { startStreamAlertTicker } = require('./src/streamAlerts');
+const { startBirthdayTicker } = require('./src/birthdays');
 const logger = require('./src/logger');
 
 // Display aesthetic ASCII banner on startup
@@ -104,6 +105,7 @@ client.once(Events.ClientReady, () => {
   startVoiceTracker(client);
   startGiveawayTicker(client);
   startStreamAlertTicker(client);
+  startBirthdayTicker(client);
 });
 
 client.login(token);

@@ -725,7 +725,74 @@ async function ensureTable(db) {
           CREATE INDEX IF NOT EXISTS "idx_stream_notif_enabled" ON "StreamNotification" ("enabled");
         `);
 
-        logger.db('PostgreSQL bağlantısı aktif • 22/22 Tablo şeması başarıyla senkronize edildi.');
+        // BirthdaySettings (Doğum Günü Sistemi Ayarları)
+        await db.query(`
+          CREATE TABLE IF NOT EXISTS "BirthdaySettings" (
+            "guildId" TEXT PRIMARY KEY,
+            "enabled" BOOLEAN NOT NULL DEFAULT false,
+            "channelId" TEXT DEFAULT '',
+            "roleId" TEXT DEFAULT '',
+            "announceHour" INTEGER NOT NULL DEFAULT 9,
+            "rewardCoins" INTEGER NOT NULL DEFAULT 500,
+            "embedColor" TEXT NOT NULL DEFAULT '#EC4899',
+            "messageTemplate" TEXT NOT NULL DEFAULT '🎂 Mutlu yıllar {user}! Bugün senin günün, iyi ki aramızdasın! 🎉',
+            "mentionEveryone" BOOLEAN NOT NULL DEFAULT false,
+            "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+          );
+        `);
+
+        // UserBirthday (Üye Doğum Günleri)
+        await db.query(`
+          CREATE TABLE IF NOT EXISTS "UserBirthday" (
+            "id" TEXT PRIMARY KEY,
+            "guildId" TEXT NOT NULL,
+            "userId" TEXT NOT NULL,
+            "username" TEXT DEFAULT '',
+            "day" INTEGER NOT NULL,
+            "month" INTEGER NOT NULL,
+            "year" INTEGER,
+            "lastCelebratedYear" INTEGER NOT NULL DEFAULT 0,
+            "roleAssignedAt" TIMESTAMP(3),
+            "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            CONSTRAINT "UserBirthday_guild_user_unique" UNIQUE ("guildId", "userId")
+          );
+          CREATE INDEX IF NOT EXISTS "idx_user_birthday_guild_date" ON "UserBirthday" ("guildId", "month", "day");
+        `);
+
+        // WarningSettings (Uyarı & Sicil Sistemi Ayarları)
+        await db.query(`
+          CREATE TABLE IF NOT EXISTS "WarningSettings" (
+            "guildId" TEXT PRIMARY KEY,
+            "enabled" BOOLEAN NOT NULL DEFAULT true,
+            "logChannelId" TEXT DEFAULT '',
+            "jailRoleId" TEXT DEFAULT '',
+            "dmNotify" BOOLEAN NOT NULL DEFAULT true,
+            "rules" JSONB DEFAULT '[{"threshold":3,"action":"TIMEOUT","durationMinutes":60},{"threshold":5,"action":"JAIL","durationMinutes":0}]'::jsonb,
+            "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+          );
+        `);
+
+        // UserWarning (Üye Uyarı & Sicil Kayıtları)
+        await db.query(`
+          CREATE TABLE IF NOT EXISTS "UserWarning" (
+            "id" TEXT PRIMARY KEY,
+            "guildId" TEXT NOT NULL,
+            "userId" TEXT NOT NULL,
+            "username" TEXT DEFAULT '',
+            "moderatorId" TEXT NOT NULL,
+            "moderatorName" TEXT DEFAULT '',
+            "reason" TEXT NOT NULL,
+            "active" BOOLEAN NOT NULL DEFAULT true,
+            "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+          );
+          CREATE INDEX IF NOT EXISTS "idx_user_warning_guild_user" ON "UserWarning" ("guildId", "userId");
+          CREATE INDEX IF NOT EXISTS "idx_user_warning_guild_created" ON "UserWarning" ("guildId", "createdAt" DESC);
+        `);
+
+        logger.db('PostgreSQL bağlantısı aktif • 26/26 Tablo şeması başarıyla senkronize edildi.');
       } catch (err) {
         console.warn('⚠️ [PostgreSQL] AutoRole tablosu oluşturulurken hata:', err.message);
         tableInitPromise = null; // Bir sonraki çağrıda yeniden denensin
@@ -4961,7 +5028,509 @@ async function isSessionTokenRevoked(jti) {
   return false;
 }
 
+// ==========================================
+// 🎂 DOĞUM GÜNÜ & ÖZEL GÜN TAKVİMİ (BIRTHDAYS)
+// ==========================================
+const birthdaySettingsMemory = new Map();
+const userBirthdaysMemory = new Map(); // guildId -> Map<userId, row>
+
+const defaultBirthdaySettings = (guildId) => ({
+  guildId,
+  enabled: false,
+  channelId: '',
+  roleId: '',
+  announceHour: 9,
+  rewardCoins: 500,
+  embedColor: '#EC4899',
+  messageTemplate: '🎂 Mutlu yıllar {user}! Bugün senin günün, iyi ki aramızdasın! 🎉',
+  mentionEveryone: false,
+});
+
+async function getBirthdaySettings(guildId) {
+  if (!guildId) return defaultBirthdaySettings('');
+  const db = getPool();
+  if (!db) {
+    return birthdaySettingsMemory.get(guildId) || defaultBirthdaySettings(guildId);
+  }
+  await ensureTable(db);
+  try {
+    const res = await db.query('SELECT * FROM "BirthdaySettings" WHERE "guildId" = $1 LIMIT 1', [guildId]);
+    if (res.rowCount > 0) {
+      const merged = { ...defaultBirthdaySettings(guildId), ...res.rows[0] };
+      birthdaySettingsMemory.set(guildId, merged);
+      return merged;
+    }
+  } catch (err) {
+    console.warn('[DB] getBirthdaySettings hata:', err.message);
+  }
+  return birthdaySettingsMemory.get(guildId) || defaultBirthdaySettings(guildId);
+}
+
+async function saveBirthdaySettings(guildId, data) {
+  const current = await getBirthdaySettings(guildId);
+  const merged = {
+    ...current,
+    guildId,
+    enabled: data.enabled !== undefined ? Boolean(data.enabled) : current.enabled,
+    channelId: data.channelId !== undefined ? String(data.channelId || '') : current.channelId,
+    roleId: data.roleId !== undefined ? String(data.roleId || '') : current.roleId,
+    announceHour:
+      data.announceHour !== undefined
+        ? Math.max(0, Math.min(23, Math.trunc(Number(data.announceHour) || 0)))
+        : current.announceHour,
+    rewardCoins:
+      data.rewardCoins !== undefined
+        ? Math.max(0, Math.trunc(Number(data.rewardCoins) || 0))
+        : current.rewardCoins,
+    embedColor:
+      typeof data.embedColor === 'string' && /^#[0-9A-Fa-f]{6}$/.test(data.embedColor.trim())
+        ? data.embedColor.trim()
+        : current.embedColor,
+    messageTemplate:
+      data.messageTemplate !== undefined
+        ? String(data.messageTemplate || defaultBirthdaySettings(guildId).messageTemplate)
+        : current.messageTemplate,
+    mentionEveryone:
+      data.mentionEveryone !== undefined ? Boolean(data.mentionEveryone) : current.mentionEveryone,
+  };
+  birthdaySettingsMemory.set(guildId, merged);
+
+  const db = getPool();
+  if (db) {
+    await ensureTable(db);
+    try {
+      await db.query(
+        `INSERT INTO "BirthdaySettings"
+          ("guildId", "enabled", "channelId", "roleId", "announceHour", "rewardCoins", "embedColor", "messageTemplate", "mentionEveryone", "updatedAt")
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,NOW())
+         ON CONFLICT ("guildId") DO UPDATE SET
+          "enabled" = EXCLUDED."enabled",
+          "channelId" = EXCLUDED."channelId",
+          "roleId" = EXCLUDED."roleId",
+          "announceHour" = EXCLUDED."announceHour",
+          "rewardCoins" = EXCLUDED."rewardCoins",
+          "embedColor" = EXCLUDED."embedColor",
+          "messageTemplate" = EXCLUDED."messageTemplate",
+          "mentionEveryone" = EXCLUDED."mentionEveryone",
+          "updatedAt" = NOW()`,
+        [
+          merged.guildId,
+          merged.enabled,
+          merged.channelId,
+          merged.roleId,
+          merged.announceHour,
+          merged.rewardCoins,
+          merged.embedColor,
+          merged.messageTemplate,
+          merged.mentionEveryone,
+        ]
+      );
+    } catch (err) {
+      console.warn('[DB] saveBirthdaySettings hata:', err.message);
+    }
+  }
+  return merged;
+}
+
+async function getAllEnabledBirthdaySettings() {
+  const db = getPool();
+  if (!db) {
+    return Array.from(birthdaySettingsMemory.values()).filter((s) => s.enabled);
+  }
+  await ensureTable(db);
+  try {
+    const res = await db.query('SELECT * FROM "BirthdaySettings" WHERE "enabled" = true');
+    return res.rows.map((r) => ({ ...defaultBirthdaySettings(r.guildId), ...r }));
+  } catch (err) {
+    console.warn('[DB] getAllEnabledBirthdaySettings hata:', err.message);
+    return Array.from(birthdaySettingsMemory.values()).filter((s) => s.enabled);
+  }
+}
+
+async function setUserBirthday(guildId, userId, { username = '', day, month, year = null }) {
+  const id = `${guildId}_${userId}`;
+  const cleanYear = year ? Math.trunc(Number(year)) : null;
+  const entry = {
+    id,
+    guildId,
+    userId,
+    username: String(username || ''),
+    day: Math.trunc(Number(day)),
+    month: Math.trunc(Number(month)),
+    year: cleanYear,
+    lastCelebratedYear: 0,
+    roleAssignedAt: null,
+  };
+
+  if (!userBirthdaysMemory.has(guildId)) userBirthdaysMemory.set(guildId, new Map());
+  const prev = userBirthdaysMemory.get(guildId).get(userId);
+  if (prev) {
+    entry.lastCelebratedYear = prev.lastCelebratedYear || 0;
+    entry.roleAssignedAt = prev.roleAssignedAt || null;
+  }
+  userBirthdaysMemory.get(guildId).set(userId, entry);
+
+  const db = getPool();
+  if (db) {
+    await ensureTable(db);
+    try {
+      const res = await db.query(
+        `INSERT INTO "UserBirthday" ("id", "guildId", "userId", "username", "day", "month", "year", "updatedAt")
+         VALUES ($1,$2,$3,$4,$5,$6,$7,NOW())
+         ON CONFLICT ("guildId", "userId") DO UPDATE SET
+           "username" = COALESCE(NULLIF(EXCLUDED."username", ''), "UserBirthday"."username"),
+           "day" = EXCLUDED."day",
+           "month" = EXCLUDED."month",
+           "year" = EXCLUDED."year",
+           "updatedAt" = NOW()
+         RETURNING *`,
+        [id, guildId, userId, entry.username, entry.day, entry.month, entry.year]
+      );
+      if (res.rowCount > 0) {
+        userBirthdaysMemory.get(guildId).set(userId, res.rows[0]);
+        return res.rows[0];
+      }
+    } catch (err) {
+      console.warn('[DB] setUserBirthday hata:', err.message);
+    }
+  }
+  return entry;
+}
+
+async function getUserBirthday(guildId, userId) {
+  const db = getPool();
+  if (!db) {
+    return userBirthdaysMemory.get(guildId)?.get(userId) || null;
+  }
+  await ensureTable(db);
+  try {
+    const res = await db.query(
+      'SELECT * FROM "UserBirthday" WHERE "guildId" = $1 AND "userId" = $2 LIMIT 1',
+      [guildId, userId]
+    );
+    return res.rowCount > 0 ? res.rows[0] : null;
+  } catch (err) {
+    console.warn('[DB] getUserBirthday hata:', err.message);
+    return userBirthdaysMemory.get(guildId)?.get(userId) || null;
+  }
+}
+
+async function deleteUserBirthday(guildId, userId) {
+  userBirthdaysMemory.get(guildId)?.delete(userId);
+  const db = getPool();
+  if (db) {
+    await ensureTable(db);
+    try {
+      const res = await db.query(
+        'DELETE FROM "UserBirthday" WHERE "guildId" = $1 AND "userId" = $2',
+        [guildId, userId]
+      );
+      return res.rowCount > 0;
+    } catch (err) {
+      console.warn('[DB] deleteUserBirthday hata:', err.message);
+      return false;
+    }
+  }
+  return true;
+}
+
+async function listGuildBirthdays(guildId) {
+  const db = getPool();
+  if (!db) {
+    const list = Array.from(userBirthdaysMemory.get(guildId)?.values() || []);
+    return list.sort((a, b) => a.month - b.month || a.day - b.day);
+  }
+  await ensureTable(db);
+  try {
+    const res = await db.query(
+      'SELECT * FROM "UserBirthday" WHERE "guildId" = $1 ORDER BY "month" ASC, "day" ASC',
+      [guildId]
+    );
+    return res.rows;
+  } catch (err) {
+    console.warn('[DB] listGuildBirthdays hata:', err.message);
+    return Array.from(userBirthdaysMemory.get(guildId)?.values() || []);
+  }
+}
+
+async function markBirthdayCelebrated(guildId, userId, year, roleAssigned = false) {
+  const existing = userBirthdaysMemory.get(guildId)?.get(userId);
+  if (existing) {
+    existing.lastCelebratedYear = year;
+    if (roleAssigned) existing.roleAssignedAt = new Date();
+  }
+  const db = getPool();
+  if (db) {
+    await ensureTable(db);
+    try {
+      await db.query(
+        `UPDATE "UserBirthday"
+         SET "lastCelebratedYear" = $3,
+             "roleAssignedAt" = CASE WHEN $4 THEN NOW() ELSE "roleAssignedAt" END,
+             "updatedAt" = NOW()
+         WHERE "guildId" = $1 AND "userId" = $2`,
+        [guildId, userId, year, Boolean(roleAssigned)]
+      );
+    } catch (err) {
+      console.warn('[DB] markBirthdayCelebrated hata:', err.message);
+    }
+  }
+}
+
+async function clearBirthdayRoleAssigned(guildId, userId) {
+  const existing = userBirthdaysMemory.get(guildId)?.get(userId);
+  if (existing) existing.roleAssignedAt = null;
+  const db = getPool();
+  if (db) {
+    await ensureTable(db);
+    try {
+      await db.query(
+        'UPDATE "UserBirthday" SET "roleAssignedAt" = NULL, "updatedAt" = NOW() WHERE "guildId" = $1 AND "userId" = $2',
+        [guildId, userId]
+      );
+    } catch (err) {
+      console.warn('[DB] clearBirthdayRoleAssigned hata:', err.message);
+    }
+  }
+}
+
+// ==========================================
+// ⚠️ UYARI & SİCİL SİSTEMİ (WARNINGS)
+// ==========================================
+const warningSettingsMemory = new Map();
+const userWarningsMemory = new Map(); // guildId -> UserWarning[]
+
+const DEFAULT_WARNING_RULES = [
+  { threshold: 3, action: 'TIMEOUT', durationMinutes: 60 },
+  { threshold: 5, action: 'JAIL', durationMinutes: 0 },
+];
+
+const defaultWarningSettings = (guildId) => ({
+  guildId,
+  enabled: true,
+  logChannelId: '',
+  jailRoleId: '',
+  dmNotify: true,
+  rules: DEFAULT_WARNING_RULES.map((r) => ({ ...r })),
+});
+
+function sanitizeWarningRules(rules) {
+  if (!Array.isArray(rules)) return DEFAULT_WARNING_RULES.map((r) => ({ ...r }));
+  const allowedActions = new Set(['TIMEOUT', 'JAIL', 'KICK', 'BAN']);
+  return rules
+    .filter((r) => r && Number(r.threshold) >= 1 && allowedActions.has(String(r.action || '').toUpperCase()))
+    .map((r) => ({
+      threshold: Math.max(1, Math.min(50, Math.trunc(Number(r.threshold)))),
+      action: String(r.action).toUpperCase(),
+      durationMinutes: Math.max(0, Math.min(40320, Math.trunc(Number(r.durationMinutes) || 0))),
+    }))
+    .sort((a, b) => a.threshold - b.threshold);
+}
+
+async function getWarningSettings(guildId) {
+  if (!guildId) return defaultWarningSettings('');
+  const db = getPool();
+  if (!db) {
+    return warningSettingsMemory.get(guildId) || defaultWarningSettings(guildId);
+  }
+  await ensureTable(db);
+  try {
+    const res = await db.query('SELECT * FROM "WarningSettings" WHERE "guildId" = $1 LIMIT 1', [guildId]);
+    if (res.rowCount > 0) {
+      const row = res.rows[0];
+      const merged = {
+        ...defaultWarningSettings(guildId),
+        ...row,
+        rules: sanitizeWarningRules(typeof row.rules === 'string' ? JSON.parse(row.rules) : row.rules),
+      };
+      warningSettingsMemory.set(guildId, merged);
+      return merged;
+    }
+  } catch (err) {
+    console.warn('[DB] getWarningSettings hata:', err.message);
+  }
+  return warningSettingsMemory.get(guildId) || defaultWarningSettings(guildId);
+}
+
+async function saveWarningSettings(guildId, data) {
+  const current = await getWarningSettings(guildId);
+  const merged = {
+    ...current,
+    guildId,
+    enabled: data.enabled !== undefined ? Boolean(data.enabled) : current.enabled,
+    logChannelId: data.logChannelId !== undefined ? String(data.logChannelId || '') : current.logChannelId,
+    jailRoleId: data.jailRoleId !== undefined ? String(data.jailRoleId || '') : current.jailRoleId,
+    dmNotify: data.dmNotify !== undefined ? Boolean(data.dmNotify) : current.dmNotify,
+    rules: data.rules !== undefined ? sanitizeWarningRules(data.rules) : current.rules,
+  };
+  warningSettingsMemory.set(guildId, merged);
+
+  const db = getPool();
+  if (db) {
+    await ensureTable(db);
+    try {
+      await db.query(
+        `INSERT INTO "WarningSettings"
+          ("guildId", "enabled", "logChannelId", "jailRoleId", "dmNotify", "rules", "updatedAt")
+         VALUES ($1,$2,$3,$4,$5,$6::jsonb,NOW())
+         ON CONFLICT ("guildId") DO UPDATE SET
+          "enabled" = EXCLUDED."enabled",
+          "logChannelId" = EXCLUDED."logChannelId",
+          "jailRoleId" = EXCLUDED."jailRoleId",
+          "dmNotify" = EXCLUDED."dmNotify",
+          "rules" = EXCLUDED."rules",
+          "updatedAt" = NOW()`,
+        [
+          merged.guildId,
+          merged.enabled,
+          merged.logChannelId,
+          merged.jailRoleId,
+          merged.dmNotify,
+          JSON.stringify(merged.rules || []),
+        ]
+      );
+    } catch (err) {
+      console.warn('[DB] saveWarningSettings hata:', err.message);
+    }
+  }
+  return merged;
+}
+
+async function addUserWarning(guildId, { userId, username = '', moderatorId, moderatorName = '', reason }) {
+  const id = `warn_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+  const entry = {
+    id,
+    guildId,
+    userId,
+    username: String(username || ''),
+    moderatorId: String(moderatorId || ''),
+    moderatorName: String(moderatorName || ''),
+    reason: String(reason || 'Sebep belirtilmedi').slice(0, 500),
+    active: true,
+    createdAt: new Date(),
+  };
+
+  if (!userWarningsMemory.has(guildId)) userWarningsMemory.set(guildId, []);
+  userWarningsMemory.get(guildId).unshift(entry);
+
+  const db = getPool();
+  if (db) {
+    await ensureTable(db);
+    try {
+      const res = await db.query(
+        `INSERT INTO "UserWarning"
+          ("id", "guildId", "userId", "username", "moderatorId", "moderatorName", "reason", "active")
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
+         RETURNING *`,
+        [id, guildId, userId, entry.username, entry.moderatorId, entry.moderatorName, entry.reason, true]
+      );
+      if (res.rowCount > 0) return res.rows[0];
+    } catch (err) {
+      console.warn('[DB] addUserWarning hata:', err.message);
+    }
+  }
+  return entry;
+}
+
+async function getUserWarnings(guildId, userId) {
+  const db = getPool();
+  if (!db) {
+    return (userWarningsMemory.get(guildId) || []).filter((w) => w.userId === userId && w.active);
+  }
+  await ensureTable(db);
+  try {
+    const res = await db.query(
+      'SELECT * FROM "UserWarning" WHERE "guildId" = $1 AND "userId" = $2 AND "active" = true ORDER BY "createdAt" DESC',
+      [guildId, userId]
+    );
+    return res.rows;
+  } catch (err) {
+    console.warn('[DB] getUserWarnings hata:', err.message);
+    return (userWarningsMemory.get(guildId) || []).filter((w) => w.userId === userId && w.active);
+  }
+}
+
+async function listGuildWarnings(guildId, limit = 100) {
+  const db = getPool();
+  if (!db) {
+    return (userWarningsMemory.get(guildId) || []).slice(0, limit);
+  }
+  await ensureTable(db);
+  try {
+    const res = await db.query(
+      'SELECT * FROM "UserWarning" WHERE "guildId" = $1 AND "active" = true ORDER BY "createdAt" DESC LIMIT $2',
+      [guildId, limit]
+    );
+    return res.rows;
+  } catch (err) {
+    console.warn('[DB] listGuildWarnings hata:', err.message);
+    return (userWarningsMemory.get(guildId) || []).slice(0, limit);
+  }
+}
+
+async function deleteUserWarning(guildId, id) {
+  const memList = userWarningsMemory.get(guildId);
+  if (memList) {
+    userWarningsMemory.set(guildId, memList.filter((w) => w.id !== id));
+  }
+  const db = getPool();
+  if (db) {
+    await ensureTable(db);
+    try {
+      const res = await db.query(
+        'DELETE FROM "UserWarning" WHERE "guildId" = $1 AND "id" = $2',
+        [guildId, id]
+      );
+      return res.rowCount > 0;
+    } catch (err) {
+      console.warn('[DB] deleteUserWarning hata:', err.message);
+      return false;
+    }
+  }
+  return true;
+}
+
+async function clearUserWarnings(guildId, userId) {
+  const memList = userWarningsMemory.get(guildId);
+  if (memList) {
+    userWarningsMemory.set(guildId, memList.filter((w) => w.userId !== userId));
+  }
+  const db = getPool();
+  if (db) {
+    await ensureTable(db);
+    try {
+      const res = await db.query(
+        'DELETE FROM "UserWarning" WHERE "guildId" = $1 AND "userId" = $2',
+        [guildId, userId]
+      );
+      return res.rowCount;
+    } catch (err) {
+      console.warn('[DB] clearUserWarnings hata:', err.message);
+      return 0;
+    }
+  }
+  return 1;
+}
+
 module.exports = {
+  getBirthdaySettings,
+  saveBirthdaySettings,
+  getAllEnabledBirthdaySettings,
+  setUserBirthday,
+  getUserBirthday,
+  deleteUserBirthday,
+  listGuildBirthdays,
+  markBirthdayCelebrated,
+  clearBirthdayRoleAssigned,
+
+  getWarningSettings,
+  saveWarningSettings,
+  addUserWarning,
+  getUserWarnings,
+  listGuildWarnings,
+  deleteUserWarning,
+  clearUserWarnings,
+
   revokeSessionToken,
   isSessionTokenRevoked,
   getAiSettings,

@@ -76,7 +76,22 @@ const {
   deleteStreamNotification,
   revokeSessionToken,
   isSessionTokenRevoked,
+  getBirthdaySettings,
+  saveBirthdaySettings,
+  listGuildBirthdays,
+  setUserBirthday,
+  deleteUserBirthday,
+  getWarningSettings,
+  saveWarningSettings,
+  listGuildWarnings,
+  deleteUserWarning,
+  clearUserWarnings,
 } = require('./db');
+const {
+  isValidCalendarDate,
+  sendTestBirthdayAnnouncement,
+} = require('./birthdays');
+const { issueWarning } = require('./warnings');
 const {
   parseDurationMs,
   createAndPostGiveaway,
@@ -1956,6 +1971,168 @@ function startApiServer(client, port = 4000) {
         }
         await deleteStreamNotification(guildId, id);
         return sendJson(res, 200, { success: true });
+      }
+
+      // 3.37. Doğum Günü & Özel Gün Takvimi Endpoints
+      if (req.method === 'GET' && pathname === '/api/birthdays') {
+        const guildId = parsedUrl.searchParams.get('guildId');
+        if (!guildId) return sendJson(res, 400, { error: 'guildId gerekli.' });
+        const settings = await getBirthdaySettings(guildId);
+        const entries = await listGuildBirthdays(guildId);
+        const guild = client.guilds.cache.get(guildId);
+        const textChannels = guild
+          ? guild.channels.cache
+              .filter((c) => c.type === 0 || c.type === Discord.ChannelType.GuildText)
+              .map((c) => ({ id: c.id, name: c.name }))
+          : [];
+        const roles = guild
+          ? guild.roles.cache
+              .filter((r) => r.id !== guild.id && !r.managed)
+              .sort((a, b) => b.position - a.position)
+              .map((r) => ({ id: r.id, name: r.name, color: r.hexColor }))
+          : [];
+        return sendJson(res, 200, { settings, entries, textChannels, roles });
+      }
+
+      if (req.method === 'POST' && pathname === '/api/birthdays') {
+        const body = await parseBody(req);
+        const { action = 'save-settings', guildId } = body || {};
+        if (!guildId) return sendJson(res, 400, { error: 'guildId gerekli.' });
+
+        const actorCtx = await verifyGuildActor(client, req, res, guildId);
+        if (!actorCtx) return;
+
+        if (action === 'test') {
+          const channelId = body.channelId || body.settings?.channelId;
+          const ch = await resolveGuildChannel(actorCtx.guild, channelId);
+          if (!ch || !ch.isTextBased()) {
+            return sendJson(res, 404, { error: 'Hedef metin kanalı bu sunucuda bulunamadı.' });
+          }
+          const testRes = await sendTestBirthdayAnnouncement(client, guildId, ch.id, body.settings || null);
+          if (!testRes.success) return sendJson(res, 400, testRes);
+          logger.api(`AUDIT birthdays/test: actor=${actorCtx.actorId} guild=${guildId} channel=${ch.id}`);
+          return sendJson(res, 200, testRes);
+        }
+
+        if (action === 'set-user') {
+          const { userId, day, month, year } = body;
+          if (!userId || !isValidCalendarDate(day, month, year)) {
+            return sendJson(res, 400, { error: 'Geçerli bir kullanıcı ID ve takvim tarihi gerekli.' });
+          }
+          const member = await actorCtx.guild.members.fetch(userId).catch(() => null);
+          if (!member) {
+            return sendJson(res, 404, { error: 'Belirtilen üye bu sunucuda bulunamadı.' });
+          }
+          const entry = await setUserBirthday(guildId, userId, {
+            username: member.user?.username || '',
+            day,
+            month,
+            year: year || null,
+          });
+          logger.api(`AUDIT birthdays/set-user: actor=${actorCtx.actorId} guild=${guildId} target=${userId}`);
+          return sendJson(res, 200, { success: true, entry });
+        }
+
+        const saved = await saveBirthdaySettings(guildId, body.settings || body);
+        logger.api(`AUDIT birthdays/save-settings: actor=${actorCtx.actorId} guild=${guildId}`);
+        return sendJson(res, 200, { success: true, settings: saved });
+      }
+
+      if (req.method === 'DELETE' && pathname === '/api/birthdays') {
+        const guildId = parsedUrl.searchParams.get('guildId');
+        const userId = parsedUrl.searchParams.get('userId');
+        if (!guildId || !userId) {
+          return sendJson(res, 400, { error: 'guildId ve userId gerekli.' });
+        }
+        const actorCtx = await verifyGuildActor(client, req, res, guildId);
+        if (!actorCtx) return;
+        const ok = await deleteUserBirthday(guildId, userId);
+        logger.api(`AUDIT birthdays/delete: actor=${actorCtx.actorId} guild=${guildId} target=${userId}`);
+        return sendJson(res, 200, { success: ok });
+      }
+
+      // 3.38. Uyarı & Sicil Sistemi Endpoints
+      if (req.method === 'GET' && pathname === '/api/warnings') {
+        const guildId = parsedUrl.searchParams.get('guildId');
+        if (!guildId) return sendJson(res, 400, { error: 'guildId gerekli.' });
+        const settings = await getWarningSettings(guildId);
+        const warnings = await listGuildWarnings(guildId, 150);
+        const guild = client.guilds.cache.get(guildId);
+        const textChannels = guild
+          ? guild.channels.cache
+              .filter((c) => c.type === 0 || c.type === Discord.ChannelType.GuildText)
+              .map((c) => ({ id: c.id, name: c.name }))
+          : [];
+        const roles = guild
+          ? guild.roles.cache
+              .filter((r) => r.id !== guild.id && !r.managed)
+              .sort((a, b) => b.position - a.position)
+              .map((r) => ({ id: r.id, name: r.name, color: r.hexColor }))
+          : [];
+        return sendJson(res, 200, { settings, warnings, textChannels, roles });
+      }
+
+      if (req.method === 'POST' && pathname === '/api/warnings') {
+        const body = await parseBody(req);
+        const { action = 'save-settings', guildId } = body || {};
+        if (!guildId) return sendJson(res, 400, { error: 'guildId gerekli.' });
+
+        const actorCtx = await verifyGuildActor(client, req, res, guildId);
+        if (!actorCtx) return;
+
+        if (action === 'warn') {
+          const { userId, reason } = body;
+          if (!userId || !reason) {
+            return sendJson(res, 400, { error: 'userId ve reason gerekli.' });
+          }
+          if (userId === actorCtx.actorId || userId === actorCtx.guild.ownerId) {
+            return sendJson(res, 400, { error: 'Kendinize veya sunucu sahibine uyarı veremezsiniz.' });
+          }
+          const targetMember = await actorCtx.guild.members.fetch(userId).catch(() => null);
+          if (!targetMember) {
+            return sendJson(res, 404, { error: 'Üye bu sunucuda bulunamadı.' });
+          }
+          if (targetMember.user?.bot) {
+            return sendJson(res, 400, { error: 'Botlara uyarı verilemez.' });
+          }
+          const moderatorMember = await actorCtx.guild.members.fetch(actorCtx.actorId).catch(() => null);
+          const result = await issueWarning({
+            client,
+            guild: actorCtx.guild,
+            targetMember,
+            moderatorUser: moderatorMember?.user || { id: actorCtx.actorId, username: 'Panel Yetkilisi' },
+            reason,
+          });
+          logger.api(`AUDIT warnings/warn: actor=${actorCtx.actorId} guild=${guildId} target=${userId}`);
+          return sendJson(res, 200, { success: true, ...result });
+        }
+
+        const saved = await saveWarningSettings(guildId, body.settings || body);
+        logger.api(`AUDIT warnings/save-settings: actor=${actorCtx.actorId} guild=${guildId}`);
+        return sendJson(res, 200, { success: true, settings: saved });
+      }
+
+      if (req.method === 'DELETE' && pathname === '/api/warnings') {
+        const guildId = parsedUrl.searchParams.get('guildId');
+        const id = parsedUrl.searchParams.get('id');
+        const userId = parsedUrl.searchParams.get('userId');
+        const clearAll = parsedUrl.searchParams.get('clearAll') === '1';
+
+        if (!guildId || (!id && !(clearAll && userId))) {
+          return sendJson(res, 400, { error: 'guildId ve id (veya clearAll + userId) gerekli.' });
+        }
+        const actorCtx = await verifyGuildActor(client, req, res, guildId);
+        if (!actorCtx) return;
+
+        if (clearAll && userId) {
+          const cleared = await clearUserWarnings(guildId, userId);
+          logger.api(`AUDIT warnings/clear-user: actor=${actorCtx.actorId} guild=${guildId} target=${userId}`);
+          return sendJson(res, 200, { success: true, cleared });
+        }
+
+        const ok = await deleteUserWarning(guildId, id);
+        logger.api(`AUDIT warnings/delete: actor=${actorCtx.actorId} guild=${guildId} id=${id}`);
+        return sendJson(res, 200, { success: ok });
       }
 
       return sendJson(res, 404, { error: 'Endpoint bulunamadı.' });
