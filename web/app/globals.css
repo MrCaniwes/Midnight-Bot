@@ -1,0 +1,285 @@
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Nunito:wght@400;500;600;700;800;900&display=swap');
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  color-scheme: dark;
+  --font-inter: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-nunito: 'Inter', 'Nunito', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+}
+
+body {
+  background-color: #09090b;
+  color: #f4f4f5;
+  font-family: var(--font-inter);
+  user-select: none;
+  overflow-x: hidden;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Custom ultra-thin neutral scrollbar */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.08) transparent;
+}
+
+::-webkit-scrollbar {
+  width: 4px;
+  height: 4px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.08);
+  border-radius: 9999px;
+  transition: all 0.2s ease;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.22);
+}
+
+/* Subtle sidebar scrollbar: hidden at rest, revealed softly on hover */
+.subtle-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+}
+
+.subtle-scroll:hover {
+  scrollbar-color: rgba(255, 255, 255, 0.14) transparent;
+}
+
+.subtle-scroll::-webkit-scrollbar {
+  width: 4px;
+  height: 4px;
+}
+
+.subtle-scroll::-webkit-scrollbar-thumb {
+  background: transparent;
+  border-radius: 9999px;
+}
+
+.subtle-scroll:hover::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.subtle-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.28);
+}
+
+/* Equalizer animations */
+@keyframes equalizer-1 {
+  0%, 100% { height: 4px; }
+  50% { height: 18px; }
+}
+@keyframes equalizer-2 {
+  0%, 100% { height: 16px; }
+  50% { height: 6px; }
+}
+@keyframes equalizer-3 {
+  0%, 100% { height: 8px; }
+  50% { height: 22px; }
+}
+@keyframes equalizer-4 {
+  0%, 100% { height: 20px; }
+  50% { height: 10px; }
+}
+
+.animate-equalizer-1 {
+  animation: equalizer-1 0.75s ease-in-out infinite;
+}
+.animate-equalizer-2 {
+  animation: equalizer-2 0.65s ease-in-out infinite;
+}
+.animate-equalizer-3 {
+  animation: equalizer-3 0.85s ease-in-out infinite;
+}
+.animate-equalizer-4 {
+  animation: equalizer-4 0.6s ease-in-out infinite;
+}
+
+/* ProBot Style Animated Panel Transition */
+@keyframes panelFadeIn {
+  0% {
+    opacity: 0;
+    transform: translateY(10px) scale(0.995);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.animate-fadeIn {
+  animation: panelFadeIn 0.3s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+/* Glassmorphism card styles for depth (not flat) */
+.glass-panel {
+  background: rgba(13, 16, 26, 0.72);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  box-shadow: 0 20px 40px -15px rgba(0, 0, 0, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+.glass-panel-subtle {
+  background: rgba(18, 22, 36, 0.55);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border: 1px solid rgba(255, 255, 255, 0.05);
+}
+
+.glass-pill {
+  background: rgba(255, 255, 255, 0.06);
+  backdrop-filter: blur(10px);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.glass-pill:hover {
+  background: rgba(255, 255, 255, 0.12);
+  border-color: rgba(255, 255, 255, 0.16);
+  transform: translateY(-1px);
+}
+
+/* Spotify-style range slider */
+input[type="range"] {
+  -webkit-appearance: none;
+  appearance: none;
+  background: transparent;
+  cursor: pointer;
+  height: 16px;
+}
+
+input[type="range"]:focus {
+  outline: none;
+}
+
+input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 12px;
+  width: 12px;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 1px 5px rgba(0, 0, 0, 0.6);
+  cursor: pointer;
+  margin-top: -4px;
+  transition: transform 0.1s ease;
+}
+
+input[type="range"]:hover::-webkit-slider-thumb {
+  transform: scale(1.15);
+  background: #ffffff;
+}
+
+input[type="range"]::-webkit-slider-runnable-track {
+  width: 100%;
+  height: 4px;
+  background: rgba(255, 255, 255, 0.2);
+  border-radius: 9999px;
+  transition: background 0.15s ease;
+}
+
+input[type="range"]:hover::-webkit-slider-runnable-track {
+  background: rgba(255, 255, 255, 0.3);
+}
+
+input[type="range"]::-moz-range-thumb {
+  height: 12px;
+  width: 12px;
+  border-radius: 50%;
+  background: #ffffff;
+  border: none;
+  box-shadow: 0 1px 5px rgba(0, 0, 0, 0.6);
+  cursor: pointer;
+}
+
+input[type="range"]::-moz-range-track {
+  width: 100%;
+  height: 4px;
+  background: rgba(255, 255, 255, 0.2);
+  border-radius: 9999px;
+}
+
+/* =========================================================
+   MONOCHROME CARBON DARK THEME (Linear / Vercel / Apple Dark)
+   Göz yormayan, nötr siyah-karbon, ince kenarlıklı tema
+   ========================================================= */
+.carbon-dashboard {
+  background-color: #09090b !important;
+  color: #f4f4f5 !important;
+  font-family: var(--font-inter) !important;
+}
+
+.carbon-dashboard .font-\[\'Nunito\'\] {
+  font-family: var(--font-inter) !important;
+}
+
+/* Mavi/lacivert arka planları nötr karbon-siyaha çevir */
+.carbon-dashboard .bg-\[\#07090e\],
+.carbon-dashboard .bg-\[\#080a12\],
+.carbon-dashboard .bg-\[\#090b14\] {
+  background-color: #09090b !important;
+}
+
+.carbon-dashboard .bg-\[\#0e111c\],
+.carbon-dashboard .bg-\[\#0e121f\],
+.carbon-dashboard .bg-\[\#0c0f18\],
+.carbon-dashboard .bg-\[\#0c0f18\]\/90,
+.carbon-dashboard .bg-slate-900,
+.carbon-dashboard .bg-slate-900\/90,
+.carbon-dashboard .bg-slate-900\/80,
+.carbon-dashboard .bg-slate-900\/60 {
+  background-color: #111113 !important;
+  background-image: none !important;
+}
+
+.carbon-dashboard .bg-slate-950,
+.carbon-dashboard .bg-slate-950\/90,
+.carbon-dashboard .bg-slate-950\/80,
+.carbon-dashboard .bg-slate-950\/70,
+.carbon-dashboard .bg-slate-950\/60 {
+  background-color: #161618 !important;
+}
+
+.carbon-dashboard .bg-slate-800,
+.carbon-dashboard .bg-slate-850\/80 {
+  background-color: #1f1f23 !important;
+}
+
+/* Tüm kart kenarlıklarını eşit, ince nötr beyaz/gri yap */
+.carbon-dashboard .border-slate-800,
+.carbon-dashboard .border-slate-800\/90,
+.carbon-dashboard .border-slate-800\/80,
+.carbon-dashboard .border-slate-800\/60,
+.carbon-dashboard .border-slate-700,
+.carbon-dashboard .border-slate-700\/80 {
+  border-color: rgba(255, 255, 255, 0.08) !important;
+}
+
+/* Mavi-gri metinleri nötr zinc tonlarına çek */
+.carbon-dashboard .text-slate-400 {
+  color: #a1a1aa !important;
+}
+.carbon-dashboard .text-slate-500 {
+  color: #71717a !important;
+}
+.carbon-dashboard .text-slate-300 {
+  color: #d4d4d8 !important;
+}
+.carbon-dashboard .text-slate-200 {
+  color: #e4e4e7 !important;
+}
+
+/* Aşırı gölgeleri ve mor/indigo parlamaları yumuşat */
+.carbon-dashboard .shadow-2xl,
+.carbon-dashboard .shadow-xl {
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.5) !important;
+}

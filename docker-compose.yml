@@ -1,0 +1,64 @@
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      - POSTGRES_USER=midnight
+      - POSTGRES_PASSWORD=${DB_PASSWORD:-change_me_strong_db_password}
+      - POSTGRES_DB=midnight_db
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+
+  bot:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    environment:
+      - PORT=4000
+      - NODE_ENV=production
+      - DISCORD_TOKEN=${DISCORD_TOKEN}
+      - BOT_API_SECRET=${BOT_API_SECRET:-change_me_random_bot_api_secret}
+      - NEXT_PUBLIC_APP_URL=${NEXT_PUBLIC_APP_URL:-https://midnight.mrcaniwes.store}
+      - AI_BASE_URL=${AI_BASE_URL:-https://9router.mrcaniwes.store/v1}
+      - AI_API_KEY=${AI_API_KEY:-}
+      - DATABASE_URL=postgresql://midnight:${DB_PASSWORD:-change_me_strong_db_password}@db:5432/midnight_db?schema=public
+    depends_on:
+      - db
+
+  web:
+    build:
+      context: ./web
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    environment:
+      - PORT=3000
+      - BOT_API_URL=http://bot:4000
+      - BOT_API_SECRET=${BOT_API_SECRET:-change_me_random_bot_api_secret}
+      - SESSION_SECRET=${SESSION_SECRET:-}
+      - DATABASE_URL=postgresql://midnight:${DB_PASSWORD:-change_me_strong_db_password}@db:5432/midnight_db?schema=public
+      - NODE_ENV=production
+      - DISCORD_CLIENT_ID=${DISCORD_CLIENT_ID:-1358954913887031338}
+      - DISCORD_CLIENT_SECRET=${DISCORD_CLIENT_SECRET:-}
+      - NEXT_PUBLIC_APP_URL=${NEXT_PUBLIC_APP_URL:-https://midnight.mrcaniwes.store}
+    depends_on:
+      - bot
+      - db
+    networks:
+      - default
+      - proxy-network
+    labels:
+      traefik.enable: "true"
+      traefik.docker.network: proxy-network
+      traefik.http.routers.midnight_bot.rule: Host(`midnight.mrcaniwes.store`)
+      traefik.http.routers.midnight_bot.entrypoints: websecure
+      traefik.http.routers.midnight_bot.tls: "true"
+      traefik.http.routers.midnight_bot.tls.certresolver: myresolver
+      traefik.http.services.midnight_bot.loadbalancer.server.port: "3000"
+
+volumes:
+  postgres_data:
+
+networks:
+  proxy-network:
+    external: true

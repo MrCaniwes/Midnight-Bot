@@ -1,0 +1,154 @@
+import { NextResponse } from 'next/server';
+import { botApiHeaders } from '@/lib/botFetch';
+import prisma from '@/lib/prisma';
+
+const BOT_API_URL = process.env.BOT_API_URL || 'http://bot:4000';
+const fallbackStore = globalThis.__welcome_store || (globalThis.__welcome_store = new Map());
+
+function getDefaultSettings(guildId) {
+  return {
+    id: guildId,
+    welcomeEnabled: false,
+    welcomeChannelId: '',
+    welcomeMessageType: 'CONTAINER',
+    welcomeNormalContent: '👋 <kullanıcıetiket> aramıza katıldı! Sunucumuza hoş geldin!',
+    welcomeEmbedTitle: '👋 Sunucumuza Hoş Geldin!',
+    welcomeEmbedDescription:
+      '<kullanıcıetiket> aramıza katıldı!\n\nSeninle birlikte **<üyesayısı>** kişi olduk. Kuralları okumayı unutma!',
+    welcomeEmbedColor: '#10B981',
+    welcomeEmbedFooter: 'Midnight Hoş Geldin Sistemi',
+    welcomeContainerTitle: '👋 Yeni Bir Üye Katıldı!',
+    welcomeContainerText:
+      'Sunucumuza hoş geldin <kullanıcıetiket>!\n---\n• **Kullanıcı:** <kullanıcıetiket>\n• **Sunucu:** <sunucuadı>\n• **Toplam Üye:** **<üyesayısı>** kişi olduk!\n---\nKeyifli vakit geçirmeni dileriz.',
+    welcomeContainerSubText: '*Midnight Network • Hoş Geldin Bildirimi*',
+    welcomeOutsideText: '',
+    welcomeHasButton: true,
+    welcomeButtonType: 'ACTION',
+    welcomeButtonText: 'Aramıza Hoş Geldin!',
+    welcomeButtonEmoji: '👋',
+    welcomeButtonStyle: 'SUCCESS',
+    welcomeButtonUrl: 'https://mrcaniwes.store',
+
+    leaveEnabled: false,
+    leaveChannelId: '',
+    leaveMessageType: 'CONTAINER',
+    leaveNormalContent: '👋 <kullanıcıadı> sunucumuzdan ayrıldı. Görüşmek üzere...',
+    leaveEmbedTitle: '👋 Güle Güle...',
+    leaveEmbedDescription: '**<kullanıcıadı>** aramızdan ayrıldı.\n\nKalan üye sayısı: **<üyesayısı>**',
+    leaveEmbedColor: '#EF4444',
+    leaveEmbedFooter: 'Midnight Ayrılış Bildirimi',
+    leaveContainerTitle: '🚪 Bir Üye Aramızdan Ayrıldı',
+    leaveContainerText:
+      '**<kullanıcıadı>** sunucumuzdan ayrıldı.\n---\n• **Ayrılan:** <kullanıcıadı>\n• **Kalan Üye Sayısı:** **<üyesayısı>**\n---\nKendisine hayatında başarılar dileriz.',
+    leaveContainerSubText: '*Midnight Network • Ayrılış Bildirimi*',
+    leaveOutsideText: '',
+    leaveHasButton: false,
+    leaveButtonType: 'ACTION',
+    leaveButtonText: 'Görüşmek Üzere',
+    leaveButtonEmoji: '👋',
+    leaveButtonStyle: 'SECONDARY',
+    leaveButtonUrl: 'https://mrcaniwes.store',
+  };
+}
+
+export async function GET(request, { params }) {
+  const guildId = params.id;
+  if (!guildId) {
+    return NextResponse.json({ error: 'guildId eksik' }, { status: 400 });
+  }
+
+  // 1. Önce doğrudan bota sor
+  try {
+    const botRes = await fetch(`${BOT_API_URL}/api/welcome?guildId=${guildId}`, {
+      headers: botApiHeaders(), cache: 'no-store',
+    });
+    if (botRes.ok) {
+      const botData = await botRes.json();
+      if (botData.settings) {
+        fallbackStore.set(guildId, botData.settings);
+        return NextResponse.json({ settings: botData.settings });
+      }
+    }
+  } catch (botErr) {
+    console.warn('[Web API] Bota ulaşılamadı, yerel yedek kontrol ediliyor:', botErr.message);
+  }
+
+  // 2. Prisma veya fallbackStore
+  try {
+    let settings = null;
+    try {
+      if (prisma.welcomeSettings) {
+        settings = await prisma.welcomeSettings.findUnique({ where: { id: guildId } });
+      }
+    } catch (e) {}
+
+    if (!settings && fallbackStore.has(guildId)) {
+      settings = fallbackStore.get(guildId);
+    }
+
+    if (!settings) {
+      settings = getDefaultSettings(guildId);
+    }
+
+    return NextResponse.json({ settings });
+  } catch (err) {
+    return NextResponse.json({ error: 'Giriş-Çıkış ayarları getirilemedi', details: err.message }, { status: 500 });
+  }
+}
+
+export async function POST(request, { params }) {
+  const guildId = params.id;
+  if (!guildId) {
+    return NextResponse.json({ error: 'guildId eksik' }, { status: 400 });
+  }
+
+  try {
+    const body = await request.json();
+    const { settings } = body;
+
+    if (!settings) {
+      return NextResponse.json({ error: 'settings verisi gerekli' }, { status: 400 });
+    }
+
+    fallbackStore.set(guildId, { id: guildId, ...settings });
+
+    let savedSettings = null;
+    try {
+      const botRes = await fetch(`${BOT_API_URL}/api/welcome`, {
+        method: 'POST',
+        headers: botApiHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ guildId, settings }),
+      });
+      if (botRes.ok) {
+        const botData = await botRes.json();
+        if (botData.settings) {
+          savedSettings = botData.settings;
+          fallbackStore.set(guildId, savedSettings);
+        }
+      }
+    } catch (botErr) {
+      console.warn('[Web API] Bota ayar gönderilemedi:', botErr.message);
+    }
+
+    if (!savedSettings) {
+      try {
+        if (prisma.welcomeSettings) {
+          savedSettings = await prisma.welcomeSettings.upsert({
+            where: { id: guildId },
+            create: { id: guildId, ...settings },
+            update: { ...settings },
+          });
+        }
+      } catch (dbErr) {
+        console.warn('[Web API] Prisma veritabanına kaydedilemedi:', dbErr.message);
+      }
+    }
+
+    return NextResponse.json({
+      success: true,
+      settings: savedSettings || { id: guildId, ...settings },
+    });
+  } catch (err) {
+    return NextResponse.json({ error: 'Ayarlar kaydedilemedi', details: err.message }, { status: 500 });
+  }
+}

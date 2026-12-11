@@ -1,0 +1,12 @@
+node_modules/
+web/node_modules/
+web/.next/
+.env
+.env.*
+!.env.example
+npm-debug.log*
+*.log
+*.sqlite
+*.db
+.DS_Store
+Thumbs.db

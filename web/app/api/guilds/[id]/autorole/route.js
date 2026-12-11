@@ -1,0 +1,148 @@
+import { NextResponse } from 'next/server';
+import { botApiHeaders } from '@/lib/botFetch';
+import prisma from '@/lib/prisma';
+
+const BOT_API_URL = process.env.BOT_API_URL || 'http://bot:4000';
+const fallbackStore = globalThis.__autorole_store || (globalThis.__autorole_store = new Map());
+
+export async function GET(request, { params }) {
+  const guildId = params.id;
+  if (!guildId) {
+    return NextResponse.json({ error: 'guildId eksik' }, { status: 400 });
+  }
+
+  // 1. Önce doğrudan bota sor (bot hem veritabanını hem kendi canlı önbelleğini bilir)
+  try {
+    const botRes = await fetch(`${BOT_API_URL}/api/autorole?guildId=${guildId}`, {
+      headers: botApiHeaders(), cache: 'no-store',
+    });
+    if (botRes.ok) {
+      const botData = await botRes.json();
+      if (botData.settings) {
+        fallbackStore.set(guildId, botData.settings);
+        return NextResponse.json({ settings: botData.settings });
+      }
+    }
+  } catch (botErr) {
+    console.warn('[Web API] Bota ulaşılamadı, yerel yedek kontrol ediliyor:', botErr.message);
+  }
+
+  // 2. Bot API ulaşılamazsa Prisma veya fallbackStore
+  try {
+    let settings = null;
+    try {
+      settings = await prisma.autoRole.findUnique({ where: { id: guildId } });
+    } catch (e) {}
+
+    if (!settings && fallbackStore.has(guildId)) {
+      settings = fallbackStore.get(guildId);
+    }
+
+    if (!settings) {
+      settings = {
+        id: guildId,
+        enabled: false,
+        roleId: '',
+        channelId: '',
+        sendMessage: false,
+        messageType: 'EMBED',
+        normalContent: '<kullanıcıetiket> sunucuya katıldı ve <roletiket> rolü verildi! 🎉',
+        embedTitle: '🎉 Otomatik Rol Verildi!',
+        embedDescription:
+          '<kullanıcıetiket> sunucumuza hoş geldin! Sana <roletiket> rolü başarıyla tanımlandı.\n\nSeninle birlikte **<üyesayısı>** kişi olduk!',
+        embedColor: '#5865F2',
+        embedFooter: 'Midnight Otorol Sistemi',
+        containerTitle: '📦 Yeni Üye Katıldı & Rol Tanımlandı',
+        containerText:
+          'Discord.js Components V2 mimarisiyle hazırlanan ContainerBuilder kutusu.\n---\n• **Kullanıcı:** <kullanıcıetiket>\n• **Verilen Rol:** <roletiket>\n---\n• **Toplam Üye:** **<üyesayısı>** kişi olduk!',
+        containerSubText: '*Midnight Network • discord.js Components V2*',
+        outsideText: '',
+        hasButton: true,
+        buttonType: 'ACTION',
+        buttonText: 'Aramıza Hoş Geldin!',
+        buttonEmoji: '👋',
+        buttonStyle: 'PRIMARY',
+        buttonUrl: 'https://mrcaniwes.store',
+      };
+    }
+
+    return NextResponse.json({ settings });
+  } catch (err) {
+    return NextResponse.json({ error: 'Otorol ayarları getirilemedi', details: err.message }, { status: 500 });
+  }
+}
+
+export async function POST(request, { params }) {
+  const guildId = params.id;
+  if (!guildId) {
+    return NextResponse.json({ error: 'guildId eksik' }, { status: 400 });
+  }
+
+  try {
+    const body = await request.json();
+    const { settings } = body;
+
+    if (!settings) {
+      return NextResponse.json({ error: 'settings verisi gerekli' }, { status: 400 });
+    }
+
+    fallbackStore.set(guildId, { id: guildId, ...settings });
+
+    // 1. Doğrudan Bota Gönder (Bot anında kendi belleğine ve veritabanına yazar)
+    let savedSettings = null;
+    try {
+      const botRes = await fetch(`${BOT_API_URL}/api/autorole`, {
+        method: 'POST',
+        headers: botApiHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ guildId, settings }),
+      });
+      if (botRes.ok) {
+        const botData = await botRes.json();
+        if (botData.settings) {
+          savedSettings = botData.settings;
+        }
+      }
+    } catch (botErr) {
+      console.warn('[Web API] Bota iletilemedi:', botErr.message);
+    }
+
+    // 2. Prisma ile de kaydetmeyi dene
+    try {
+      const payload = {
+        enabled: Boolean(settings.enabled),
+        roleId: settings.roleId || null,
+        channelId: settings.channelId || null,
+        sendMessage: Boolean(settings.sendMessage),
+        messageType: settings.messageType || 'EMBED',
+        normalContent: settings.normalContent || '',
+        embedTitle: settings.embedTitle || '',
+        embedDescription: settings.embedDescription || '',
+        embedColor: settings.embedColor || '#5865F2',
+        embedFooter: settings.embedFooter || '',
+        containerTitle: settings.containerTitle || '📦 Yeni Üye Katıldı & Rol Tanımlandı',
+        containerText: settings.containerText || '',
+        containerSubText: settings.containerSubText || '',
+        outsideText: settings.outsideText || '',
+        hasButton: settings.hasButton !== false,
+        buttonType: settings.buttonType || 'ACTION',
+        buttonText: settings.buttonText || 'Aramıza Hoş Geldin!',
+        buttonEmoji: settings.buttonEmoji || '👋',
+        buttonStyle: settings.buttonStyle || 'PRIMARY',
+        buttonUrl: settings.buttonUrl || 'https://mrcaniwes.store',
+      };
+
+      const updated = await prisma.autoRole.upsert({
+        where: { id: guildId },
+        update: payload,
+        create: { id: guildId, ...payload },
+      });
+      savedSettings = updated;
+    } catch (prismaErr) {
+      console.warn('[Web API] Prisma kaydetme uyarısı:', prismaErr.message);
+    }
+
+    return NextResponse.json({ success: true, settings: savedSettings || { id: guildId, ...settings } });
+  } catch (err) {
+    return NextResponse.json({ error: 'Otorol ayarları kaydedilemedi', details: err.message }, { status: 500 });
+  }
+}

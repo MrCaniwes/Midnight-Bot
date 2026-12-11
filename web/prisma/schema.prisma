@@ -1,0 +1,515 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Guild {
+  id        String   @id // Discord Guild ID
+  name      String
+  icon      String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model AutoRole {
+  id                 String   @id // Discord Guild ID
+  enabled            Boolean  @default(false)
+  roleId             String?
+  channelId          String?
+  sendMessage        Boolean  @default(false)
+  messageType        String   @default("EMBED") // "NORMAL" | "EMBED" | "CONTAINER"
+  
+  // 1. Normal Mesaj
+  normalContent      String?  @default("<kullanıcıetiket> sunucuya katıldı ve <roletiket> rolü verildi! 🎉")
+  
+  // 2. Embed Mesaj
+  embedTitle         String?  @default("🎉 Otomatik Rol Verildi!")
+  embedDescription   String?  @default("<kullanıcıetiket> sunucumuza hoş geldin! Sana <roletiket> rolü başarıyla tanımlandı.\n\nSeninle birlikte **<üyesayısı>** kişi olduk!")
+  embedColor         String?  @default("#5865F2")
+  embedFooter        String?  @default("Midnight Otorol Sistemi")
+  
+  // 3. Message Components Container Mesaj
+  containerTitle     String?  @default("📦 Yeni Üye Katıldı & Rol Tanımlandı")
+  containerText      String?  @default("Discord.js Components V2 mimarisiyle hazırlanan ContainerBuilder kutusu.\n---\n• **Kullanıcı:** <kullanıcıetiket>\n• **Verilen Rol:** <roletiket>\n---\n• **Toplam Üye:** **<üyesayısı>** kişi olduk!")
+  containerSubText   String?  @default("*Midnight Network • discord.js Components V2*")
+  outsideText        String?  @default("")
+  hasButton          Boolean  @default(true)
+  buttonType         String   @default("ACTION") // "ACTION" | "LINK"
+  buttonText         String?  @default("Aramıza Hoş Geldin!")
+  buttonEmoji        String?  @default("👋")
+  buttonStyle        String   @default("PRIMARY") // PRIMARY, SECONDARY, SUCCESS, DANGER
+  buttonUrl          String?  @default("https://mrcaniwes.store")
+  
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+}
+
+model WelcomeSettings {
+  id                    String   @id // Discord Guild ID
+  
+  // Giriş (Hoş Geldin) Ayarları
+  welcomeEnabled        Boolean  @default(false)
+  welcomeChannelId      String?
+  welcomeMessageType    String   @default("CONTAINER") // "NORMAL" | "EMBED" | "CONTAINER"
+  welcomeNormalContent  String?  @default("👋 <kullanıcıetiket> aramıza katıldı! Sunucumuza hoş geldin!")
+  welcomeEmbedTitle     String?  @default("👋 Sunucumuza Hoş Geldin!")
+  welcomeEmbedDescription String? @default("<kullanıcıetiket> aramıza katıldı!\n\nSeninle birlikte **<üyesayısı>** kişi olduk. Kuralları okumayı unutma!")
+  welcomeEmbedColor     String?  @default("#10B981")
+  welcomeEmbedFooter    String?  @default("Midnight Hoş Geldin Sistemi")
+  welcomeContainerTitle String?  @default("👋 Yeni Bir Üye Katıldı!")
+  welcomeContainerText  String?  @default("Sunucumuza hoş geldin <kullanıcıetiket>!\n---\n• **Kullanıcı:** <kullanıcıetiket>\n• **Sunucu:** <sunucuadı>\n• **Toplam Üye:** **<üyesayısı>** kişi olduk!\n---\nKeyifli vakit geçirmeni dileriz.")
+  welcomeContainerSubText String? @default("*Midnight Network • Hoş Geldin Bildirimi*")
+  welcomeOutsideText    String?  @default("<kullanıcıetiket>")
+  welcomeHasButton      Boolean  @default(true)
+  welcomeButtonType     String   @default("ACTION") // "ACTION" | "LINK"
+  welcomeButtonText     String?  @default("Aramıza Hoş Geldin!")
+  welcomeButtonEmoji    String?  @default("👋")
+  welcomeButtonStyle    String   @default("SUCCESS")
+  welcomeButtonUrl      String?  @default("https://mrcaniwes.store")
+
+  // Çıkış (Güle Güle) Ayarları
+  leaveEnabled          Boolean  @default(false)
+  leaveChannelId        String?
+  leaveMessageType      String   @default("CONTAINER") // "NORMAL" | "EMBED" | "CONTAINER"
+  leaveNormalContent    String?  @default("👋 <kullanıcıadı> sunucumuzdan ayrıldı. Görüşmek üzere...")
+  leaveEmbedTitle       String?  @default("👋 Güle Güle...")
+  leaveEmbedDescription String?  @default("**<kullanıcıadı>** aramızdan ayrıldı.\n\nKalan üye sayısı: **<üyesayısı>**")
+  leaveEmbedColor       String?  @default("#EF4444")
+  leaveEmbedFooter      String?  @default("Midnight Ayrılış Bildirimi")
+  leaveContainerTitle   String?  @default("🚪 Bir Üye Aramızdan Ayrıldı")
+  leaveContainerText    String?  @default("**<kullanıcıadı>** sunucumuzdan ayrıldı.\n---\n• **Ayrılan:** <kullanıcıadı>\n• **Kalan Üye Sayısı:** **<üyesayısı>**\n---\nKendisine hayatında başarılar dileriz.")
+  leaveContainerSubText String?  @default("*Midnight Network • Ayrılış Bildirimi*")
+  leaveOutsideText      String?  @default("")
+  leaveHasButton        Boolean  @default(false)
+  leaveButtonType       String   @default("ACTION")
+  leaveButtonText       String?  @default("Görüşmek Üzere")
+  leaveButtonEmoji      String?  @default("👋")
+  leaveButtonStyle      String   @default("SECONDARY")
+  leaveButtonUrl        String?  @default("https://mrcaniwes.store")
+
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+}
+
+model CustomMessage {
+  id                    String   @id // Unique ID (e.g. msg_timestamp or uuid)
+  guildId               String
+  channelId             String
+  messageId             String
+  name                  String   @default("Yeni Mesaj") // Tanımlayıcı başlık örn: "Kurallar Mesajı"
+  messageType           String   @default("CONTAINER") // "NORMAL" | "EMBED" | "CONTAINER"
+
+  normalContent         String?  @default("Sunucumuza hoş geldiniz!")
+
+  embedTitle            String?  @default("📢 Duyuru")
+  embedDescription      String?  @default("Sunucumuzla ilgili önemli bilgilendirme.")
+  embedColor            String?  @default("#5865F2")
+  embedAuthor           String?  @default("")
+  embedFooter           String?  @default("Midnight Network • Duyuru Sistemi")
+  embedImage            String?  @default("")
+  embedThumbnail        String?  @default("")
+
+  containerTitle        String?  @default("📢 Sunucu Duyurusu")
+  containerText         String?  @default("Sunucumuzla ilgili tüm güncellemeler ve kurallar burada listelenmiştir.\n---\n• **Kural 1:** Saygılı ve nazik olun.\n• **Kural 2:** Reklam ve spam yasaktır.\n---\nKeyifli vakitler dileriz!")
+  containerSubText      String?  @default("*Midnight Network • Özel Mesaj Kutusu*")
+  containerColor        String?  @default("#5865F2")
+
+  hasButton             Boolean  @default(false)
+  buttonType            String   @default("LINK") // "LINK" | "ACTION"
+  buttonText            String?  @default("Siteyi Ziyaret Et")
+  buttonEmoji           String?  @default("🌐")
+  buttonStyle           String   @default("PRIMARY")
+  buttonUrl             String?  @default("https://mrcaniwes.store")
+
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+}
+
+model AutoResponder {
+  id                    String   @id // Unique ID (e.g. ar_timestamp or uuid)
+  guildId               String
+  trigger               String   // Tetikleyici kelime örn: "sa"
+  matchType             String   @default("EXACT") // "EXACT" | "CONTAINS" | "STARTS_WITH"
+  caseSensitive         Boolean  @default(false)
+  enabled               Boolean  @default(true)
+
+  channelScope          String   @default("ALL") // "ALL" | "ONLY" | "EXCEPT"
+  channelIds            String?  @default("") // Comma-separated channel IDs
+
+  replyType             String   @default("REPLY") // "REPLY" | "SEND"
+  messageType           String   @default("NORMAL") // "NORMAL" | "EMBED" | "CONTAINER"
+
+  normalContent         String?  @default("Aleyküm selam, hoş geldin! 👋")
+
+  embedTitle            String?  @default("👋 Selam!")
+  embedDescription      String?  @default("Aleyküm selam <kullanıcıetiket>, sunucumuza hoş geldin!")
+  embedColor            String?  @default("#5865F2")
+  embedFooter           String?  @default("Midnight Oto-Cevaplayıcı")
+
+  containerTitle        String?  @default("🤖 Otomatik Yanıt")
+  containerText         String?  @default("Aleyküm selam <kullanıcıetiket>!\n---\nKeyifli sohbetler dileriz.")
+  containerSubText      String?  @default("*Midnight Network • Oto-Cevap*")
+
+  hasButton             Boolean  @default(false)
+  buttonType            String   @default("ACTION")
+  buttonText            String?  @default("Bilgi")
+  buttonEmoji           String?  @default("ℹ️")
+  buttonStyle           String   @default("PRIMARY")
+  buttonUrl             String?  @default("https://mrcaniwes.store")
+
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+}
+
+model ModLogSettings {
+  id                    String   @id // guildId
+  enabled               Boolean  @default(false)
+  channelId             String?
+  messageType           String   @default("CONTAINER") // "CONTAINER" | "EMBED"
+
+  // Event Toggles
+  logMessageDelete      Boolean  @default(true)
+  logMessageEdit        Boolean  @default(true)
+  logMemberJoin         Boolean  @default(true)
+  logMemberLeave        Boolean  @default(true)
+  logMemberUpdate       Boolean  @default(true) // Roles, Nickname, Timeout
+  logRoleEvents         Boolean  @default(true) // Role create, delete, update
+  logChannelEvents      Boolean  @default(true) // Channel create, delete, update
+  logVoiceEvents        Boolean  @default(true) // Voice join, leave, switch
+  logModEvents          Boolean  @default(true) // Ban add, ban remove
+  logEmojiEvents        Boolean  @default(false) // Emoji create, delete
+
+  ignoredChannels       String?  @default("") // Comma-separated channel IDs to ignore
+  ignoreBots            Boolean  @default(true) // Ignore bot messages
+
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+}
+
+
+
+
+
+
+
+model RegisterSettings {
+  id                    String   @id // guildId
+  enabled               Boolean  @default(false)
+
+  // Kanallar ve Roller
+  registerChannelId     String?  // Kayıt kanalı (#kayıt)
+  chatChannelId         String?  // Kayıt sonrası genel sohbet duyuru kanalı (#genel-sohbet)
+  staffRoleId           String?  // Kayıt yetkilisi rolü (@GÖZCÜ)
+  unregisteredRoleId    String?  // Kayıtsız üye rolü
+
+  // Cinsiyetli Kayıt Modu
+  genderMode            Boolean  @default(true)  // true: Erkek/Kız ayrımı, false: Tekli Normal Kayıt
+  maleRoleId            String?  // Erkek Rolü
+  femaleRoleId          String?  // Kız Rolü
+  registeredRoleId      String?  // Normal Kayıtlı Rolü
+
+  // İsim & Yaş Ayarları
+  autoRename            Boolean  @default(true)  // İsim otomatik güncellensin mi
+  nameFormat            String   @default("{isim} | {yaş}") // {isim} | {yaş} veya {isim}
+  ageRequired           Boolean  @default(false) // Yaş zorunlu mu
+
+  // 1. Kayıt Kanalı Karşılama Kartı (Görsel 1)
+  welcomePingText       String?  @default("{yetkilirol}, {kullanıcı} sunucuya giriş yaptı.")
+  welcomeTitle          String?  @default("👋 Yeni Bir Kullanıcı Katıldı, {kullanıcıadı}!")
+  welcomeSubtitle       String?  @default("{sunucuadı}")
+  welcomeDescription    String?  @default("{sunucuadı} sunucumuza hoş geldin **{kullanıcıadı}**!\nSeninle birlikte **{üyesayısı}** kişiyiz. Kayıt olmak için {yetkilirol} rolündeki yetkililerimizi beklemen yeterlidir.")
+  welcomeColor          String?  @default("#3B82F6")
+  welcomeFooter         String?  @default("Midnight Kayıt Sistemi")
+
+  // 2. Kayıt Tamamlandı Yanıt Kartı (Görsel 2)
+  successTitle          String?  @default("Kayıt Yapıldı!")
+  successColor          String?  @default("#10B981")
+
+  // 3. Genel Sohbet Duyuru Kartı (Görsel 3)
+  chatWelcomeTitle      String?  @default("Kayıt Yapıldı!")
+  chatWelcomeText       String?  @default("{kullanıcı} aramıza {roller} rolleriyle katıldı.\n\n• **Kaydı Gerçekleştiren Yetkili:** {yetkili}\n• **Aramıza Hoş Geldin:** {kullanıcı}")
+  chatWelcomeColor      String?  @default("#8B5CF6")
+  chatWelcomeFooter     String?  @default("Midnight Kayıt Sistemi")
+
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+}
+
+model RegisterStaffStat {
+  id                    String   @id @default(cuid())
+  guildId               String
+  staffId               String
+  maleCount             Int      @default(0)
+  femaleCount           Int      @default(0)
+  normalCount           Int      @default(0)
+  totalCount            Int      @default(0)
+  updatedAt             DateTime @updatedAt
+
+  @@unique([guildId, staffId])
+}
+
+model ClanTagSettings {
+  id                    String   @id
+  enabled               Boolean  @default(false)
+  roleId                String?
+  logChannelId          String?
+  tagText               String?  @default("")
+  checkClanTag          Boolean  @default(true)
+  checkNameTag          Boolean  @default(false)
+  messageType           String?  @default("CONTAINER")
+  addMessageTitle       String?  @default("🎗️ Sunucu Etiketi Alındı!")
+  addMessageDesc        String?  @default("<kullanıcı> sunucu etiketimizi profiline eklediği için yetkilendirildi.")
+  removeMessageTitle    String?  @default("🎗️ Sunucu Etiketi Çıkarıldı")
+  removeMessageDesc     String?  @default("<kullanıcı> sunucu etiketini profilinden çıkardığı için yetkileri alındı.")
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+}
+
+model ButtonRolePanel {
+  id                    String   @id
+  guildId               String
+  name                  String   @default("Rol Alma Paneli")
+  title                 String   @default("Rol Alma Paneli")
+  description           String?  @default("Aşağıdaki butonları kullanarak rol alabilirsiniz.")
+  mode                  String   @default("TOGGLE") // "TOGGLE" | "MODAL"
+  messageType           String   @default("CONTAINER") // "CONTAINER" | "EMBED"
+  accentColor           String?  @default("#5865F2")
+  channelId             String?
+  messageId             String?
+  buttons               Json?    @default("[]")
+  buttonLabel           String?  @default("🏆 Özel Rolünü Ayarla")
+  buttonEmoji           String?  @default("🏆")
+  buttonStyle           String?  @default("SUCCESS")
+  modalTitle            String?  @default("Özel Rol Ayarları")
+  requiredRoleId        String?
+  baseRoleId            String?
+  allowGradient         Boolean  @default(true)
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+
+  @@index([guildId])
+}
+
+model UserCustomRole {
+  id                    String   @id
+  guildId               String
+  userId                String
+  panelId               String
+  roleId                String
+  roleName              String?
+  primaryColor          String?
+  secondaryColor        String?
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+
+  @@unique([guildId, userId, panelId])
+}
+
+model TicketSettings {
+  id                    String   @id // Guild ID
+  enabled               Boolean  @default(false)
+  panelChannelId        String?
+  panelMessageId        String?
+  logChannelId          String?
+  defaultStaffRoleId    String?
+  defaultCategoryId     String?
+  panelTitle            String?  @default("🎫 Destek & Talep Sistemi")
+  panelDescription      String?  @default("Destek talebi oluşturmak için aşağıdaki menüden ilgili kategoriyi seçiniz.\nYetkili ekibimiz en kısa sürede size yardımcı olacaktır.")
+  panelColor            String?  @default("#5865F2")
+  messageType           String?  @default("CONTAINER")
+  menuPlaceholder       String?  @default("📂 Bir destek kategorisi seçin...")
+  maxOpenTickets        Int      @default(1)
+  ticketCounter         Int      @default(0)
+  categories            Json?    @default("[]")
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+}
+
+model TicketCase {
+  id                    String   @id
+  guildId               String
+  channelId             String
+  userId                String
+  categoryId            String?
+  categoryName          String?
+  ticketNumber          Int
+  status                String   @default("OPEN") // "OPEN" | "CLOSED"
+  closedBy              String?
+  closedAt              DateTime?
+  transcriptUrl         String?
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+
+  @@index([guildId, userId])
+  @@index([channelId])
+}
+
+model GuardSettings {
+  id                    String   @id // Guild ID
+  enabled               Boolean  @default(false)
+  logChannelId          String?
+  jailRoleId            String?
+  exemptRoleIds         String?  @default("")
+  exemptChannelIds      String?  @default("")
+
+  // 1. Tuzak Kanalı
+  honeypotEnabled       Boolean  @default(false)
+  honeypotChannelId     String?
+  honeypotAction        String?  @default("JAIL")
+
+  // 2. Spam Koruması
+  antiSpamEnabled       Boolean  @default(false)
+  spamThreshold         Int?     @default(5)
+  spamAction            String?  @default("TIMEOUT")
+
+  // 3. Küfür / Argo Koruması
+  antiProfanityEnabled  Boolean  @default(false)
+  customBlacklistWords  String?  @default("")
+
+  // 4. Büyük Harf Koruması
+  antiCapsEnabled       Boolean  @default(false)
+  capsPercentage        Int?     @default(70)
+
+  // 5. Fake / Yeni Hesap Koruması
+  fakeAccountEnabled    Boolean  @default(false)
+  minAccountAgeDays     Int?     @default(7)
+  fakeAccountAction     String?  @default("JAIL")
+
+  // 6. Limit Koruması
+  rateLimitEnabled      Boolean  @default(false)
+  maxChannelDeletes     Int?     @default(3)
+  maxRoleDeletes        Int?     @default(3)
+  maxBans               Int?     @default(5)
+  rateLimitAction       String?  @default("STRIP_ROLES")
+
+  // 7. Reklam / Link Engelleyici
+  antiLinkEnabled       Boolean  @default(false)
+  blockInvites          Boolean  @default(true)
+  blockAllLinks         Boolean  @default(false)
+
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+}
+
+
+
+model EconomySettings {
+  id                    String   @id // Guild ID
+  enabled               Boolean  @default(true)
+  currencyName          String   @default("Midnight Coin")
+  currencyEmoji         String   @default("🪙")
+  startBalance          Int      @default(1000)
+  dailyAmount           Int      @default(1000)
+  dailyCooldownHours    Int      @default(24)
+  workCooldownMinutes   Int      @default(10)
+  workMin               Int      @default(250)
+  workMax               Int      @default(750)
+  maxGambleBet          Int      @default(100000)
+
+  // Dinamik Listeler (JSON)
+  jobs                  Json?    @default("[]")
+  rings                 Json?    @default("[]")
+  investments           Json?    @default("[]")
+  roles                 Json?    @default("[]")
+  charms                Json?    @default("[]")
+  games                 Json?    @default("[]")
+
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+}
+
+model UserEconomy {
+  id                    String   @id // guildId_userId
+  guildId               String
+  userId                String
+  wallet                BigInt   @default(1000)
+  bank                  BigInt   @default(0)
+  jobId                 String?  @default("issiz")
+  inventory             Json?    @default("[]")
+
+  // Evlilik
+  marriedTo             String?
+  ringId                String?
+  marriageDate          DateTime?
+
+  // Zaman Damgaları & Şans
+  lastDaily             DateTime?
+  lastWork              DateTime?
+  lastPassiveCollect    DateTime?
+  kaderPoints           Int      @default(0)
+
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+
+  @@unique([guildId, userId])
+  @@index([guildId, wallet])
+}
+
+model ScheduledMessage {
+  id              String    @id @default(cuid())
+  guildId         String
+  name            String
+  channelId       String
+  mode            String    @default("INTERVAL") // "INTERVAL" | "DAILY" | "POOL"
+  intervalMinutes Int       @default(120)
+  dailyTime       String?   @default("20:00")
+  content         String?   @default("")
+  pool            Json?     @default("[]")
+  lastPoolIndex   Int       @default(-1)
+  isEmbed         Boolean   @default(false)
+  embedTitle      String?   @default("")
+  embedColor      String?   @default("#5865F2")
+  enabled         Boolean   @default(true)
+  lastSentAt      DateTime?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  @@index([guildId])
+}
+
+model Giveaway {
+  id             String   @id
+  guildId        String
+  channelId      String
+  messageId      String?
+  prize          String
+  description    String?  @default("")
+  winnerCount    Int      @default(1)
+  endAt          DateTime
+  status         String   @default("ACTIVE") // "ACTIVE" | "ENDED" | "CANCELLED"
+  hostUserId     String?
+  requiredRoleId String?
+  minLevel       Int      @default(0)
+  entryCost      Int      @default(0)
+  entries        Json?    @default("[]")
+  winners        Json?    @default("[]")
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@index([guildId])
+  @@index([status, endAt])
+}
+
+model StreamNotification {
+  id             String    @id
+  guildId        String
+  channelId      String
+  platform       String    // "KICK" | "TWITCH" | "YOUTUBE"
+  username       String
+  displayName    String?   @default("")
+  mentionRoleId  String?   @default("")
+  customMessage  String?   @default("🔴 **{yayinci}** şu an **{platform}** üzerinde yayında! Kaçırma!")
+  enabled        Boolean   @default(true)
+  isLive         Boolean   @default(false)
+  lastNotifiedId String?
+  lastCheckedAt  DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  @@index([guildId])
+  @@index([enabled])
+}

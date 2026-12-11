@@ -1,0 +1,4952 @@
+const logger = require('./logger');
+let Pool = null;
+try {
+  Pool = require('pg').Pool;
+} catch {
+  // pg modülü yüklü değilse bellek içi fallback çalışır
+}
+
+let pool = null;
+const memoryCache = new Map();
+const welcomeMemoryCache = new Map();
+const autoResponderMemoryCache = new Map();
+const customMessageMemoryCache = new Map();
+const modLogMemoryCache = new Map();
+const registerMemoryCache = new Map();
+const registerStaffMemoryCache = new Map();
+const aiMemoryCache = new Map();
+const userAiMemoryCache = new Map();
+const tempVoiceSettingsCache = new Map();
+const activeTempChannelsCache = new Map();
+const inviteSettingsCache = new Map();
+const inviteMembersCache = new Map();
+const inviteStatsCache = new Map();
+const mediaChannelsCache = new Map();
+let tableInitPromise = null;
+
+function getPool() {
+  if (pool) return pool;
+  if (!Pool) return null;
+  const connectionString = process.env.DATABASE_URL;
+  if (!connectionString) {
+    console.warn('⚠️ DATABASE_URL ortam değişkeni bulunamadı. Yerel bellek kullanılacak.');
+    return null;
+  }
+
+  try {
+    pool = new Pool({
+      connectionString,
+      max: 10,
+      idleTimeoutMillis: 30000,
+      connectionTimeoutMillis: 5000,
+    });
+
+    pool.on('error', (err) => {
+      console.warn('⚠️ PostgreSQL havuz uyarısı:', err.message);
+    });
+
+    return pool;
+  } catch (err) {
+    console.warn('⚠️ PostgreSQL pool başlatılamadı:', err.message);
+    return null;
+  }
+}
+
+async function ensureTable(db) {
+  if (!db) return;
+  if (!tableInitPromise) {
+    tableInitPromise = (async () => {
+      try {
+        await db.query(`
+          CREATE TABLE IF NOT EXISTS "AutoRole" (
+            "id" TEXT PRIMARY KEY,
+            "enabled" BOOLEAN NOT NULL DEFAULT false,
+            "roleId" TEXT,
+            "channelId" TEXT,
+            "sendMessage" BOOLEAN NOT NULL DEFAULT false,
+            "messageType" TEXT NOT NULL DEFAULT 'EMBED',
+            "normalContent" TEXT,
+            "embedTitle" TEXT,
+            "embedDescription" TEXT,
+            "embedColor" TEXT DEFAULT '#5865F2',
+            "embedFooter" TEXT,
+            "containerTitle" TEXT,
+            "containerText" TEXT,
+            "containerSubText" TEXT,
+            "outsideText" TEXT,
+            "hasButton" BOOLEAN NOT NULL DEFAULT true,
+            "buttonType" TEXT NOT NULL DEFAULT 'ACTION',
+            "buttonText" TEXT DEFAULT 'Aramıza Hoş Geldin!',
+            "buttonEmoji" TEXT DEFAULT '👋',
+            "buttonStyle" TEXT DEFAULT 'PRIMARY',
+            "buttonUrl" TEXT,
+            "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+          );
+        `);
+
+        // Eksik kolonlar varsa ekle
+        const alterQueries = [
+          'ALTER TABLE "AutoRole" ADD COLUMN IF NOT EXISTS "containerTitle" TEXT;',
+          'ALTER TABLE "AutoRole" ADD COLUMN IF NOT EXISTS "containerText" TEXT;',
+          'ALTER TABLE "AutoRole" ADD COLUMN IF NOT EXISTS "containerSubText" TEXT;',
+          'ALTER TABLE "AutoRole" ADD COLUMN IF NOT EXISTS "outsideText" TEXT;',
+          'ALTER TABLE "AutoRole" ADD COLUMN IF NOT EXISTS "hasButton" BOOLEAN NOT NULL DEFAULT true;',
+          'ALTER TABLE "AutoRole" ADD COLUMN IF NOT EXISTS "buttonType" TEXT NOT NULL DEFAULT \'ACTION\';',
+          'ALTER TABLE "AutoRole" ADD COLUMN IF NOT EXISTS "buttonUrl" TEXT;',
+        ];
+
+        for (const q of alterQueries) {
+          await db.query(q).catch(() => {});
+        }
+
+        // WelcomeSettings tablosunu oluştur
+        await db.query(`
+          CREATE TABLE IF NOT EXISTS "WelcomeSettings" (
+            "id" TEXT PRIMARY KEY,
+            "welcomeEnabled" BOOLEAN NOT NULL DEFAULT false,
+            "welcomeChannelId" TEXT,
+            "welcomeMessageType" TEXT NOT NULL DEFAULT 'CONTAINER',
+            "welcomeNormalContent" TEXT,
+            "welcomeEmbedTitle" TEXT,
+            "welcomeEmbedDescription" TEXT,
+            "welcomeEmbedColor" TEXT DEFAULT '#10B981',
+            "welcomeEmbedFooter" TEXT,
+            "welcomeContainerTitle" TEXT,
+            "welcomeContainerText" TEXT,
+            "welcomeContainerSubText" TEXT,
+            "welcomeOutsideText" TEXT,
+            "welcomeHasButton" BOOLEAN NOT NULL DEFAULT true,
+            "welcomeButtonType" TEXT NOT NULL DEFAULT 'ACTION',
+            "welcomeButtonText" TEXT DEFAULT 'Aramıza Hoş Geldin!',
+            "welcomeButtonEmoji" TEXT DEFAULT '👋',
+            "welcomeButtonStyle" TEXT DEFAULT 'SUCCESS',
+            "welcomeButtonUrl" TEXT,
+
+            "leaveEnabled" BOOLEAN NOT NULL DEFAULT false,
+            "leaveChannelId" TEXT,
+            "leaveMessageType" TEXT NOT NULL DEFAULT 'CONTAINER',
+            "leaveNormalContent" TEXT,
+            "leaveEmbedTitle" TEXT,
+            "leaveEmbedDescription" TEXT,
+            "leaveEmbedColor" TEXT DEFAULT '#EF4444',
+            "leaveEmbedFooter" TEXT,
+            "leaveContainerTitle" TEXT,
+            "leaveContainerText" TEXT,
+            "leaveContainerSubText" TEXT,
+            "leaveOutsideText" TEXT,
+            "leaveHasButton" BOOLEAN NOT NULL DEFAULT false,
+            "leaveButtonType" TEXT NOT NULL DEFAULT 'ACTION',
+            "leaveButtonText" TEXT DEFAULT 'Görüşmek Üzere',
+            "leaveButtonEmoji" TEXT DEFAULT '👋',
+            "leaveButtonStyle" TEXT DEFAULT 'SECONDARY',
+            "leaveButtonUrl" TEXT,
+
+            "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+          );
+        `);
+
+        // AutoResponder tablosunu oluştur
+        await db.query(`
+          CREATE TABLE IF NOT EXISTS "AutoResponder" (
+            "id" TEXT PRIMARY KEY,
+            "guildId" TEXT NOT NULL,
+            "trigger" TEXT NOT NULL,
+            "matchType" TEXT NOT NULL DEFAULT 'EXACT',
+            "caseSensitive" BOOLEAN NOT NULL DEFAULT false,
+            "enabled" BOOLEAN NOT NULL DEFAULT true,
+            "channelScope" TEXT NOT NULL DEFAULT 'ALL',
+            "channelIds" TEXT DEFAULT '',
+            "replyType" TEXT NOT NULL DEFAULT 'REPLY',
+            "messageType" TEXT NOT NULL DEFAULT 'NORMAL',
+            "normalContent" TEXT,
+            "embedTitle" TEXT,
+            "embedDescription" TEXT,
+            "embedColor" TEXT DEFAULT '#5865F2',
+            "embedFooter" TEXT,
+            "containerTitle" TEXT,
+            "containerText" TEXT,
+            "containerSubText" TEXT,
+            "hasButton" BOOLEAN NOT NULL DEFAULT false,
+            "buttonType" TEXT NOT NULL DEFAULT 'ACTION',
+            "buttonText" TEXT DEFAULT 'Bilgi',
+            "buttonEmoji" TEXT DEFAULT 'ℹ️',
+            "buttonStyle" TEXT DEFAULT 'PRIMARY',
+            "buttonUrl" TEXT,
+            "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+          );
+        `);
+
+        // CustomMessage tablosunu oluştur
+        await db.query(`
+          CREATE TABLE IF NOT EXISTS "CustomMessage" (
+            "id" TEXT PRIMARY KEY,
+            "guildId" TEXT NOT NULL,
+            "channelId" TEXT NOT NULL,
+            "messageId" TEXT NOT NULL,
+            "name" TEXT DEFAULT 'Yeni Mesaj',
+            "messageType" TEXT NOT NULL DEFAULT 'CONTAINER',
+            "normalContent" TEXT,
+            "embedTitle" TEXT,
+            "embedDescription" TEXT,
+            "embedColor" TEXT DEFAULT '#5865F2',
+            "embedAuthor" TEXT,
+            "embedFooter" TEXT,
+            "embedImage" TEXT,
+            "embedThumbnail" TEXT,
+            "containerTitle" TEXT,
+            "containerText" TEXT,
+            "containerSubText" TEXT,
+            "containerColor" TEXT DEFAULT '#5865F2',
+            "hasButton" BOOLEAN NOT NULL DEFAULT false,
+            "buttonType" TEXT NOT NULL DEFAULT 'LINK',
+            "buttonText" TEXT DEFAULT 'Bağlantı',
+            "buttonEmoji" TEXT DEFAULT '🔗',
+            "buttonStyle" TEXT DEFAULT 'PRIMARY',
+            "buttonUrl" TEXT,
+            "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+          );
+        `);
+
+        // ModLogSettings tablosunu oluştur
+        await db.query(`
+          CREATE TABLE IF NOT EXISTS "ModLogSettings" (
+            "id" TEXT PRIMARY KEY,
+            "enabled" BOOLEAN NOT NULL DEFAULT false,
+            "channelId" TEXT,
+            "messageType" TEXT NOT NULL DEFAULT 'CONTAINER',
+            "logMessageDelete" BOOLEAN NOT NULL DEFAULT true,
+            "logMessageEdit" BOOLEAN NOT NULL DEFAULT true,
+            "logMemberJoin" BOOLEAN NOT NULL DEFAULT true,
+            "logMemberLeave" BOOLEAN NOT NULL DEFAULT true,
+            "logMemberUpdate" BOOLEAN NOT NULL DEFAULT true,
+            "logRoleEvents" BOOLEAN NOT NULL DEFAULT true,
+            "logChannelEvents" BOOLEAN NOT NULL DEFAULT true,
+            "logVoiceEvents" BOOLEAN NOT NULL DEFAULT true,
+            "logModEvents" BOOLEAN NOT NULL DEFAULT true,
+            "logEmojiEvents" BOOLEAN NOT NULL DEFAULT false,
+            "ignoredChannels" TEXT DEFAULT '',
+            "ignoreBots" BOOLEAN NOT NULL DEFAULT true,
+            "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+          );
+        `);
+
+        // RegisterSettings ve RegisterStaffStat tabloları
+        await db.query(`
+          CREATE TABLE IF NOT EXISTS "RegisterSettings" (
+            "id" TEXT PRIMARY KEY,
+            "enabled" BOOLEAN NOT NULL DEFAULT false,
+            "registerChannelId" TEXT,
+            "chatChannelId" TEXT,
+            "staffRoleId" TEXT,
+            "unregisteredRoleId" TEXT,
+            "genderMode" BOOLEAN NOT NULL DEFAULT true,
+            "maleRoleId" TEXT,
+            "femaleRoleId" TEXT,
+            "registeredRoleId" TEXT,
+            "autoRename" BOOLEAN NOT NULL DEFAULT true,
+            "nameFormat" TEXT NOT NULL DEFAULT '{isim} | {yaş}',
+            "ageRequired" BOOLEAN NOT NULL DEFAULT false,
+            "welcomePingText" TEXT DEFAULT '{yetkilirol}, {kullanıcı} sunucuya giriş yaptı.',
+            "welcomeTitle" TEXT DEFAULT '👋 Yeni Bir Kullanıcı Katıldı, {kullanıcıadı}!',
+            "welcomeSubtitle" TEXT DEFAULT '{sunucuadı}',
+            "welcomeDescription" TEXT DEFAULT '{sunucuadı} sunucumuza hoş geldin **{kullanıcıadı}**!\nSeninle birlikte **{üyesayısı}** kişiyiz. Kayıt olmak için {yetkilirol} rolündeki yetkililerimizi beklemen yeterlidir.',
+            "welcomeColor" TEXT DEFAULT '#3B82F6',
+            "welcomeFooter" TEXT DEFAULT 'Midnight Kayıt Sistemi',
+            "successTitle" TEXT DEFAULT 'Kayıt Yapıldı!',
+            "successColor" TEXT DEFAULT '#10B981',
+            "chatWelcomeTitle" TEXT DEFAULT 'Kayıt Yapıldı!',
+            "chatWelcomeText" TEXT DEFAULT '{kullanıcı} aramıza {roller} rolleriyle katıldı.\n\n• **Kaydı Gerçekleştiren Yetkili:** {yetkili}\n• **Aramıza Hoş Geldin:** {kullanıcı}',
+            "chatWelcomeColor" TEXT DEFAULT '#8B5CF6',
+            "chatWelcomeFooter" TEXT DEFAULT 'Midnight Kayıt Sistemi',
+            "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+          );
+        `);
+
+        await db.query(`
+          CREATE TABLE IF NOT EXISTS "RegisterStaffStat" (
+            "id" TEXT PRIMARY KEY,
+            "guildId" TEXT NOT NULL,
+            "staffId" TEXT NOT NULL,
+            "maleCount" INTEGER NOT NULL DEFAULT 0,
+            "femaleCount" INTEGER NOT NULL DEFAULT 0,
+            "normalCount" INTEGER NOT NULL DEFAULT 0,
+            "totalCount" INTEGER NOT NULL DEFAULT 0,
+            "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            CONSTRAINT "RegisterStaffStat_unique" UNIQUE ("guildId", "staffId")
+          );
+        `);
+
+        // ClanTagSettings tablosu
+        await db.query(`
+          CREATE TABLE IF NOT EXISTS "ClanTagSettings" (
+            "id" TEXT PRIMARY KEY,
+            "enabled" BOOLEAN NOT NULL DEFAULT false,
+            "roleId" TEXT,
+            "logChannelId" TEXT,
+            "tagText" TEXT DEFAULT '',
+            "checkClanTag" BOOLEAN NOT NULL DEFAULT true,
+            "checkNameTag" BOOLEAN NOT NULL DEFAULT false,
+            "messageType" TEXT DEFAULT 'CONTAINER',
+            "addMessageTitle" TEXT DEFAULT '🎗️ Sunucu Etiketi Alındı!',
+            "addMessageDesc" TEXT DEFAULT '<kullanıcı> sunucu etiketimizi profiline eklediği için yetkilendirildi.',
+            "removeMessageTitle" TEXT DEFAULT '🎗️ Sunucu Etiketi Çıkarıldı',
+            "removeMessageDesc" TEXT DEFAULT '<kullanıcı> sunucu etiketini profilinden çıkardığı için yetkileri alındı.',
+            "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+          );
+        `);
+
+        // ButtonRolePanel tablosu (Normal Toggle & Modallı Özel Rol)
+        await db.query(`
+          CREATE TABLE IF NOT EXISTS "ButtonRolePanel" (
+            "id" TEXT PRIMARY KEY,
+            "guildId" TEXT NOT NULL,
+            "name" TEXT NOT NULL DEFAULT 'Rol Alma Paneli',
+            "title" TEXT NOT NULL DEFAULT 'Rol Alma Paneli',
+            "description" TEXT DEFAULT 'Aşağıdaki butonları kullanarak rol alabilirsiniz.',
+            "mode" TEXT NOT NULL DEFAULT 'TOGGLE',
+            "messageType" TEXT NOT NULL DEFAULT 'CONTAINER',
+            "accentColor" TEXT DEFAULT '#5865F2',
+            "channelId" TEXT,
+            "messageId" TEXT,
+            "buttons" JSONB DEFAULT '[]',
+            "buttonLabel" TEXT DEFAULT '🏆 Özel Rolünü Ayarla',
+            "buttonEmoji" TEXT DEFAULT '🏆',
+            "buttonStyle" TEXT DEFAULT 'SUCCESS',
+            "modalTitle" TEXT DEFAULT 'Özel Rol Ayarları',
+            "requiredRoleId" TEXT,
+            "baseRoleId" TEXT,
+            "allowGradient" BOOLEAN NOT NULL DEFAULT true,
+            "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+          );
+        `);
+
+        // UserCustomRole tablosu (Kullanıcıların modal ile oluşturduğu özel roller)
+        await db.query(`
+          CREATE TABLE IF NOT EXISTS "UserCustomRole" (
+            "id" TEXT PRIMARY KEY,
+            "guildId" TEXT NOT NULL,
+            "userId" TEXT NOT NULL,
+            "panelId" TEXT NOT NULL,
+            "roleId" TEXT NOT NULL,
+            "roleName" TEXT,
+            "primaryColor" TEXT,
+            "secondaryColor" TEXT,
+            "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            CONSTRAINT "UserCustomRole_guild_user_panel_key" UNIQUE ("guildId", "userId", "panelId")
+          );
+        `);
+
+        // TicketSettings tablosu
+        await db.query(`
+          CREATE TABLE IF NOT EXISTS "TicketSettings" (
+            "id" TEXT PRIMARY KEY,
+            "enabled" BOOLEAN NOT NULL DEFAULT false,
+            "panelChannelId" TEXT,
+            "panelMessageId" TEXT,
+            "logChannelId" TEXT,
+            "defaultStaffRoleId" TEXT,
+            "defaultCategoryId" TEXT,
+            "panelTitle" TEXT DEFAULT '🎫 Destek & Talep Sistemi',
+            "panelDescription" TEXT DEFAULT 'Destek talebi oluşturmak için aşağıdaki menüden ilgili kategoriyi seçiniz.\nYetkili ekibimiz en kısa sürede size yardımcı olacaktır.',
+            "panelColor" TEXT DEFAULT '#5865F2',
+            "messageType" TEXT DEFAULT 'CONTAINER',
+            "menuPlaceholder" TEXT DEFAULT '📂 Bir destek kategorisi seçin...',
+            "maxOpenTickets" INTEGER NOT NULL DEFAULT 1,
+            "ticketCounter" INTEGER NOT NULL DEFAULT 0,
+            "categories" JSONB DEFAULT '[]',
+            "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+          );
+        `);
+
+        // TicketCase tablosu
+        await db.query(`
+          CREATE TABLE IF NOT EXISTS "TicketCase" (
+            "id" TEXT PRIMARY KEY,
+            "guildId" TEXT NOT NULL,
+            "channelId" TEXT NOT NULL,
+            "userId" TEXT NOT NULL,
+            "categoryId" TEXT,
+            "categoryName" TEXT,
+            "ticketNumber" INTEGER NOT NULL,
+            "status" TEXT NOT NULL DEFAULT 'OPEN',
+            "closedBy" TEXT,
+            "closedAt" TIMESTAMP(3),
+            "transcriptUrl" TEXT,
+            "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+          );
+        `);
+
+        // GuardSettings tablosu (Anti-Raid & Koruma)
+        await db.query(`
+          CREATE TABLE IF NOT EXISTS "GuardSettings" (
+            "id" TEXT PRIMARY KEY,
+            "enabled" BOOLEAN NOT NULL DEFAULT false,
+            "logChannelId" TEXT,
+            "jailRoleId" TEXT,
+            "exemptRoleIds" TEXT DEFAULT '',
+            "exemptChannelIds" TEXT DEFAULT '',
+            "honeypotEnabled" BOOLEAN NOT NULL DEFAULT false,
+            "honeypotChannelId" TEXT,
+            "honeypotAction" TEXT DEFAULT 'JAIL',
+            "antiSpamEnabled" BOOLEAN NOT NULL DEFAULT false,
+            "spamThreshold" INTEGER DEFAULT 5,
+            "spamAction" TEXT DEFAULT 'TIMEOUT',
+            "antiProfanityEnabled" BOOLEAN NOT NULL DEFAULT false,
+            "customBlacklistWords" TEXT DEFAULT '',
+            "antiCapsEnabled" BOOLEAN NOT NULL DEFAULT false,
+            "capsPercentage" INTEGER DEFAULT 70,
+            "fakeAccountEnabled" BOOLEAN NOT NULL DEFAULT false,
+            "minAccountAgeDays" INTEGER DEFAULT 7,
+            "fakeAccountAction" TEXT DEFAULT 'JAIL',
+            "rateLimitEnabled" BOOLEAN NOT NULL DEFAULT false,
+            "maxChannelDeletes" INTEGER DEFAULT 3,
+            "maxRoleDeletes" INTEGER DEFAULT 3,
+            "maxBans" INTEGER DEFAULT 5,
+            "rateLimitAction" TEXT DEFAULT 'STRIP_ROLES',
+            "antiLinkEnabled" BOOLEAN NOT NULL DEFAULT false,
+            "blockInvites" BOOLEAN NOT NULL DEFAULT true,
+            "blockAllLinks" BOOLEAN NOT NULL DEFAULT false,
+            "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+          );
+        `);
+
+        
+        // EconomySettings tablosu
+        await db.query(`
+          CREATE TABLE IF NOT EXISTS "EconomySettings" (
+            "id" TEXT PRIMARY KEY,
+            "enabled" BOOLEAN NOT NULL DEFAULT true,
+            "currencyName" TEXT NOT NULL DEFAULT 'Midnight Coin',
+            "currencyEmoji" TEXT NOT NULL DEFAULT '🪙',
+            "startBalance" INTEGER NOT NULL DEFAULT 1000,
+            "dailyAmount" INTEGER NOT NULL DEFAULT 1000,
+            "dailyCooldownHours" INTEGER NOT NULL DEFAULT 24,
+            "workCooldownMinutes" INTEGER NOT NULL DEFAULT 10,
+            "workMin" INTEGER NOT NULL DEFAULT 250,
+            "workMax" INTEGER NOT NULL DEFAULT 750,
+            "maxGambleBet" INTEGER NOT NULL DEFAULT 100000,
+            "jobs" JSONB DEFAULT '[]'::jsonb,
+            "rings" JSONB DEFAULT '[]'::jsonb,
+            "investments" JSONB DEFAULT '[]'::jsonb,
+            "roles" JSONB DEFAULT '[]'::jsonb,
+            "charms" JSONB DEFAULT '[]'::jsonb,
+            "games" JSONB DEFAULT '[]'::jsonb,
+            "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+          );
+        `);
+        await db.query(`ALTER TABLE "EconomySettings" ADD COLUMN IF NOT EXISTS "games" JSONB DEFAULT '[]'::jsonb;`);
+
+        // UserEconomy tablosu
+        await db.query(`
+          CREATE TABLE IF NOT EXISTS "UserEconomy" (
+            "id" TEXT PRIMARY KEY,
+            "guildId" TEXT NOT NULL,
+            "userId" TEXT NOT NULL,
+            "wallet" BIGINT NOT NULL DEFAULT 1000,
+            "bank" BIGINT NOT NULL DEFAULT 0,
+            "jobId" TEXT DEFAULT 'issiz',
+            "inventory" JSONB DEFAULT '[]'::jsonb,
+            "marriedTo" TEXT,
+            "ringId" TEXT,
+            "marriageDate" TIMESTAMP(3),
+            "lastDaily" TIMESTAMP(3),
+            "lastWork" TIMESTAMP(3),
+            "lastPassiveCollect" TIMESTAMP(3),
+            "kaderPoints" INTEGER DEFAULT 0,
+            "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            CONSTRAINT "UserEconomy_guild_user_unique" UNIQUE ("guildId", "userId")
+          );
+          CREATE INDEX IF NOT EXISTS "UserEconomy_guild_wallet_idx" ON "UserEconomy" ("guildId", "wallet" DESC);
+        `);
+
+        // ScheduledMessage tablosu
+        await db.query(`
+          CREATE TABLE IF NOT EXISTS "ScheduledMessage" (
+            "id" TEXT PRIMARY KEY,
+            "guildId" TEXT NOT NULL,
+            "name" TEXT NOT NULL,
+            "channelId" TEXT NOT NULL,
+            "mode" TEXT NOT NULL DEFAULT 'INTERVAL',
+            "intervalMinutes" INTEGER NOT NULL DEFAULT 120,
+            "dailyTime" TEXT DEFAULT '20:00',
+            "content" TEXT DEFAULT '',
+            "pool" JSONB DEFAULT '[]'::jsonb,
+            "lastPoolIndex" INTEGER NOT NULL DEFAULT -1,
+            "isEmbed" BOOLEAN NOT NULL DEFAULT false,
+            "embedTitle" TEXT DEFAULT '',
+            "embedColor" TEXT DEFAULT '#5865F2',
+            "enabled" BOOLEAN NOT NULL DEFAULT true,
+            "lastSentAt" TIMESTAMP(3),
+            "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+          );
+          CREATE INDEX IF NOT EXISTS "ScheduledMessage_guildId_idx" ON "ScheduledMessage" ("guildId");
+        `);
+
+        // LevelSettings tablosu
+        await db.query(`
+          CREATE TABLE IF NOT EXISTS "LevelSettings" (
+            "guildId" TEXT PRIMARY KEY,
+            "enabled" BOOLEAN NOT NULL DEFAULT true,
+            "minXp" INTEGER NOT NULL DEFAULT 15,
+            "maxXp" INTEGER NOT NULL DEFAULT 25,
+            "cooldownSeconds" INTEGER NOT NULL DEFAULT 60,
+            "voiceXpEnabled" BOOLEAN NOT NULL DEFAULT true,
+            "voiceXpPerMinute" INTEGER NOT NULL DEFAULT 10,
+            "channelType" TEXT NOT NULL DEFAULT 'CURRENT',
+            "logChannelId" TEXT,
+            "messageType" TEXT NOT NULL DEFAULT 'CONTAINER',
+            "levelUpMessage" TEXT NOT NULL DEFAULT 'Tebrikler <kullanıcı>! Seviye atladın ve Seviye **<seviye>** oldun! 🎉',
+            "rewards" JSONB DEFAULT '[]'::jsonb,
+            "ignoredChannelIds" JSONB DEFAULT '[]'::jsonb,
+            "ignoredRoleIds" JSONB DEFAULT '[]'::jsonb,
+            "boosterMultiplier" NUMERIC NOT NULL DEFAULT 1.5,
+            "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+          );
+        `);
+
+        // UserLevel tablosu
+        await db.query(`
+          CREATE TABLE IF NOT EXISTS "UserLevel" (
+            "id" TEXT PRIMARY KEY,
+            "guildId" TEXT NOT NULL,
+            "userId" TEXT NOT NULL,
+            "xp" BIGINT NOT NULL DEFAULT 0,
+            "level" INTEGER NOT NULL DEFAULT 0,
+            "totalMessages" INTEGER NOT NULL DEFAULT 0,
+            "voiceMinutes" INTEGER NOT NULL DEFAULT 0,
+            "lastMessageAt" TIMESTAMP(3),
+            "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            CONSTRAINT "UserLevel_guild_user_unique" UNIQUE ("guildId", "userId")
+          );
+          CREATE INDEX IF NOT EXISTS "UserLevel_guild_xp_idx" ON "UserLevel" ("guildId", "xp" DESC);
+        `);
+
+        // AiSettings tablosu (Midnight AI)
+        await db.query(`
+          CREATE TABLE IF NOT EXISTS "AiSettings" (
+            "guildId" TEXT PRIMARY KEY,
+            "enabled" BOOLEAN NOT NULL DEFAULT true,
+            "channelId" TEXT,
+            "mentionEnabled" BOOLEAN NOT NULL DEFAULT true,
+            "replyEnabled" BOOLEAN NOT NULL DEFAULT true,
+            "model" TEXT NOT NULL DEFAULT 'gemini/gemini-3.5-flash-lite',
+            "systemPrompt" TEXT NOT NULL DEFAULT 'Sen Midnight Bot''sun; samimi, hafif esprili, gece kuşu ve zeki bir Discord asistanısın. Cevapların kısa, öz, doğrudan ve Discord markdown biçimlendirmesine uygun olsun. Gereksiz uzun açıklamalardan kaçın.',
+            "maxTokens" INTEGER NOT NULL DEFAULT 300,
+            "cooldownSeconds" INTEGER NOT NULL DEFAULT 3,
+            "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+          );
+        `);
+
+        // UserAiMemory tablosu (Kişiye Özel Hafıza & Karakter Notları)
+        await db.query(`
+          CREATE TABLE IF NOT EXISTS "UserAiMemory" (
+            "guildId" TEXT NOT NULL,
+            "userId" TEXT NOT NULL,
+            "username" TEXT NOT NULL DEFAULT '',
+            "relationship" TEXT NOT NULL DEFAULT 'neutral',
+            "personalityNotes" TEXT NOT NULL DEFAULT '',
+            "interactionCount" INTEGER NOT NULL DEFAULT 1,
+            "lastMessageSnippet" TEXT,
+            "lastSpokenAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            PRIMARY KEY ("guildId", "userId")
+          );
+          CREATE INDEX IF NOT EXISTS "idx_user_ai_memory_guild" ON "UserAiMemory" ("guildId");
+        `);
+
+        // TempVoiceSettings (Geçici Ses Odası Ayarları)
+        await db.query(`
+          CREATE TABLE IF NOT EXISTS "TempVoiceSettings" (
+            "guildId" TEXT PRIMARY KEY,
+            "enabled" BOOLEAN NOT NULL DEFAULT false,
+            "creatorChannelId" TEXT,
+            "categoryId" TEXT,
+            "defaultName" TEXT NOT NULL DEFAULT '{user} Odası',
+            "defaultUserLimit" INTEGER NOT NULL DEFAULT 0,
+            "panelEnabled" BOOLEAN NOT NULL DEFAULT true,
+            "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+          );
+        `);
+
+        // ActiveTempChannel (Şu an aktif olan geçici ses odaları)
+        await db.query(`
+          CREATE TABLE IF NOT EXISTS "ActiveTempChannel" (
+            "channelId" TEXT PRIMARY KEY,
+            "guildId" TEXT NOT NULL,
+            "ownerId" TEXT NOT NULL,
+            "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+          );
+          CREATE INDEX IF NOT EXISTS "idx_active_temp_guild" ON "ActiveTempChannel" ("guildId");
+        `);
+
+        // InviteSettings (Davet Takip Sistemi Ayarları)
+        await db.query(`
+          CREATE TABLE IF NOT EXISTS "InviteSettings" (
+            "guildId" TEXT PRIMARY KEY,
+            "enabled" BOOLEAN NOT NULL DEFAULT true,
+            "channelId" TEXT,
+            "leaveChannelId" TEXT,
+            "fakeThresholdDays" INTEGER NOT NULL DEFAULT 7,
+            "messageType" TEXT NOT NULL DEFAULT 'EMBED',
+            "welcomeMessage" TEXT NOT NULL DEFAULT '🎉 {user} sunucuya katıldı! Davet eden: {inviter} (**{total}** davet)',
+            "leaveMessage" TEXT NOT NULL DEFAULT '📤 {user} aramızdan ayrıldı. Davet eden: {inviter} (Kalan: **{total}** davet)',
+            "vanityMessage" TEXT NOT NULL DEFAULT '🎉 {user} sunucuya **Özel URL (Vanity)** ile katıldı!',
+            "directMessage" TEXT NOT NULL DEFAULT '🎉 {user} sunucuya doğrudan veya bot ile katıldı!',
+            "embedTitle" TEXT NOT NULL DEFAULT '📥 Yeni Üye Katıldı!',
+            "embedColor" TEXT NOT NULL DEFAULT '#5865F2',
+            "rewards" JSONB DEFAULT '[]'::jsonb,
+            "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+          );
+        `);
+
+        // InviteMember (Hangi üyeyi kimin davet ettiği)
+        await db.query(`
+          CREATE TABLE IF NOT EXISTS "InviteMember" (
+            "id" TEXT PRIMARY KEY,
+            "guildId" TEXT NOT NULL,
+            "memberId" TEXT NOT NULL,
+            "inviterId" TEXT,
+            "code" TEXT,
+            "isFake" BOOLEAN NOT NULL DEFAULT false,
+            "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+          );
+          CREATE INDEX IF NOT EXISTS "idx_invite_member_guild" ON "InviteMember" ("guildId");
+          CREATE INDEX IF NOT EXISTS "idx_invite_member_inviter" ON "InviteMember" ("guildId", "inviterId");
+        `);
+
+        // InviteStats (Kullanıcı davet istatistikleri)
+        await db.query(`
+          CREATE TABLE IF NOT EXISTS "InviteStats" (
+            "id" TEXT PRIMARY KEY,
+            "guildId" TEXT NOT NULL,
+            "userId" TEXT NOT NULL,
+            "regular" INTEGER NOT NULL DEFAULT 0,
+            "fake" INTEGER NOT NULL DEFAULT 0,
+            "left" INTEGER NOT NULL DEFAULT 0,
+            "bonus" INTEGER NOT NULL DEFAULT 0,
+            "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+          );
+          CREATE INDEX IF NOT EXISTS "idx_invite_stats_guild" ON "InviteStats" ("guildId");
+        `);
+
+        // MediaChannel (Sadece Medya / Video Kanalları)
+        await db.query(`
+          CREATE TABLE IF NOT EXISTS "MediaChannel" (
+            "id" TEXT PRIMARY KEY,
+            "guildId" TEXT NOT NULL,
+            "channelId" TEXT NOT NULL,
+            "allowedType" TEXT NOT NULL DEFAULT 'ALL_MEDIA',
+            "allowLinks" BOOLEAN NOT NULL DEFAULT true,
+            "deleteWarningSeconds" INTEGER NOT NULL DEFAULT 5,
+            "autoThread" BOOLEAN NOT NULL DEFAULT false,
+            "autoReactions" TEXT DEFAULT '👍,❤️',
+            "exemptRoleIds" TEXT DEFAULT '',
+            "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+          );
+          CREATE INDEX IF NOT EXISTS "idx_media_channel_guild" ON "MediaChannel" ("guildId");
+        `);
+
+        // Giveaway (Çekiliş Sistemi)
+        await db.query(`
+          CREATE TABLE IF NOT EXISTS "Giveaway" (
+            "id" TEXT PRIMARY KEY,
+            "guildId" TEXT NOT NULL,
+            "channelId" TEXT NOT NULL,
+            "messageId" TEXT,
+            "prize" TEXT NOT NULL,
+            "description" TEXT DEFAULT '',
+            "winnerCount" INTEGER NOT NULL DEFAULT 1,
+            "endAt" TIMESTAMP(3) NOT NULL,
+            "status" TEXT NOT NULL DEFAULT 'ACTIVE',
+            "hostUserId" TEXT,
+            "requiredRoleId" TEXT,
+            "minLevel" INTEGER NOT NULL DEFAULT 0,
+            "entryCost" INTEGER NOT NULL DEFAULT 0,
+            "entries" JSONB DEFAULT '[]'::jsonb,
+            "winners" JSONB DEFAULT '[]'::jsonb,
+            "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+          );
+          CREATE INDEX IF NOT EXISTS "idx_giveaway_guild" ON "Giveaway" ("guildId");
+          CREATE INDEX IF NOT EXISTS "idx_giveaway_status_end" ON "Giveaway" ("status", "endAt");
+        `);
+
+        // StreamNotification (Canlı Yayın & Video Bildirimleri)
+        await db.query(`
+          CREATE TABLE IF NOT EXISTS "StreamNotification" (
+            "id" TEXT PRIMARY KEY,
+            "guildId" TEXT NOT NULL,
+            "channelId" TEXT NOT NULL,
+            "platform" TEXT NOT NULL,
+            "username" TEXT NOT NULL,
+            "displayName" TEXT DEFAULT '',
+            "mentionRoleId" TEXT DEFAULT '',
+            "customMessage" TEXT DEFAULT '🔴 **{yayinci}** şu an **{platform}** üzerinde yayında! Kaçırma!',
+            "enabled" BOOLEAN NOT NULL DEFAULT true,
+            "isLive" BOOLEAN NOT NULL DEFAULT false,
+            "lastNotifiedId" TEXT,
+            "lastCheckedAt" TIMESTAMP(3),
+            "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+          );
+          CREATE INDEX IF NOT EXISTS "idx_stream_notif_guild" ON "StreamNotification" ("guildId");
+          CREATE INDEX IF NOT EXISTS "idx_stream_notif_enabled" ON "StreamNotification" ("enabled");
+        `);
+
+        logger.db('PostgreSQL bağlantısı aktif • 22/22 Tablo şeması başarıyla senkronize edildi.');
+      } catch (err) {
+        console.warn('⚠️ [PostgreSQL] AutoRole tablosu oluşturulurken hata:', err.message);
+        tableInitPromise = null; // Bir sonraki çağrıda yeniden denensin
+      }
+    })();
+  }
+  return tableInitPromise;
+}
+
+function initDb() {
+  const db = getPool();
+  if (db) {
+    ensureTable(db).catch(() => {});
+  }
+}
+
+async function getAutoRoleSettings(guildId) {
+  if (!guildId) return null;
+
+  const db = getPool();
+  if (!db) {
+    return memoryCache.get(guildId) || null;
+  }
+
+  // Tablonun oluşturulmasını bekle
+  await ensureTable(db);
+
+  try {
+    const res = await db.query('SELECT * FROM "AutoRole" WHERE "id" = $1 LIMIT 1', [guildId]);
+    if (res.rows && res.rows.length > 0) {
+      const row = res.rows[0];
+      const normalized = {
+        id: row.id,
+        enabled: Boolean(row.enabled),
+        roleId: row.roleId || null,
+        channelId: row.channelId || null,
+        sendMessage: Boolean(row.sendMessage),
+        messageType: row.messageType || 'EMBED',
+        normalContent: row.normalContent || '<kullanıcıetiket> sunucuya katıldı ve <roletiket> rolü verildi! 🎉',
+        embedTitle: row.embedTitle || '🎉 Otomatik Rol Verildi!',
+        embedDescription:
+          row.embedDescription ||
+          '<kullanıcıetiket> sunucumuza hoş geldin! Sana <roletiket> rolü başarıyla tanımlandı.\n\nSeninle birlikte **<üyesayısı>** kişi olduk!',
+        embedColor: row.embedColor || '#5865F2',
+        embedFooter: row.embedFooter || 'Midnight Otorol Sistemi',
+        containerTitle: row.containerTitle || '📦 Yeni Üye Katıldı & Rol Tanımlandı',
+        containerText:
+          row.containerText ||
+          'Discord.js Components V2 mimarisiyle hazırlanan ContainerBuilder kutusu.\n---\n• **Kullanıcı:** <kullanıcıetiket>\n• **Verilen Rol:** <roletiket>\n---\n• **Toplam Üye:** **<üyesayısı>** kişi olduk!',
+        containerSubText: row.containerSubText || '*Midnight Network • discord.js Components V2*',
+        outsideText: row.outsideText || '',
+        hasButton: row.hasButton !== false,
+        buttonType: row.buttonType || 'ACTION',
+        buttonText: row.buttonText || 'Aramıza Hoş Geldin!',
+        buttonEmoji: row.buttonEmoji || '👋',
+        buttonStyle: row.buttonStyle || 'PRIMARY',
+        buttonUrl: row.buttonUrl || 'https://mrcaniwes.store',
+      };
+      memoryCache.set(guildId, normalized);
+      return normalized;
+    }
+    return null;
+  } catch (err) {
+    console.warn(`[DB] getAutoRoleSettings (${guildId}) hata:`, err.message);
+
+    // Eğer relation not exist hatasıysa tabloyu zorla oluşturup bir kez daha dene
+    if (err.message && err.message.includes('does not exist')) {
+      tableInitPromise = null;
+      await ensureTable(db);
+      try {
+        const retryRes = await db.query('SELECT * FROM "AutoRole" WHERE "id" = $1 LIMIT 1', [guildId]);
+        if (retryRes.rows && retryRes.rows.length > 0) {
+          memoryCache.set(guildId, retryRes.rows[0]);
+          return retryRes.rows[0];
+        }
+      } catch (retryErr) {
+        console.warn(`[DB] retry hatası:`, retryErr.message);
+      }
+    }
+
+    return memoryCache.get(guildId) || null;
+  }
+}
+
+async function saveAutoRoleSettings(guildId, settings) {
+  if (!guildId || !settings) return null;
+
+  const db = getPool();
+  const normalized = {
+    id: guildId,
+    enabled: Boolean(settings.enabled),
+    roleId: settings.roleId || null,
+    channelId: settings.channelId || null,
+    sendMessage: Boolean(settings.sendMessage),
+    messageType: settings.messageType || 'EMBED',
+    normalContent: settings.normalContent || '<kullanıcıetiket> sunucuya katıldı ve <roletiket> rolü verildi! 🎉',
+    embedTitle: settings.embedTitle || '🎉 Otomatik Rol Verildi!',
+    embedDescription:
+      settings.embedDescription ||
+      '<kullanıcıetiket> sunucumuza hoş geldin! Sana <roletiket> rolü başarıyla tanımlandı.\n\nSeninle birlikte **<üyesayısı>** kişi olduk!',
+    embedColor: settings.embedColor || '#5865F2',
+    embedFooter: settings.embedFooter || 'Midnight Otorol Sistemi',
+    containerTitle: settings.containerTitle || '📦 Yeni Üye Katıldı & Rol Tanımlandı',
+    containerText:
+      settings.containerText ||
+      'Discord.js Components V2 mimarisiyle hazırlanan ContainerBuilder kutusu.\n---\n• **Kullanıcı:** <kullanıcıetiket>\n• **Verilen Rol:** <roletiket>\n---\n• **Toplam Üye:** **<üyesayısı>** kişi olduk!',
+    containerSubText: settings.containerSubText || '*Midnight Network • discord.js Components V2*',
+    outsideText: settings.outsideText || '',
+    hasButton: settings.hasButton !== false,
+    buttonType: settings.buttonType || 'ACTION',
+    buttonText: settings.buttonText || 'Aramıza Hoş Geldin!',
+    buttonEmoji: settings.buttonEmoji || '👋',
+    buttonStyle: settings.buttonStyle || 'PRIMARY',
+    buttonUrl: settings.buttonUrl || 'https://mrcaniwes.store',
+  };
+
+  // 1. Botun yerel belleğine hemen yaz (anında devrede olsun)
+  memoryCache.set(guildId, normalized);
+
+  // 2. PostgreSQL veritabanına yaz
+  if (db) {
+    try {
+      await ensureTable(db);
+      await db.query(`
+        INSERT INTO "AutoRole" (
+          "id", "enabled", "roleId", "channelId", "sendMessage", "messageType",
+          "normalContent", "embedTitle", "embedDescription", "embedColor", "embedFooter",
+          "containerTitle", "containerText", "containerSubText", "outsideText",
+          "hasButton", "buttonType", "buttonText", "buttonEmoji", "buttonStyle", "buttonUrl",
+          "updatedAt"
+        ) VALUES (
+          $1, $2, $3, $4, $5, $6,
+          $7, $8, $9, $10, $11,
+          $12, $13, $14, $15,
+          $16, $17, $18, $19, $20, $21,
+          NOW()
+        )
+        ON CONFLICT ("id") DO UPDATE SET
+          "enabled" = EXCLUDED."enabled",
+          "roleId" = EXCLUDED."roleId",
+          "channelId" = EXCLUDED."channelId",
+          "sendMessage" = EXCLUDED."sendMessage",
+          "messageType" = EXCLUDED."messageType",
+          "normalContent" = EXCLUDED."normalContent",
+          "embedTitle" = EXCLUDED."embedTitle",
+          "embedDescription" = EXCLUDED."embedDescription",
+          "embedColor" = EXCLUDED."embedColor",
+          "embedFooter" = EXCLUDED."embedFooter",
+          "containerTitle" = EXCLUDED."containerTitle",
+          "containerText" = EXCLUDED."containerText",
+          "containerSubText" = EXCLUDED."containerSubText",
+          "outsideText" = EXCLUDED."outsideText",
+          "hasButton" = EXCLUDED."hasButton",
+          "buttonType" = EXCLUDED."buttonType",
+          "buttonText" = EXCLUDED."buttonText",
+          "buttonEmoji" = EXCLUDED."buttonEmoji",
+          "buttonStyle" = EXCLUDED."buttonStyle",
+          "buttonUrl" = EXCLUDED."buttonUrl",
+          "updatedAt" = NOW();
+      `, [
+        normalized.id, normalized.enabled, normalized.roleId, normalized.channelId, normalized.sendMessage, normalized.messageType,
+        normalized.normalContent, normalized.embedTitle, normalized.embedDescription, normalized.embedColor, normalized.embedFooter,
+        normalized.containerTitle, normalized.containerText, normalized.containerSubText, normalized.outsideText,
+        normalized.hasButton, normalized.buttonType, normalized.buttonText, normalized.buttonEmoji, normalized.buttonStyle, normalized.buttonUrl,
+      ]);
+      logger.db(`AutoRole ayarları senkronize edildi (Guild: ${guildId})`);
+    } catch (err) {
+      console.warn(`⚠️ [DB] saveAutoRoleSettings hata:`, err.message);
+    }
+  }
+
+  return normalized;
+}
+
+function getDefaultWelcomeSettings(guildId) {
+  return {
+    id: guildId,
+    welcomeEnabled: false,
+    welcomeChannelId: null,
+    welcomeMessageType: 'CONTAINER',
+    welcomeNormalContent: '👋 <kullanıcıetiket> aramıza katıldı! Sunucumuza hoş geldin!',
+    welcomeEmbedTitle: '👋 Sunucumuza Hoş Geldin!',
+    welcomeEmbedDescription:
+      '<kullanıcıetiket> aramıza katıldı!\n\nSeninle birlikte **<üyesayısı>** kişi olduk. Kuralları okumayı unutma!',
+    welcomeEmbedColor: '#10B981',
+    welcomeEmbedFooter: 'Midnight Hoş Geldin Sistemi',
+    welcomeContainerTitle: '👋 Yeni Bir Üye Katıldı!',
+    welcomeContainerText:
+      'Sunucumuza hoş geldin <kullanıcıetiket>!\n---\n• **Kullanıcı:** <kullanıcıetiket>\n• **Sunucu:** <sunucuadı>\n• **Toplam Üye:** **<üyesayısı>** kişi olduk!\n---\nKeyifli vakit geçirmeni dileriz.',
+    welcomeContainerSubText: '*Midnight Network • Hoş Geldin Bildirimi*',
+    welcomeOutsideText: '',
+    welcomeHasButton: true,
+    welcomeButtonType: 'ACTION',
+    welcomeButtonText: 'Aramıza Hoş Geldin!',
+    welcomeButtonEmoji: '👋',
+    welcomeButtonStyle: 'SUCCESS',
+    welcomeButtonUrl: 'https://mrcaniwes.store',
+
+    leaveEnabled: false,
+    leaveChannelId: null,
+    leaveMessageType: 'CONTAINER',
+    leaveNormalContent: '👋 <kullanıcıadı> sunucumuzdan ayrıldı. Görüşmek üzere...',
+    leaveEmbedTitle: '👋 Güle Güle...',
+    leaveEmbedDescription: '**<kullanıcıadı>** aramızdan ayrıldı.\n\nKalan üye sayısı: **<üyesayısı>**',
+    leaveEmbedColor: '#EF4444',
+    leaveEmbedFooter: 'Midnight Ayrılış Bildirimi',
+    leaveContainerTitle: '🚪 Bir Üye Aramızdan Ayrıldı',
+    leaveContainerText:
+      '**<kullanıcıadı>** sunucumuzdan ayrıldı.\n---\n• **Ayrılan:** <kullanıcıadı>\n• **Kalan Üye Sayısı:** **<üyesayısı>**\n---\nKendisine hayatında başarılar dileriz.',
+    leaveContainerSubText: '*Midnight Network • Ayrılış Bildirimi*',
+    leaveOutsideText: '',
+    leaveHasButton: false,
+    leaveButtonType: 'ACTION',
+    leaveButtonText: 'Görüşmek Üzere',
+    leaveButtonEmoji: '👋',
+    leaveButtonStyle: 'SECONDARY',
+    leaveButtonUrl: 'https://mrcaniwes.store',
+  };
+}
+
+async function getWelcomeSettings(guildId) {
+  if (!guildId) return null;
+
+  const db = getPool();
+  if (!db) {
+    return welcomeMemoryCache.get(guildId) || getDefaultWelcomeSettings(guildId);
+  }
+
+  await ensureTable(db);
+
+  try {
+    const res = await db.query('SELECT * FROM "WelcomeSettings" WHERE "id" = $1 LIMIT 1', [guildId]);
+    if (res.rows && res.rows.length > 0) {
+      const row = res.rows[0];
+      const defaults = getDefaultWelcomeSettings(guildId);
+      const normalized = {
+        id: row.id,
+        welcomeEnabled: Boolean(row.welcomeEnabled),
+        welcomeChannelId: row.welcomeChannelId || null,
+        welcomeMessageType: row.welcomeMessageType || defaults.welcomeMessageType,
+        welcomeNormalContent: row.welcomeNormalContent ?? defaults.welcomeNormalContent,
+        welcomeEmbedTitle: row.welcomeEmbedTitle ?? defaults.welcomeEmbedTitle,
+        welcomeEmbedDescription: row.welcomeEmbedDescription ?? defaults.welcomeEmbedDescription,
+        welcomeEmbedColor: row.welcomeEmbedColor || defaults.welcomeEmbedColor,
+        welcomeEmbedFooter: row.welcomeEmbedFooter ?? defaults.welcomeEmbedFooter,
+        welcomeContainerTitle: row.welcomeContainerTitle ?? defaults.welcomeContainerTitle,
+        welcomeContainerText: row.welcomeContainerText ?? defaults.welcomeContainerText,
+        welcomeContainerSubText: row.welcomeContainerSubText ?? defaults.welcomeContainerSubText,
+        welcomeOutsideText: row.welcomeOutsideText ?? defaults.welcomeOutsideText,
+        welcomeHasButton: row.welcomeHasButton !== false,
+        welcomeButtonType: row.welcomeButtonType || defaults.welcomeButtonType,
+        welcomeButtonText: row.welcomeButtonText ?? defaults.welcomeButtonText,
+        welcomeButtonEmoji: row.welcomeButtonEmoji ?? defaults.welcomeButtonEmoji,
+        welcomeButtonStyle: row.welcomeButtonStyle || defaults.welcomeButtonStyle,
+        welcomeButtonUrl: row.welcomeButtonUrl || defaults.welcomeButtonUrl,
+
+        leaveEnabled: Boolean(row.leaveEnabled),
+        leaveChannelId: row.leaveChannelId || null,
+        leaveMessageType: row.leaveMessageType || defaults.leaveMessageType,
+        leaveNormalContent: row.leaveNormalContent ?? defaults.leaveNormalContent,
+        leaveEmbedTitle: row.leaveEmbedTitle ?? defaults.leaveEmbedTitle,
+        leaveEmbedDescription: row.leaveEmbedDescription ?? defaults.leaveEmbedDescription,
+        leaveEmbedColor: row.leaveEmbedColor || defaults.leaveEmbedColor,
+        leaveEmbedFooter: row.leaveEmbedFooter ?? defaults.leaveEmbedFooter,
+        leaveContainerTitle: row.leaveContainerTitle ?? defaults.leaveContainerTitle,
+        leaveContainerText: row.leaveContainerText ?? defaults.leaveContainerText,
+        leaveContainerSubText: row.leaveContainerSubText ?? defaults.leaveContainerSubText,
+        leaveOutsideText: row.leaveOutsideText ?? defaults.leaveOutsideText,
+        leaveHasButton: Boolean(row.leaveHasButton),
+        leaveButtonType: row.leaveButtonType || defaults.leaveButtonType,
+        leaveButtonText: row.leaveButtonText ?? defaults.leaveButtonText,
+        leaveButtonEmoji: row.leaveButtonEmoji ?? defaults.leaveButtonEmoji,
+        leaveButtonStyle: row.leaveButtonStyle || defaults.leaveButtonStyle,
+        leaveButtonUrl: row.leaveButtonUrl || defaults.leaveButtonUrl,
+      };
+      welcomeMemoryCache.set(guildId, normalized);
+      return normalized;
+    }
+    return welcomeMemoryCache.get(guildId) || getDefaultWelcomeSettings(guildId);
+  } catch (err) {
+    console.warn(`[DB] getWelcomeSettings (${guildId}) hata:`, err.message);
+    return welcomeMemoryCache.get(guildId) || getDefaultWelcomeSettings(guildId);
+  }
+}
+
+async function saveWelcomeSettings(guildId, settings) {
+  if (!guildId || !settings) return null;
+
+  const db = getPool();
+  const defaults = getDefaultWelcomeSettings(guildId);
+  const normalized = {
+    id: guildId,
+    welcomeEnabled: Boolean(settings.welcomeEnabled),
+    welcomeChannelId: settings.welcomeChannelId || null,
+    welcomeMessageType: settings.welcomeMessageType || defaults.welcomeMessageType,
+    welcomeNormalContent: settings.welcomeNormalContent ?? defaults.welcomeNormalContent,
+    welcomeEmbedTitle: settings.welcomeEmbedTitle ?? defaults.welcomeEmbedTitle,
+    welcomeEmbedDescription: settings.welcomeEmbedDescription ?? defaults.welcomeEmbedDescription,
+    welcomeEmbedColor: settings.welcomeEmbedColor || defaults.welcomeEmbedColor,
+    welcomeEmbedFooter: settings.welcomeEmbedFooter ?? defaults.welcomeEmbedFooter,
+    welcomeContainerTitle: settings.welcomeContainerTitle ?? defaults.welcomeContainerTitle,
+    welcomeContainerText: settings.welcomeContainerText ?? defaults.welcomeContainerText,
+    welcomeContainerSubText: settings.welcomeContainerSubText ?? defaults.welcomeContainerSubText,
+    welcomeOutsideText: settings.welcomeOutsideText ?? defaults.welcomeOutsideText,
+    welcomeHasButton: settings.welcomeHasButton !== false,
+    welcomeButtonType: settings.welcomeButtonType || defaults.welcomeButtonType,
+    welcomeButtonText: settings.welcomeButtonText ?? defaults.welcomeButtonText,
+    welcomeButtonEmoji: settings.welcomeButtonEmoji ?? defaults.welcomeButtonEmoji,
+    welcomeButtonStyle: settings.welcomeButtonStyle || defaults.welcomeButtonStyle,
+    welcomeButtonUrl: settings.welcomeButtonUrl || defaults.welcomeButtonUrl,
+
+    leaveEnabled: Boolean(settings.leaveEnabled),
+    leaveChannelId: settings.leaveChannelId || null,
+    leaveMessageType: settings.leaveMessageType || defaults.leaveMessageType,
+    leaveNormalContent: settings.leaveNormalContent ?? defaults.leaveNormalContent,
+    leaveEmbedTitle: settings.leaveEmbedTitle ?? defaults.leaveEmbedTitle,
+    leaveEmbedDescription: settings.leaveEmbedDescription ?? defaults.leaveEmbedDescription,
+    leaveEmbedColor: settings.leaveEmbedColor || defaults.leaveEmbedColor,
+    leaveEmbedFooter: settings.leaveEmbedFooter ?? defaults.leaveEmbedFooter,
+    leaveContainerTitle: settings.leaveContainerTitle ?? defaults.leaveContainerTitle,
+    leaveContainerText: settings.leaveContainerText ?? defaults.leaveContainerText,
+    leaveContainerSubText: settings.leaveContainerSubText ?? defaults.leaveContainerSubText,
+    leaveOutsideText: settings.leaveOutsideText ?? defaults.leaveOutsideText,
+    leaveHasButton: Boolean(settings.leaveHasButton),
+    leaveButtonType: settings.leaveButtonType || defaults.leaveButtonType,
+    leaveButtonText: settings.leaveButtonText ?? defaults.leaveButtonText,
+    leaveButtonEmoji: settings.leaveButtonEmoji ?? defaults.leaveButtonEmoji,
+    leaveButtonStyle: settings.leaveButtonStyle || defaults.leaveButtonStyle,
+    leaveButtonUrl: settings.leaveButtonUrl || defaults.leaveButtonUrl,
+  };
+
+  welcomeMemoryCache.set(guildId, normalized);
+
+  if (db) {
+    try {
+      await ensureTable(db);
+      await db.query(`
+        INSERT INTO "WelcomeSettings" (
+          "id",
+          "welcomeEnabled", "welcomeChannelId", "welcomeMessageType", "welcomeNormalContent",
+          "welcomeEmbedTitle", "welcomeEmbedDescription", "welcomeEmbedColor", "welcomeEmbedFooter",
+          "welcomeContainerTitle", "welcomeContainerText", "welcomeContainerSubText", "welcomeOutsideText",
+          "welcomeHasButton", "welcomeButtonType", "welcomeButtonText", "welcomeButtonEmoji", "welcomeButtonStyle", "welcomeButtonUrl",
+          "leaveEnabled", "leaveChannelId", "leaveMessageType", "leaveNormalContent",
+          "leaveEmbedTitle", "leaveEmbedDescription", "leaveEmbedColor", "leaveEmbedFooter",
+          "leaveContainerTitle", "leaveContainerText", "leaveContainerSubText", "leaveOutsideText",
+          "leaveHasButton", "leaveButtonType", "leaveButtonText", "leaveButtonEmoji", "leaveButtonStyle", "leaveButtonUrl",
+          "updatedAt"
+        ) VALUES (
+          $1,
+          $2, $3, $4, $5,
+          $6, $7, $8, $9,
+          $10, $11, $12, $13,
+          $14, $15, $16, $17, $18, $19,
+          $20, $21, $22, $23,
+          $24, $25, $26, $27,
+          $28, $29, $30, $31,
+          $32, $33, $34, $35, $36, $37,
+          NOW()
+        )
+        ON CONFLICT ("id") DO UPDATE SET
+          "welcomeEnabled" = EXCLUDED."welcomeEnabled",
+          "welcomeChannelId" = EXCLUDED."welcomeChannelId",
+          "welcomeMessageType" = EXCLUDED."welcomeMessageType",
+          "welcomeNormalContent" = EXCLUDED."welcomeNormalContent",
+          "welcomeEmbedTitle" = EXCLUDED."welcomeEmbedTitle",
+          "welcomeEmbedDescription" = EXCLUDED."welcomeEmbedDescription",
+          "welcomeEmbedColor" = EXCLUDED."welcomeEmbedColor",
+          "welcomeEmbedFooter" = EXCLUDED."welcomeEmbedFooter",
+          "welcomeContainerTitle" = EXCLUDED."welcomeContainerTitle",
+          "welcomeContainerText" = EXCLUDED."welcomeContainerText",
+          "welcomeContainerSubText" = EXCLUDED."welcomeContainerSubText",
+          "welcomeOutsideText" = EXCLUDED."welcomeOutsideText",
+          "welcomeHasButton" = EXCLUDED."welcomeHasButton",
+          "welcomeButtonType" = EXCLUDED."welcomeButtonType",
+          "welcomeButtonText" = EXCLUDED."welcomeButtonText",
+          "welcomeButtonEmoji" = EXCLUDED."welcomeButtonEmoji",
+          "welcomeButtonStyle" = EXCLUDED."welcomeButtonStyle",
+          "welcomeButtonUrl" = EXCLUDED."welcomeButtonUrl",
+          "leaveEnabled" = EXCLUDED."leaveEnabled",
+          "leaveChannelId" = EXCLUDED."leaveChannelId",
+          "leaveMessageType" = EXCLUDED."leaveMessageType",
+          "leaveNormalContent" = EXCLUDED."leaveNormalContent",
+          "leaveEmbedTitle" = EXCLUDED."leaveEmbedTitle",
+          "leaveEmbedDescription" = EXCLUDED."leaveEmbedDescription",
+          "leaveEmbedColor" = EXCLUDED."leaveEmbedColor",
+          "leaveEmbedFooter" = EXCLUDED."leaveEmbedFooter",
+          "leaveContainerTitle" = EXCLUDED."leaveContainerTitle",
+          "leaveContainerText" = EXCLUDED."leaveContainerText",
+          "leaveContainerSubText" = EXCLUDED."leaveContainerSubText",
+          "leaveOutsideText" = EXCLUDED."leaveOutsideText",
+          "leaveHasButton" = EXCLUDED."leaveHasButton",
+          "leaveButtonType" = EXCLUDED."leaveButtonType",
+          "leaveButtonText" = EXCLUDED."leaveButtonText",
+          "leaveButtonEmoji" = EXCLUDED."leaveButtonEmoji",
+          "leaveButtonStyle" = EXCLUDED."leaveButtonStyle",
+          "leaveButtonUrl" = EXCLUDED."leaveButtonUrl",
+          "updatedAt" = NOW();
+      `, [
+        normalized.id,
+        normalized.welcomeEnabled, normalized.welcomeChannelId, normalized.welcomeMessageType, normalized.welcomeNormalContent,
+        normalized.welcomeEmbedTitle, normalized.welcomeEmbedDescription, normalized.welcomeEmbedColor, normalized.welcomeEmbedFooter,
+        normalized.welcomeContainerTitle, normalized.welcomeContainerText, normalized.welcomeContainerSubText, normalized.welcomeOutsideText,
+        normalized.welcomeHasButton, normalized.welcomeButtonType, normalized.welcomeButtonText, normalized.welcomeButtonEmoji, normalized.welcomeButtonStyle, normalized.welcomeButtonUrl,
+        normalized.leaveEnabled, normalized.leaveChannelId, normalized.leaveMessageType, normalized.leaveNormalContent,
+        normalized.leaveEmbedTitle, normalized.leaveEmbedDescription, normalized.leaveEmbedColor, normalized.leaveEmbedFooter,
+        normalized.leaveContainerTitle, normalized.leaveContainerText, normalized.leaveContainerSubText, normalized.leaveOutsideText,
+        normalized.leaveHasButton, normalized.leaveButtonType, normalized.leaveButtonText, normalized.leaveButtonEmoji, normalized.leaveButtonStyle, normalized.leaveButtonUrl,
+      ]);
+      logger.db(`WelcomeSettings senkronize edildi (Guild: ${guildId})`);
+    } catch (err) {
+      console.warn(`⚠️ [DB] saveWelcomeSettings hata:`, err.message);
+    }
+  }
+
+  return normalized;
+}
+
+async function getAutoResponders(guildId) {
+  if (!guildId) return [];
+
+  const db = getPool();
+  if (!db) {
+    return autoResponderMemoryCache.get(guildId) || [];
+  }
+
+  await ensureTable(db);
+
+  try {
+    const res = await db.query(
+      'SELECT * FROM "AutoResponder" WHERE "guildId" = $1 ORDER BY "createdAt" ASC',
+      [guildId]
+    );
+    const rows = (res.rows || []).map((row) => ({
+      id: row.id,
+      guildId: row.guildId,
+      trigger: row.trigger,
+      matchType: row.matchType || 'EXACT',
+      caseSensitive: Boolean(row.caseSensitive),
+      enabled: row.enabled !== false,
+      channelScope: row.channelScope || 'ALL',
+      channelIds: row.channelIds || '',
+      replyType: row.replyType || 'REPLY',
+      messageType: row.messageType || 'NORMAL',
+      normalContent: row.normalContent ?? 'Aleyküm selam, hoş geldin! 👋',
+      embedTitle: row.embedTitle ?? '👋 Selam!',
+      embedDescription: row.embedDescription ?? 'Aleyküm selam <kullanıcıetiket>, hoş geldin!',
+      embedColor: row.embedColor || '#5865F2',
+      embedFooter: row.embedFooter ?? 'Midnight Oto-Cevaplayıcı',
+      containerTitle: row.containerTitle ?? '🤖 Otomatik Yanıt',
+      containerText: row.containerText ?? 'Aleyküm selam <kullanıcıetiket>!\n---\nKeyifli sohbetler dileriz.',
+      containerSubText: row.containerSubText ?? '*Midnight Network • Oto-Cevap*',
+      hasButton: Boolean(row.hasButton),
+      buttonType: row.buttonType || 'ACTION',
+      buttonText: row.buttonText ?? 'Bilgi',
+      buttonEmoji: row.buttonEmoji ?? 'ℹ️',
+      buttonStyle: row.buttonStyle || 'PRIMARY',
+      buttonUrl: row.buttonUrl || 'https://mrcaniwes.store',
+      createdAt: row.createdAt,
+      updatedAt: row.updatedAt,
+    }));
+    autoResponderMemoryCache.set(guildId, rows);
+    return rows;
+  } catch (err) {
+    console.warn(`[DB] getAutoResponders (${guildId}) hata:`, err.message);
+    return autoResponderMemoryCache.get(guildId) || [];
+  }
+}
+
+async function saveAutoResponders(guildId, items) {
+  if (!guildId || !Array.isArray(items)) return [];
+
+  const db = getPool();
+  autoResponderMemoryCache.set(guildId, items);
+
+  if (db) {
+    try {
+      await ensureTable(db);
+      await db.query('DELETE FROM "AutoResponder" WHERE "guildId" = $1', [guildId]);
+
+      for (const item of items) {
+        const id = item.id || `ar_${Date.now()}_${Math.random().toString(36).substr(2, 6)}`;
+        await db.query(`
+          INSERT INTO "AutoResponder" (
+            "id", "guildId", "trigger", "matchType", "caseSensitive", "enabled",
+            "channelScope", "channelIds", "replyType", "messageType",
+            "normalContent", "embedTitle", "embedDescription", "embedColor", "embedFooter",
+            "containerTitle", "containerText", "containerSubText",
+            "hasButton", "buttonType", "buttonText", "buttonEmoji", "buttonStyle", "buttonUrl",
+            "createdAt", "updatedAt"
+          ) VALUES (
+            $1, $2, $3, $4, $5, $6,
+            $7, $8, $9, $10,
+            $11, $12, $13, $14, $15,
+            $16, $17, $18,
+            $19, $20, $21, $22, $23, $24,
+            NOW(), NOW()
+          )
+        `, [
+          id, guildId, item.trigger || 'sa', item.matchType || 'EXACT', Boolean(item.caseSensitive), item.enabled !== false,
+          item.channelScope || 'ALL', item.channelIds || '', item.replyType || 'REPLY', item.messageType || 'NORMAL',
+          item.normalContent ?? 'Aleyküm selam, hoş geldin! 👋', item.embedTitle ?? '👋 Selam!', item.embedDescription ?? 'Aleyküm selam <kullanıcıetiket>!', item.embedColor || '#5865F2', item.embedFooter ?? 'Midnight Oto-Cevaplayıcı',
+          item.containerTitle ?? '🤖 Otomatik Yanıt', item.containerText ?? 'Aleyküm selam <kullanıcıetiket>!', item.containerSubText ?? '*Midnight Network • Oto-Cevap*',
+          Boolean(item.hasButton), item.buttonType || 'ACTION', item.buttonText ?? 'Bilgi', item.buttonEmoji ?? 'ℹ️', item.buttonStyle || 'PRIMARY', item.buttonUrl || 'https://mrcaniwes.store'
+        ]);
+      }
+      logger.db(`${items.length} adet Oto-Cevap senkronize edildi (Guild: ${guildId})`);
+    } catch (err) {
+      console.warn(`⚠️ [DB] saveAutoResponders hata:`, err.message);
+    }
+  }
+
+  return items;
+}
+
+async function getCustomMessages(guildId) {
+  if (!guildId) return [];
+
+  const db = getPool();
+  if (!db) {
+    return customMessageMemoryCache.get(guildId) || [];
+  }
+
+  await ensureTable(db);
+  try {
+    const res = await db.query(
+      'SELECT * FROM "CustomMessage" WHERE "guildId" = $1 ORDER BY "createdAt" DESC',
+      [guildId]
+    );
+    const rows = (res.rows || []).map((row) => ({
+      id: row.id,
+      guildId: row.guildId,
+      channelId: row.channelId,
+      messageId: row.messageId,
+      name: row.name || 'Yeni Mesaj',
+      messageType: row.messageType || 'CONTAINER',
+      normalContent: row.normalContent || '',
+      embedTitle: row.embedTitle || '',
+      embedDescription: row.embedDescription || '',
+      embedColor: row.embedColor || '#5865F2',
+      embedAuthor: row.embedAuthor || '',
+      embedFooter: row.embedFooter || '',
+      embedImage: row.embedImage || '',
+      embedThumbnail: row.embedThumbnail || '',
+      containerTitle: row.containerTitle || '',
+      containerText: row.containerText || '',
+      containerSubText: row.containerSubText || '',
+      containerColor: row.containerColor || '#5865F2',
+      hasButton: Boolean(row.hasButton),
+      buttonType: row.buttonType || 'LINK',
+      buttonText: row.buttonText || '',
+      buttonEmoji: row.buttonEmoji || '',
+      buttonStyle: row.buttonStyle || 'PRIMARY',
+      buttonUrl: row.buttonUrl || '',
+      createdAt: row.createdAt,
+      updatedAt: row.updatedAt,
+    }));
+    customMessageMemoryCache.set(guildId, rows);
+    return rows;
+  } catch (err) {
+    console.warn(`[DB] getCustomMessages (${guildId}) hata:`, err.message);
+    return customMessageMemoryCache.get(guildId) || [];
+  }
+}
+
+async function saveCustomMessage(record) {
+  if (!record || !record.guildId) return null;
+
+  const db = getPool();
+  const guildId = record.guildId;
+  const id = record.id || `msg_${Date.now()}_${Math.random().toString(36).substr(2, 6)}`;
+  const item = { ...record, id };
+
+  // Update memory cache
+  const list = customMessageMemoryCache.get(guildId) || [];
+  const existingIdx = list.findIndex((m) => m.id === id || (m.messageId && m.messageId === record.messageId));
+  if (existingIdx >= 0) {
+    list[existingIdx] = { ...list[existingIdx], ...item, updatedAt: new Date() };
+  } else {
+    list.unshift({ ...item, createdAt: new Date(), updatedAt: new Date() });
+  }
+  customMessageMemoryCache.set(guildId, list);
+
+  if (db) {
+    try {
+      await ensureTable(db);
+      await db.query(`
+        INSERT INTO "CustomMessage" (
+          "id", "guildId", "channelId", "messageId", "name", "messageType",
+          "normalContent", "embedTitle", "embedDescription", "embedColor", "embedAuthor", "embedFooter",
+          "embedImage", "embedThumbnail",
+          "containerTitle", "containerText", "containerSubText", "containerColor",
+          "hasButton", "buttonType", "buttonText", "buttonEmoji", "buttonStyle", "buttonUrl",
+          "createdAt", "updatedAt"
+        ) VALUES (
+          $1, $2, $3, $4, $5, $6,
+          $7, $8, $9, $10, $11, $12,
+          $13, $14,
+          $15, $16, $17, $18,
+          $19, $20, $21, $22, $23, $24,
+          NOW(), NOW()
+        )
+        ON CONFLICT ("id") DO UPDATE SET
+          "channelId" = EXCLUDED."channelId",
+          "messageId" = EXCLUDED."messageId",
+          "name" = EXCLUDED."name",
+          "messageType" = EXCLUDED."messageType",
+          "normalContent" = EXCLUDED."normalContent",
+          "embedTitle" = EXCLUDED."embedTitle",
+          "embedDescription" = EXCLUDED."embedDescription",
+          "embedColor" = EXCLUDED."embedColor",
+          "embedAuthor" = EXCLUDED."embedAuthor",
+          "embedFooter" = EXCLUDED."embedFooter",
+          "embedImage" = EXCLUDED."embedImage",
+          "embedThumbnail" = EXCLUDED."embedThumbnail",
+          "containerTitle" = EXCLUDED."containerTitle",
+          "containerText" = EXCLUDED."containerText",
+          "containerSubText" = EXCLUDED."containerSubText",
+          "containerColor" = EXCLUDED."containerColor",
+          "hasButton" = EXCLUDED."hasButton",
+          "buttonType" = EXCLUDED."buttonType",
+          "buttonText" = EXCLUDED."buttonText",
+          "buttonEmoji" = EXCLUDED."buttonEmoji",
+          "buttonStyle" = EXCLUDED."buttonStyle",
+          "buttonUrl" = EXCLUDED."buttonUrl",
+          "updatedAt" = NOW()
+      `, [
+        id, guildId, item.channelId, item.messageId, item.name || 'Yeni Mesaj', item.messageType || 'CONTAINER',
+        item.normalContent ?? '', item.embedTitle ?? '', item.embedDescription ?? '', item.embedColor || '#5865F2', item.embedAuthor ?? '', item.embedFooter ?? '',
+        item.embedImage ?? '', item.embedThumbnail ?? '',
+        item.containerTitle ?? '', item.containerText ?? '', item.containerSubText ?? '', item.containerColor || '#5865F2',
+        Boolean(item.hasButton), item.buttonType || 'LINK', item.buttonText ?? '', item.buttonEmoji ?? '', item.buttonStyle || 'PRIMARY', item.buttonUrl ?? ''
+      ]);
+      console.log(`✅ [DB] CustomMessage (${id}) kaydedildi.`);
+    } catch (err) {
+      console.warn(`⚠️ [DB] saveCustomMessage hata:`, err.message);
+    }
+  }
+
+  return item;
+}
+
+async function deleteCustomMessage(guildId, id) {
+  if (!guildId || !id) return false;
+
+  const db = getPool();
+  const list = customMessageMemoryCache.get(guildId) || [];
+  customMessageMemoryCache.set(guildId, list.filter((m) => m.id !== id && m.messageId !== id));
+
+  if (db) {
+    try {
+      await ensureTable(db);
+      await db.query('DELETE FROM "CustomMessage" WHERE "guildId" = $1 AND ("id" = $2 OR "messageId" = $2)', [guildId, id]);
+    } catch (err) {
+      console.warn(`⚠️ [DB] deleteCustomMessage hata:`, err.message);
+    }
+  }
+
+  return true;
+}
+
+async function getModLogSettings(guildId) {
+  if (!guildId) return null;
+
+  const db = getPool();
+  if (!db) {
+    return modLogMemoryCache.get(guildId) || null;
+  }
+
+  await ensureTable(db);
+  try {
+    const res = await db.query('SELECT * FROM "ModLogSettings" WHERE "id" = $1 LIMIT 1', [guildId]);
+    if (res.rows && res.rows.length > 0) {
+      const row = res.rows[0];
+      const normalized = {
+        id: row.id,
+        enabled: Boolean(row.enabled),
+        channelId: row.channelId || null,
+        messageType: row.messageType || 'CONTAINER',
+        logMessageDelete: row.logMessageDelete !== false,
+        logMessageEdit: row.logMessageEdit !== false,
+        logMemberJoin: row.logMemberJoin !== false,
+        logMemberLeave: row.logMemberLeave !== false,
+        logMemberUpdate: row.logMemberUpdate !== false,
+        logRoleEvents: row.logRoleEvents !== false,
+        logChannelEvents: row.logChannelEvents !== false,
+        logVoiceEvents: row.logVoiceEvents !== false,
+        logModEvents: row.logModEvents !== false,
+        logEmojiEvents: Boolean(row.logEmojiEvents),
+        ignoredChannels: row.ignoredChannels || '',
+        ignoreBots: row.ignoreBots !== false,
+        createdAt: row.createdAt,
+        updatedAt: row.updatedAt,
+      };
+      modLogMemoryCache.set(guildId, normalized);
+      return normalized;
+    }
+  } catch (err) {
+    console.warn(`[DB] getModLogSettings (${guildId}) hata:`, err.message);
+  }
+
+  return modLogMemoryCache.get(guildId) || null;
+}
+
+async function saveModLogSettings(guildId, settings) {
+  if (!guildId || !settings) return null;
+
+  const db = getPool();
+  const normalized = {
+    id: guildId,
+    enabled: Boolean(settings.enabled),
+    channelId: settings.channelId || null,
+    messageType: settings.messageType || 'CONTAINER',
+    logMessageDelete: settings.logMessageDelete !== false,
+    logMessageEdit: settings.logMessageEdit !== false,
+    logMemberJoin: settings.logMemberJoin !== false,
+    logMemberLeave: settings.logMemberLeave !== false,
+    logMemberUpdate: settings.logMemberUpdate !== false,
+    logRoleEvents: settings.logRoleEvents !== false,
+    logChannelEvents: settings.logChannelEvents !== false,
+    logVoiceEvents: settings.logVoiceEvents !== false,
+    logModEvents: settings.logModEvents !== false,
+    logEmojiEvents: Boolean(settings.logEmojiEvents),
+    ignoredChannels: settings.ignoredChannels || '',
+    ignoreBots: settings.ignoreBots !== false,
+  };
+
+  modLogMemoryCache.set(guildId, normalized);
+
+  if (db) {
+    try {
+      await ensureTable(db);
+      await db.query(`
+        INSERT INTO "ModLogSettings" (
+          "id", "enabled", "channelId", "messageType",
+          "logMessageDelete", "logMessageEdit", "logMemberJoin", "logMemberLeave",
+          "logMemberUpdate", "logRoleEvents", "logChannelEvents", "logVoiceEvents",
+          "logModEvents", "logEmojiEvents", "ignoredChannels", "ignoreBots",
+          "createdAt", "updatedAt"
+        ) VALUES (
+          $1, $2, $3, $4,
+          $5, $6, $7, $8,
+          $9, $10, $11, $12,
+          $13, $14, $15, $16,
+          NOW(), NOW()
+        )
+        ON CONFLICT ("id") DO UPDATE SET
+          "enabled" = EXCLUDED."enabled",
+          "channelId" = EXCLUDED."channelId",
+          "messageType" = EXCLUDED."messageType",
+          "logMessageDelete" = EXCLUDED."logMessageDelete",
+          "logMessageEdit" = EXCLUDED."logMessageEdit",
+          "logMemberJoin" = EXCLUDED."logMemberJoin",
+          "logMemberLeave" = EXCLUDED."logMemberLeave",
+          "logMemberUpdate" = EXCLUDED."logMemberUpdate",
+          "logRoleEvents" = EXCLUDED."logRoleEvents",
+          "logChannelEvents" = EXCLUDED."logChannelEvents",
+          "logVoiceEvents" = EXCLUDED."logVoiceEvents",
+          "logModEvents" = EXCLUDED."logModEvents",
+          "logEmojiEvents" = EXCLUDED."logEmojiEvents",
+          "ignoredChannels" = EXCLUDED."ignoredChannels",
+          "ignoreBots" = EXCLUDED."ignoreBots",
+          "updatedAt" = NOW()
+      `, [
+        guildId, normalized.enabled, normalized.channelId, normalized.messageType,
+        normalized.logMessageDelete, normalized.logMessageEdit, normalized.logMemberJoin, normalized.logMemberLeave,
+        normalized.logMemberUpdate, normalized.logRoleEvents, normalized.logChannelEvents, normalized.logVoiceEvents,
+        normalized.logModEvents, normalized.logEmojiEvents, normalized.ignoredChannels, normalized.ignoreBots,
+      ]);
+      logger.db(`ModLogSettings senkronize edildi (Guild: ${guildId})`);
+    } catch (err) {
+      console.warn(`⚠️ [DB] saveModLogSettings hata:`, err.message);
+    }
+  }
+
+  return normalized;
+}
+
+// ==========================================
+// 6. KAYIT SİSTEMİ (REGISTER SYSTEM)
+// ==========================================
+
+async function getRegisterSettings(guildId) {
+  if (!guildId) return null;
+
+  const db = getPool();
+  if (!db) {
+    return registerMemoryCache.get(guildId) || null;
+  }
+
+  await ensureTable(db);
+
+  try {
+    const res = await db.query('SELECT * FROM "RegisterSettings" WHERE "id" = $1 LIMIT 1', [guildId]);
+    if (res.rows.length > 0) {
+      registerMemoryCache.set(guildId, res.rows[0]);
+      return res.rows[0];
+    }
+    return registerMemoryCache.get(guildId) || null;
+  } catch (err) {
+    console.warn(`⚠️ [DB] getRegisterSettings hata (${guildId}):`, err.message);
+    return registerMemoryCache.get(guildId) || null;
+  }
+}
+
+async function saveRegisterSettings(guildId, settings) {
+  if (!guildId) return null;
+
+  const current = (await getRegisterSettings(guildId)) || {};
+  const normalized = {
+    id: guildId,
+    enabled: typeof settings.enabled === 'boolean' ? settings.enabled : (current.enabled || false),
+    registerChannelId: settings.registerChannelId !== undefined ? settings.registerChannelId : (current.registerChannelId || null),
+    chatChannelId: settings.chatChannelId !== undefined ? settings.chatChannelId : (current.chatChannelId || null),
+    staffRoleId: settings.staffRoleId !== undefined ? settings.staffRoleId : (current.staffRoleId || null),
+    unregisteredRoleId: settings.unregisteredRoleId !== undefined ? settings.unregisteredRoleId : (current.unregisteredRoleId || null),
+    genderMode: typeof settings.genderMode === 'boolean' ? settings.genderMode : (current.genderMode !== undefined ? current.genderMode : true),
+    maleRoleId: settings.maleRoleId !== undefined ? settings.maleRoleId : (current.maleRoleId || null),
+    femaleRoleId: settings.femaleRoleId !== undefined ? settings.femaleRoleId : (current.femaleRoleId || null),
+    registeredRoleId: settings.registeredRoleId !== undefined ? settings.registeredRoleId : (current.registeredRoleId || null),
+    autoRename: typeof settings.autoRename === 'boolean' ? settings.autoRename : (current.autoRename !== undefined ? current.autoRename : true),
+    nameFormat: settings.nameFormat || current.nameFormat || '{isim} | {yaş}',
+    ageRequired: typeof settings.ageRequired === 'boolean' ? settings.ageRequired : (current.ageRequired || false),
+    welcomePingText: settings.welcomePingText !== undefined ? settings.welcomePingText : (current.welcomePingText || '{yetkilirol}, {kullanıcı} sunucuya giriş yaptı.'),
+    welcomeTitle: settings.welcomeTitle !== undefined ? settings.welcomeTitle : (current.welcomeTitle || '👋 Yeni Bir Kullanıcı Katıldı, {kullanıcıadı}!'),
+    welcomeSubtitle: settings.welcomeSubtitle !== undefined ? settings.welcomeSubtitle : (current.welcomeSubtitle || '{sunucuadı}'),
+    welcomeDescription: settings.welcomeDescription !== undefined ? settings.welcomeDescription : (current.welcomeDescription || '{sunucuadı} sunucumuza hoş geldin **{kullanıcıadı}**!\nSeninle birlikte **{üyesayısı}** kişiyiz. Kayıt olmak için {yetkilirol} rolündeki yetkililerimizi beklemen yeterlidir.'),
+    welcomeColor: settings.welcomeColor || current.welcomeColor || '#3B82F6',
+    welcomeFooter: settings.welcomeFooter !== undefined ? settings.welcomeFooter : (current.welcomeFooter || 'Midnight Kayıt Sistemi'),
+    successTitle: settings.successTitle !== undefined ? settings.successTitle : (current.successTitle || 'Kayıt Yapıldı!'),
+    successColor: settings.successColor || current.successColor || '#10B981',
+    chatWelcomeTitle: settings.chatWelcomeTitle !== undefined ? settings.chatWelcomeTitle : (current.chatWelcomeTitle || 'Kayıt Yapıldı!'),
+    chatWelcomeText: settings.chatWelcomeText !== undefined ? settings.chatWelcomeText : (current.chatWelcomeText || '{kullanıcı} aramıza {roller} rolleriyle katıldı.\n\n• **Kaydı Gerçekleştiren Yetkili:** {yetkili}\n• **Aramıza Hoş Geldin:** {kullanıcı}'),
+    chatWelcomeColor: settings.chatWelcomeColor || current.chatWelcomeColor || '#8B5CF6',
+    chatWelcomeFooter: settings.chatWelcomeFooter !== undefined ? settings.chatWelcomeFooter : (current.chatWelcomeFooter || 'Midnight Kayıt Sistemi'),
+    updatedAt: new Date(),
+  };
+
+  registerMemoryCache.set(guildId, normalized);
+
+  const db = getPool();
+  if (db) {
+    try {
+      await ensureTable(db);
+      await db.query(`
+        INSERT INTO "RegisterSettings" (
+          "id", "enabled", "registerChannelId", "chatChannelId", "staffRoleId", "unregisteredRoleId",
+          "genderMode", "maleRoleId", "femaleRoleId", "registeredRoleId", "autoRename", "nameFormat", "ageRequired",
+          "welcomePingText", "welcomeTitle", "welcomeSubtitle", "welcomeDescription", "welcomeColor", "welcomeFooter",
+          "successTitle", "successColor", "chatWelcomeTitle", "chatWelcomeText", "chatWelcomeColor", "chatWelcomeFooter", "updatedAt"
+        ) VALUES (
+          $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, NOW()
+        )
+        ON CONFLICT ("id") DO UPDATE SET
+          "enabled" = EXCLUDED."enabled",
+          "registerChannelId" = EXCLUDED."registerChannelId",
+          "chatChannelId" = EXCLUDED."chatChannelId",
+          "staffRoleId" = EXCLUDED."staffRoleId",
+          "unregisteredRoleId" = EXCLUDED."unregisteredRoleId",
+          "genderMode" = EXCLUDED."genderMode",
+          "maleRoleId" = EXCLUDED."maleRoleId",
+          "femaleRoleId" = EXCLUDED."femaleRoleId",
+          "registeredRoleId" = EXCLUDED."registeredRoleId",
+          "autoRename" = EXCLUDED."autoRename",
+          "nameFormat" = EXCLUDED."nameFormat",
+          "ageRequired" = EXCLUDED."ageRequired",
+          "welcomePingText" = EXCLUDED."welcomePingText",
+          "welcomeTitle" = EXCLUDED."welcomeTitle",
+          "welcomeSubtitle" = EXCLUDED."welcomeSubtitle",
+          "welcomeDescription" = EXCLUDED."welcomeDescription",
+          "welcomeColor" = EXCLUDED."welcomeColor",
+          "welcomeFooter" = EXCLUDED."welcomeFooter",
+          "successTitle" = EXCLUDED."successTitle",
+          "successColor" = EXCLUDED."successColor",
+          "chatWelcomeTitle" = EXCLUDED."chatWelcomeTitle",
+          "chatWelcomeText" = EXCLUDED."chatWelcomeText",
+          "chatWelcomeColor" = EXCLUDED."chatWelcomeColor",
+          "chatWelcomeFooter" = EXCLUDED."chatWelcomeFooter",
+          "updatedAt" = NOW()
+      `, [
+        guildId, normalized.enabled, normalized.registerChannelId, normalized.chatChannelId,
+        normalized.staffRoleId, normalized.unregisteredRoleId, normalized.genderMode,
+        normalized.maleRoleId, normalized.femaleRoleId, normalized.registeredRoleId,
+        normalized.autoRename, normalized.nameFormat, normalized.ageRequired,
+        normalized.welcomePingText, normalized.welcomeTitle, normalized.welcomeSubtitle,
+        normalized.welcomeDescription, normalized.welcomeColor, normalized.welcomeFooter,
+        normalized.successTitle, normalized.successColor, normalized.chatWelcomeTitle,
+        normalized.chatWelcomeText, normalized.chatWelcomeColor, normalized.chatWelcomeFooter,
+      ]);
+      logger.db(`RegisterSettings senkronize edildi (Guild: ${guildId})`);
+    } catch (err) {
+      console.warn(`⚠️ [DB] saveRegisterSettings hata:`, err.message);
+    }
+  }
+
+  return normalized;
+}
+
+async function incrementStaffRegisterStat(guildId, staffId, type = 'male') {
+  if (!guildId || !staffId) return null;
+
+  const key = `${guildId}:${staffId}`;
+  const current = registerStaffMemoryCache.get(key) || {
+    guildId,
+    staffId,
+    maleCount: 0,
+    femaleCount: 0,
+    normalCount: 0,
+    totalCount: 0,
+  };
+
+  if (type === 'male') current.maleCount++;
+  else if (type === 'female') current.femaleCount++;
+  else current.normalCount++;
+  current.totalCount++;
+
+  registerStaffMemoryCache.set(key, current);
+
+  const db = getPool();
+  if (db) {
+    try {
+      await ensureTable(db);
+      const isMale = type === 'male' ? 1 : 0;
+      const isFemale = type === 'female' ? 1 : 0;
+      const isNormal = type === 'normal' ? 1 : 0;
+      const id = `${guildId}_${staffId}`;
+
+      await db.query(`
+        INSERT INTO "RegisterStaffStat" ("id", "guildId", "staffId", "maleCount", "femaleCount", "normalCount", "totalCount", "updatedAt")
+        VALUES ($1, $2, $3, $4, $5, $6, 1, NOW())
+        ON CONFLICT ("guildId", "staffId") DO UPDATE SET
+          "maleCount" = "RegisterStaffStat"."maleCount" + $4,
+          "femaleCount" = "RegisterStaffStat"."femaleCount" + $5,
+          "normalCount" = "RegisterStaffStat"."normalCount" + $6,
+          "totalCount" = "RegisterStaffStat"."totalCount" + 1,
+          "updatedAt" = NOW()
+      `, [id, guildId, staffId, isMale, isFemale, isNormal]);
+    } catch (err) {
+      console.warn(`⚠️ [DB] incrementStaffRegisterStat hata:`, err.message);
+    }
+  }
+
+  return current;
+}
+
+async function getStaffRegisterStat(guildId, staffId) {
+  if (!guildId || !staffId) return null;
+
+  const key = `${guildId}:${staffId}`;
+  const db = getPool();
+  if (!db) {
+    return registerStaffMemoryCache.get(key) || { maleCount: 0, femaleCount: 0, normalCount: 0, totalCount: 0 };
+  }
+
+  try {
+    await ensureTable(db);
+    const res = await db.query('SELECT * FROM "RegisterStaffStat" WHERE "guildId" = $1 AND "staffId" = $2 LIMIT 1', [guildId, staffId]);
+    if (res.rows.length > 0) {
+      registerStaffMemoryCache.set(key, res.rows[0]);
+      return res.rows[0];
+    }
+    return registerStaffMemoryCache.get(key) || { maleCount: 0, femaleCount: 0, normalCount: 0, totalCount: 0 };
+  } catch (err) {
+    return registerStaffMemoryCache.get(key) || { maleCount: 0, femaleCount: 0, normalCount: 0, totalCount: 0 };
+  }
+}
+
+const clanTagMemoryCache = new Map();
+
+const defaultClanTagSettings = (guildId) => ({
+  id: guildId,
+  enabled: false,
+  roleId: '',
+  logChannelId: '',
+  tagText: '',
+  checkClanTag: true,
+  checkNameTag: false,
+  messageType: 'CONTAINER',
+  addMessageTitle: '🎗️ Sunucu Etiketi Alındı!',
+  addMessageDesc: '<kullanıcı> sunucu etiketimizi profiline eklediği için yetkilendirildi.',
+  removeMessageTitle: '🎗️ Sunucu Etiketi Çıkarıldı',
+  removeMessageDesc: '<kullanıcı> sunucu etiketini profilinden çıkardığı için yetkileri alındı.',
+});
+
+async function getClanTagSettings(guildId) {
+  if (!guildId) return null;
+
+  const db = getPool();
+  if (!db) {
+    return clanTagMemoryCache.get(guildId) || defaultClanTagSettings(guildId);
+  }
+
+  try {
+    await ensureTable(db);
+    const res = await db.query('SELECT * FROM "ClanTagSettings" WHERE "id" = $1 LIMIT 1', [guildId]);
+    if (res.rows.length > 0) {
+      const row = res.rows[0];
+      const merged = { ...defaultClanTagSettings(guildId), ...row };
+      clanTagMemoryCache.set(guildId, merged);
+      return merged;
+    }
+    const def = defaultClanTagSettings(guildId);
+    clanTagMemoryCache.set(guildId, def);
+    return def;
+  } catch (err) {
+    console.warn(`⚠️ [DB] getClanTagSettings hata (${guildId}):`, err.message);
+    return clanTagMemoryCache.get(guildId) || defaultClanTagSettings(guildId);
+  }
+}
+
+async function saveClanTagSettings(guildId, data) {
+  if (!guildId) return null;
+
+  const existing = await getClanTagSettings(guildId);
+  const normalized = {
+    ...existing,
+    ...data,
+    id: guildId,
+    enabled: Boolean(data.enabled),
+    roleId: data.roleId || '',
+    logChannelId: data.logChannelId || '',
+    tagText: data.tagText || '',
+    checkClanTag: data.checkClanTag !== undefined ? Boolean(data.checkClanTag) : true,
+    checkNameTag: data.checkNameTag !== undefined ? Boolean(data.checkNameTag) : false,
+    messageType: data.messageType || 'CONTAINER',
+    addMessageTitle: data.addMessageTitle || '🎗️ Sunucu Etiketi Alındı!',
+    addMessageDesc: data.addMessageDesc || '<kullanıcı> sunucu etiketimizi profiline eklediği için yetkilendirildi.',
+    removeMessageTitle: data.removeMessageTitle || '🎗️ Sunucu Etiketi Çıkarıldı',
+    removeMessageDesc: data.removeMessageDesc || '<kullanıcı> sunucu etiketini profilinden çıkardığı için yetkileri alındı.',
+  };
+
+  clanTagMemoryCache.set(guildId, normalized);
+
+  const db = getPool();
+  if (db) {
+    try {
+      await ensureTable(db);
+      await db.query(`
+        INSERT INTO "ClanTagSettings" (
+          "id", "enabled", "roleId", "logChannelId", "tagText",
+          "checkClanTag", "checkNameTag", "messageType",
+          "addMessageTitle", "addMessageDesc", "removeMessageTitle", "removeMessageDesc", "updatedAt"
+        ) VALUES (
+          $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, NOW()
+        )
+        ON CONFLICT ("id") DO UPDATE SET
+          "enabled" = EXCLUDED."enabled",
+          "roleId" = EXCLUDED."roleId",
+          "logChannelId" = EXCLUDED."logChannelId",
+          "tagText" = EXCLUDED."tagText",
+          "checkClanTag" = EXCLUDED."checkClanTag",
+          "checkNameTag" = EXCLUDED."checkNameTag",
+          "messageType" = EXCLUDED."messageType",
+          "addMessageTitle" = EXCLUDED."addMessageTitle",
+          "addMessageDesc" = EXCLUDED."addMessageDesc",
+          "removeMessageTitle" = EXCLUDED."removeMessageTitle",
+          "removeMessageDesc" = EXCLUDED."removeMessageDesc",
+          "updatedAt" = NOW()
+      `, [
+        guildId, normalized.enabled, normalized.roleId, normalized.logChannelId, normalized.tagText,
+        normalized.checkClanTag, normalized.checkNameTag, normalized.messageType,
+        normalized.addMessageTitle, normalized.addMessageDesc, normalized.removeMessageTitle, normalized.removeMessageDesc,
+      ]);
+      logger.db(`ClanTagSettings senkronize edildi (Guild: ${guildId})`);
+    } catch (err) {
+      console.warn(`⚠️ [DB] saveClanTagSettings hata:`, err.message);
+    }
+  }
+
+  return normalized;
+}
+
+// ----------------------------------------------------
+// BUTON ROL SİSTEMİ (TOGGLE & MODAL ÖZEL ROL)
+// ----------------------------------------------------
+const buttonRolePanelsMemoryCache = new Map();
+const userCustomRolesMemoryCache = new Map();
+
+async function getButtonRolePanels(guildId) {
+  if (!guildId) return [];
+
+  const db = getPool();
+  if (!db) {
+    const list = [];
+    for (const panel of buttonRolePanelsMemoryCache.values()) {
+      if (panel.guildId === guildId) list.push(panel);
+    }
+    return list;
+  }
+
+  try {
+    await ensureTable(db);
+    const res = await db.query(
+      'SELECT * FROM "ButtonRolePanel" WHERE "guildId" = $1 ORDER BY "createdAt" DESC',
+      [guildId]
+    );
+    const panels = res.rows.map((row) => ({
+      ...row,
+      buttons: typeof row.buttons === 'string' ? JSON.parse(row.buttons || '[]') : (row.buttons || []),
+    }));
+
+    for (const p of panels) {
+      buttonRolePanelsMemoryCache.set(p.id, p);
+    }
+    return panels;
+  } catch (err) {
+    console.warn(`⚠️ [DB] getButtonRolePanels hata (${guildId}):`, err.message);
+    const list = [];
+    for (const panel of buttonRolePanelsMemoryCache.values()) {
+      if (panel.guildId === guildId) list.push(panel);
+    }
+    return list;
+  }
+}
+
+async function getButtonRolePanel(panelId) {
+  if (!panelId) return null;
+
+  if (buttonRolePanelsMemoryCache.has(panelId)) {
+    return buttonRolePanelsMemoryCache.get(panelId);
+  }
+
+  const db = getPool();
+  if (!db) return null;
+
+  try {
+    await ensureTable(db);
+    const res = await db.query('SELECT * FROM "ButtonRolePanel" WHERE "id" = $1 LIMIT 1', [panelId]);
+    if (res.rows.length > 0) {
+      const row = res.rows[0];
+      const panel = {
+        ...row,
+        buttons: typeof row.buttons === 'string' ? JSON.parse(row.buttons || '[]') : (row.buttons || []),
+      };
+      buttonRolePanelsMemoryCache.set(panelId, panel);
+      return panel;
+    }
+    return null;
+  } catch (err) {
+    console.warn(`⚠️ [DB] getButtonRolePanel hata (${panelId}):`, err.message);
+    return null;
+  }
+}
+
+async function saveButtonRolePanel(guildId, data) {
+  if (!guildId) return null;
+
+  const id = data.id || `brp_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
+  const existing = (await getButtonRolePanel(id)) || {};
+
+  const normalized = {
+    ...existing,
+    ...data,
+    id,
+    guildId,
+    name: data.name || existing.name || 'Rol Alma Paneli',
+    title: data.title || existing.title || 'Rol Alma Paneli',
+    description: data.description !== undefined ? data.description : (existing.description || 'Aşağıdaki butonları kullanarak rol alabilirsiniz.'),
+    mode: data.mode || existing.mode || 'TOGGLE', // 'TOGGLE' | 'MODAL'
+    messageType: data.messageType || existing.messageType || 'CONTAINER', // 'CONTAINER' | 'EMBED'
+    accentColor: data.accentColor || existing.accentColor || '#5865F2',
+    channelId: data.channelId || existing.channelId || null,
+    messageId: data.messageId || existing.messageId || null,
+    buttons: Array.isArray(data.buttons) ? data.buttons : (existing.buttons || []),
+    buttonLabel: data.buttonLabel || existing.buttonLabel || '🏆 Özel Rolünü Ayarla',
+    buttonEmoji: data.buttonEmoji !== undefined ? data.buttonEmoji : (existing.buttonEmoji || '🏆'),
+    buttonStyle: data.buttonStyle || existing.buttonStyle || 'SUCCESS',
+    modalTitle: data.modalTitle || existing.modalTitle || 'Özel Rol Ayarları',
+    requiredRoleId: data.requiredRoleId || existing.requiredRoleId || null,
+    baseRoleId: data.baseRoleId || existing.baseRoleId || null,
+    allowGradient: data.allowGradient !== undefined ? Boolean(data.allowGradient) : (existing.allowGradient !== false),
+    updatedAt: new Date(),
+  };
+
+  buttonRolePanelsMemoryCache.set(id, normalized);
+
+  const db = getPool();
+  if (db) {
+    try {
+      await ensureTable(db);
+      await db.query(`
+        INSERT INTO "ButtonRolePanel" (
+          "id", "guildId", "name", "title", "description", "mode", "messageType",
+          "accentColor", "channelId", "messageId", "buttons", "buttonLabel",
+          "buttonEmoji", "buttonStyle", "modalTitle", "requiredRoleId", "baseRoleId",
+          "allowGradient", "updatedAt"
+        ) VALUES (
+          $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, NOW()
+        )
+        ON CONFLICT ("id") DO UPDATE SET
+          "name" = EXCLUDED."name",
+          "title" = EXCLUDED."title",
+          "description" = EXCLUDED."description",
+          "mode" = EXCLUDED."mode",
+          "messageType" = EXCLUDED."messageType",
+          "accentColor" = EXCLUDED."accentColor",
+          "channelId" = EXCLUDED."channelId",
+          "messageId" = EXCLUDED."messageId",
+          "buttons" = EXCLUDED."buttons",
+          "buttonLabel" = EXCLUDED."buttonLabel",
+          "buttonEmoji" = EXCLUDED."buttonEmoji",
+          "buttonStyle" = EXCLUDED."buttonStyle",
+          "modalTitle" = EXCLUDED."modalTitle",
+          "requiredRoleId" = EXCLUDED."requiredRoleId",
+          "baseRoleId" = EXCLUDED."baseRoleId",
+          "allowGradient" = EXCLUDED."allowGradient",
+          "updatedAt" = NOW()
+      `, [
+        normalized.id, normalized.guildId, normalized.name, normalized.title, normalized.description,
+        normalized.mode, normalized.messageType, normalized.accentColor, normalized.channelId,
+        normalized.messageId, JSON.stringify(normalized.buttons), normalized.buttonLabel,
+        normalized.buttonEmoji, normalized.buttonStyle, normalized.modalTitle,
+        normalized.requiredRoleId, normalized.baseRoleId, normalized.allowGradient
+      ]);
+      logger.db(`ButtonRolePanel (${id}) senkronize edildi (Guild: ${guildId})`);
+    } catch (err) {
+      console.warn(`⚠️ [DB] saveButtonRolePanel hata (${id}):`, err.message);
+    }
+  }
+
+  return normalized;
+}
+
+async function deleteButtonRolePanel(guildId, panelId) {
+  if (!panelId) return false;
+
+  buttonRolePanelsMemoryCache.delete(panelId);
+
+  const db = getPool();
+  if (db) {
+    try {
+      await ensureTable(db);
+      await db.query('DELETE FROM "ButtonRolePanel" WHERE "id" = $1 AND "guildId" = $2', [panelId, guildId]);
+      console.log(`✅ [DB] Panel ${panelId} silindi.`);
+      return true;
+    } catch (err) {
+      console.warn(`⚠️ [DB] deleteButtonRolePanel hata (${panelId}):`, err.message);
+      return false;
+    }
+  }
+  return true;
+}
+
+// ----------------------------------------------------
+// USER CUSTOM ROLE (KULLANICI ÖZEL ROLLERİ)
+// ----------------------------------------------------
+async function getUserCustomRole(guildId, userId, panelId) {
+  if (!guildId || !userId || !panelId) return null;
+  const key = `${guildId}:${userId}:${panelId}`;
+
+  if (userCustomRolesMemoryCache.has(key)) {
+    return userCustomRolesMemoryCache.get(key);
+  }
+
+  const db = getPool();
+  if (!db) return null;
+
+  try {
+    await ensureTable(db);
+    const res = await db.query(
+      'SELECT * FROM "UserCustomRole" WHERE "guildId" = $1 AND "userId" = $2 AND "panelId" = $3 LIMIT 1',
+      [guildId, userId, panelId]
+    );
+    if (res.rows.length > 0) {
+      const row = res.rows[0];
+      userCustomRolesMemoryCache.set(key, row);
+      return row;
+    }
+    return null;
+  } catch (err) {
+    console.warn(`⚠️ [DB] getUserCustomRole hata:`, err.message);
+    return null;
+  }
+}
+
+async function saveUserCustomRole({ guildId, userId, panelId, roleId, roleName, primaryColor, secondaryColor }) {
+  if (!guildId || !userId || !panelId || !roleId) return null;
+  const key = `${guildId}:${userId}:${panelId}`;
+  const id = `ucr_${guildId}_${userId}_${panelId}`;
+
+  const record = {
+    id,
+    guildId,
+    userId,
+    panelId,
+    roleId,
+    roleName: roleName || '',
+    primaryColor: primaryColor || '',
+    secondaryColor: secondaryColor || null,
+    updatedAt: new Date(),
+  };
+
+  userCustomRolesMemoryCache.set(key, record);
+
+  const db = getPool();
+  if (db) {
+    try {
+      await ensureTable(db);
+      await db.query(`
+        INSERT INTO "UserCustomRole" (
+          "id", "guildId", "userId", "panelId", "roleId", "roleName", "primaryColor", "secondaryColor", "updatedAt"
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NOW())
+        ON CONFLICT ("guildId", "userId", "panelId") DO UPDATE SET
+          "roleId" = EXCLUDED."roleId",
+          "roleName" = EXCLUDED."roleName",
+          "primaryColor" = EXCLUDED."primaryColor",
+          "secondaryColor" = EXCLUDED."secondaryColor",
+          "updatedAt" = NOW()
+      `, [id, guildId, userId, panelId, roleId, roleName, primaryColor, secondaryColor]);
+      console.log(`✅ [DB] UserCustomRole kaydedildi (${userId} -> ${roleId})`);
+    } catch (err) {
+      console.warn(`⚠️ [DB] saveUserCustomRole hata:`, err.message);
+    }
+  }
+
+  return record;
+}
+
+async function deleteUserCustomRole(guildId, userId, panelId) {
+  const key = `${guildId}:${userId}:${panelId}`;
+  userCustomRolesMemoryCache.delete(key);
+
+  const db = getPool();
+  if (db) {
+    try {
+      await ensureTable(db);
+      await db.query(
+        'DELETE FROM "UserCustomRole" WHERE "guildId" = $1 AND "userId" = $2 AND "panelId" = $3',
+        [guildId, userId, panelId]
+      );
+    } catch (err) {}
+  }
+}
+
+// ----------------------------------------------------
+// TİCKET SİSTEMİ (DESTEK TALEBİ)
+// ----------------------------------------------------
+const ticketSettingsMemoryCache = new Map();
+const ticketCasesMemoryCache = new Map();
+
+const defaultTicketSettings = (guildId) => ({
+  id: guildId,
+  enabled: false,
+  panelChannelId: '',
+  panelMessageId: '',
+  logChannelId: '',
+  defaultStaffRoleId: '',
+  defaultCategoryId: '',
+  panelTitle: '🎫 Destek & Talep Sistemi',
+  panelDescription: 'Destek talebi oluşturmak için aşağıdaki menüden ilgili kategoriyi seçiniz.\nYetkili ekibimiz en kısa sürede size yardımcı olacaktır.',
+  panelColor: '#5865F2',
+  messageType: 'CONTAINER',
+  menuPlaceholder: '📂 Bir destek kategorisi seçin...',
+  maxOpenTickets: 1,
+  ticketCounter: 0,
+  categories: [
+    {
+      id: 'genel',
+      label: 'Genel Destek',
+      description: 'Sunucu ve genel sorularınız için destek alın.',
+      emoji: '💬',
+      staffRoleId: '',
+      categoryId: '',
+      welcomeMessage: 'Merhaba <kullanıcı>! Yetkili ekibimiz birazdan burada olacak. Lütfen sorunuzu detaylı bir şekilde açıklayın.',
+    },
+    {
+      id: 'satin_alim',
+      label: 'Satın Alım & Ödeme',
+      description: 'Ödeme, bağış veya VIP işlemleriniz için talep açın.',
+      emoji: '💳',
+      staffRoleId: '',
+      categoryId: '',
+      welcomeMessage: 'Merhaba <kullanıcı>! Satın alım talebiniz alındı. Lütfen işlem dekontunuzu veya detayları iletin.',
+    },
+    {
+      id: 'yetkili_basvuru',
+      label: 'Yetkili Başvurusu',
+      description: 'Ekibimize katılmak için başvuru yapın.',
+      emoji: '🛡️',
+      staffRoleId: '',
+      categoryId: '',
+      welcomeMessage: 'Merhaba <kullanıcı>! Yetkili başvuru talebiniz açıldı. Lütfen yaşınızı, deneyimlerinizi ve kendinizi tanıtın.',
+    },
+    {
+      id: 'sikayet',
+      label: 'Şikayet & Bildirim',
+      description: 'Kural ihlallerini veya sorunları bildirin.',
+      emoji: '⚠️',
+      staffRoleId: '',
+      categoryId: '',
+      welcomeMessage: 'Merhaba <kullanıcı>! Şikayet talebiniz oluşturuldu. Lütfen şikayetçi olduğunuz kişiyi ve kanıtları iletin.',
+    },
+  ],
+});
+
+async function getTicketSettings(guildId) {
+  if (!guildId) return null;
+
+  const db = getPool();
+  if (!db) {
+    return ticketSettingsMemoryCache.get(guildId) || defaultTicketSettings(guildId);
+  }
+
+  try {
+    await ensureTable(db);
+    const res = await db.query('SELECT * FROM "TicketSettings" WHERE "id" = $1 LIMIT 1', [guildId]);
+    if (res.rows.length > 0) {
+      const row = res.rows[0];
+      const merged = {
+        ...defaultTicketSettings(guildId),
+        ...row,
+        categories: typeof row.categories === 'string' ? JSON.parse(row.categories || '[]') : (row.categories || []),
+      };
+      ticketSettingsMemoryCache.set(guildId, merged);
+      return merged;
+    }
+    const def = defaultTicketSettings(guildId);
+    ticketSettingsMemoryCache.set(guildId, def);
+    return def;
+  } catch (err) {
+    console.warn(`⚠️ [DB] getTicketSettings hata (${guildId}):`, err.message);
+    return ticketSettingsMemoryCache.get(guildId) || defaultTicketSettings(guildId);
+  }
+}
+
+async function saveTicketSettings(guildId, data) {
+  if (!guildId) return null;
+
+  const existing = await getTicketSettings(guildId);
+  const normalized = {
+    ...existing,
+    ...data,
+    id: guildId,
+    enabled: Boolean(data.enabled),
+    panelChannelId: data.panelChannelId || '',
+    panelMessageId: data.panelMessageId || '',
+    logChannelId: data.logChannelId || '',
+    defaultStaffRoleId: data.defaultStaffRoleId || '',
+    defaultCategoryId: data.defaultCategoryId || '',
+    panelTitle: data.panelTitle || '🎫 Destek & Talep Sistemi',
+    panelDescription: data.panelDescription !== undefined ? data.panelDescription : 'Destek talebi oluşturmak için aşağıdaki menüden ilgili kategoriyi seçiniz.\nYetkili ekibimiz en kısa sürede size yardımcı olacaktır.',
+    panelColor: data.panelColor || '#5865F2',
+    messageType: data.messageType || 'CONTAINER',
+    menuPlaceholder: data.menuPlaceholder || '📂 Bir destek kategorisi seçin...',
+    maxOpenTickets: Number(data.maxOpenTickets) || 1,
+    ticketCounter: Number(data.ticketCounter !== undefined ? data.ticketCounter : existing.ticketCounter) || 0,
+    categories: Array.isArray(data.categories) ? data.categories : (existing.categories || []),
+    updatedAt: new Date(),
+  };
+
+  ticketSettingsMemoryCache.set(guildId, normalized);
+
+  const db = getPool();
+  if (db) {
+    try {
+      await ensureTable(db);
+      await db.query(`
+        INSERT INTO "TicketSettings" (
+          "id", "enabled", "panelChannelId", "panelMessageId", "logChannelId",
+          "defaultStaffRoleId", "defaultCategoryId", "panelTitle", "panelDescription",
+          "panelColor", "messageType", "menuPlaceholder", "maxOpenTickets", "ticketCounter",
+          "categories", "updatedAt"
+        ) VALUES (
+          $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, NOW()
+        )
+        ON CONFLICT ("id") DO UPDATE SET
+          "enabled" = EXCLUDED."enabled",
+          "panelChannelId" = EXCLUDED."panelChannelId",
+          "panelMessageId" = EXCLUDED."panelMessageId",
+          "logChannelId" = EXCLUDED."logChannelId",
+          "defaultStaffRoleId" = EXCLUDED."defaultStaffRoleId",
+          "defaultCategoryId" = EXCLUDED."defaultCategoryId",
+          "panelTitle" = EXCLUDED."panelTitle",
+          "panelDescription" = EXCLUDED."panelDescription",
+          "panelColor" = EXCLUDED."panelColor",
+          "messageType" = EXCLUDED."messageType",
+          "menuPlaceholder" = EXCLUDED."menuPlaceholder",
+          "maxOpenTickets" = EXCLUDED."maxOpenTickets",
+          "ticketCounter" = EXCLUDED."ticketCounter",
+          "categories" = EXCLUDED."categories",
+          "updatedAt" = NOW()
+      `, [
+        normalized.id, normalized.enabled, normalized.panelChannelId, normalized.panelMessageId,
+        normalized.logChannelId, normalized.defaultStaffRoleId, normalized.defaultCategoryId,
+        normalized.panelTitle, normalized.panelDescription, normalized.panelColor,
+        normalized.messageType, normalized.menuPlaceholder, normalized.maxOpenTickets,
+        normalized.ticketCounter, JSON.stringify(normalized.categories)
+      ]);
+      logger.db(`TicketSettings senkronize edildi (Guild: ${guildId})`);
+    } catch (err) {
+      console.warn(`⚠️ [DB] saveTicketSettings hata:`, err.message);
+    }
+  }
+
+  return normalized;
+}
+
+async function createTicketCase(data) {
+  const id = data.id || `tkt_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
+  const record = {
+    id,
+    guildId: data.guildId,
+    channelId: data.channelId,
+    userId: data.userId,
+    categoryId: data.categoryId || '',
+    categoryName: data.categoryName || 'Genel Destek',
+    ticketNumber: Number(data.ticketNumber) || 1,
+    status: 'OPEN',
+    closedBy: null,
+    closedAt: null,
+    transcriptUrl: null,
+    createdAt: new Date(),
+    updatedAt: new Date(),
+  };
+
+  ticketCasesMemoryCache.set(id, record);
+
+  const db = getPool();
+  if (db) {
+    try {
+      await ensureTable(db);
+      await db.query(`
+        INSERT INTO "TicketCase" (
+          "id", "guildId", "channelId", "userId", "categoryId", "categoryName",
+          "ticketNumber", "status", "createdAt", "updatedAt"
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NOW(), NOW())
+      `, [record.id, record.guildId, record.channelId, record.userId, record.categoryId, record.categoryName, record.ticketNumber, record.status]);
+    } catch (err) {
+      console.warn('⚠️ [DB] createTicketCase hata:', err.message);
+    }
+  }
+
+  return record;
+}
+
+async function getTicketCase(caseId) {
+  if (!caseId) return null;
+  if (ticketCasesMemoryCache.has(caseId)) return ticketCasesMemoryCache.get(caseId);
+
+  const db = getPool();
+  if (!db) return null;
+
+  try {
+    await ensureTable(db);
+    const res = await db.query('SELECT * FROM "TicketCase" WHERE "id" = $1 LIMIT 1', [caseId]);
+    if (res.rows.length > 0) {
+      const row = res.rows[0];
+      ticketCasesMemoryCache.set(caseId, row);
+      return row;
+    }
+    return null;
+  } catch (err) {
+    return null;
+  }
+}
+
+async function getTicketCaseByChannel(channelId) {
+  if (!channelId) return null;
+  for (const c of ticketCasesMemoryCache.values()) {
+    if (c.channelId === channelId) return c;
+  }
+
+  const db = getPool();
+  if (!db) return null;
+
+  try {
+    await ensureTable(db);
+    const res = await db.query('SELECT * FROM "TicketCase" WHERE "channelId" = $1 LIMIT 1', [channelId]);
+    if (res.rows.length > 0) {
+      const row = res.rows[0];
+      ticketCasesMemoryCache.set(row.id, row);
+      return row;
+    }
+    return null;
+  } catch (err) {
+    return null;
+  }
+}
+
+async function getOpenTicketsByUser(guildId, userId) {
+  if (!guildId || !userId) return [];
+  const list = [];
+  for (const c of ticketCasesMemoryCache.values()) {
+    if (c.guildId === guildId && c.userId === userId && c.status === 'OPEN') {
+      list.push(c);
+    }
+  }
+
+  const db = getPool();
+  if (!db) return list;
+
+  try {
+    await ensureTable(db);
+    const res = await db.query(
+      'SELECT * FROM "TicketCase" WHERE "guildId" = $1 AND "userId" = $2 AND "status" = $3',
+      [guildId, userId, 'OPEN']
+    );
+    return res.rows;
+  } catch (err) {
+    return list;
+  }
+}
+
+async function closeTicketCase(caseId, closedBy, transcriptUrl = null) {
+  const existing = await getTicketCase(caseId);
+  if (!existing) return null;
+
+  const updated = {
+    ...existing,
+    status: 'CLOSED',
+    closedBy,
+    closedAt: new Date(),
+    transcriptUrl: transcriptUrl || existing.transcriptUrl,
+    updatedAt: new Date(),
+  };
+
+  ticketCasesMemoryCache.set(caseId, updated);
+
+  const db = getPool();
+  if (db) {
+    try {
+      await ensureTable(db);
+      await db.query(`
+        UPDATE "TicketCase" SET
+          "status" = 'CLOSED',
+          "closedBy" = $1,
+          "closedAt" = NOW(),
+          "transcriptUrl" = $2,
+          "updatedAt" = NOW()
+        WHERE "id" = $3
+      `, [closedBy, transcriptUrl, caseId]);
+    } catch (err) {
+      console.warn('⚠️ [DB] closeTicketCase hata:', err.message);
+    }
+  }
+
+  return updated;
+}
+
+// ----------------------------------------------------
+// GUARD & ANTİ-RAİD (KORUMA VE GÜVENLİK)
+// ----------------------------------------------------
+const guardSettingsMemoryCache = new Map();
+
+const defaultGuardSettings = (guildId) => ({
+  id: guildId,
+  enabled: false,
+  logChannelId: '',
+  jailRoleId: '',
+  exemptRoleIds: '',
+  exemptChannelIds: '',
+
+  // 1. Tuzak Kanalı
+  honeypotEnabled: false,
+  honeypotChannelId: '',
+  honeypotAction: 'JAIL', // 'JAIL' | 'BAN' | 'KICK'
+
+  // 2. Spam Koruması
+  antiSpamEnabled: false,
+  spamThreshold: 5, // 3 saniyede 5 mesaj
+  spamAction: 'TIMEOUT', // 'TIMEOUT' | 'JAIL' | 'WARN'
+
+  // 3. Küfür / Argo Koruması
+  antiProfanityEnabled: false,
+  customBlacklistWords: '',
+
+  // 4. Büyük Harf Koruması
+  antiCapsEnabled: false,
+  capsPercentage: 70, // %70 üzeri büyük harf
+
+  // 5. Fake / Yeni Hesap Koruması
+  fakeAccountEnabled: false,
+  minAccountAgeDays: 7, // 7 günden yeni hesaplar
+  fakeAccountAction: 'JAIL', // 'JAIL' | 'KICK'
+
+  // 6. Limit Koruması (Yetkili Eylemleri)
+  rateLimitEnabled: false,
+  maxChannelDeletes: 3, // 10 dakikada en fazla 3 kanal silme
+  maxRoleDeletes: 3, // 10 dakikada en fazla 3 rol silme
+  maxBans: 5, // 10 dakikada en fazla 5 ban
+  rateLimitAction: 'STRIP_ROLES', // Yetkilerini al
+
+  // 7. Reklam / Link Engelleyici
+  antiLinkEnabled: false,
+  blockInvites: true,
+  blockAllLinks: false,
+});
+
+async function getGuardSettings(guildId) {
+  if (!guildId) return null;
+
+  const db = getPool();
+  if (!db) {
+    return guardSettingsMemoryCache.get(guildId) || defaultGuardSettings(guildId);
+  }
+
+  try {
+    await ensureTable(db);
+    const res = await db.query('SELECT * FROM "GuardSettings" WHERE "id" = $1 LIMIT 1', [guildId]);
+    if (res.rows.length > 0) {
+      const row = res.rows[0];
+      const merged = { ...defaultGuardSettings(guildId), ...row };
+      guardSettingsMemoryCache.set(guildId, merged);
+      return merged;
+    }
+    const def = defaultGuardSettings(guildId);
+    guardSettingsMemoryCache.set(guildId, def);
+    return def;
+  } catch (err) {
+    console.warn(`⚠️ [DB] getGuardSettings hata (${guildId}):`, err.message);
+    return guardSettingsMemoryCache.get(guildId) || defaultGuardSettings(guildId);
+  }
+}
+
+async function saveGuardSettings(guildId, data) {
+  if (!guildId) return null;
+
+  const existing = await getGuardSettings(guildId);
+  const normalized = {
+    ...existing,
+    ...data,
+    id: guildId,
+    enabled: Boolean(data.enabled),
+    logChannelId: data.logChannelId || '',
+    jailRoleId: data.jailRoleId || '',
+    exemptRoleIds: data.exemptRoleIds || '',
+    exemptChannelIds: data.exemptChannelIds || '',
+
+    honeypotEnabled: Boolean(data.honeypotEnabled),
+    honeypotChannelId: data.honeypotChannelId || '',
+    honeypotAction: data.honeypotAction || 'JAIL',
+
+    antiSpamEnabled: Boolean(data.antiSpamEnabled),
+    spamThreshold: Number(data.spamThreshold) || 5,
+    spamAction: data.spamAction || 'TIMEOUT',
+
+    antiProfanityEnabled: Boolean(data.antiProfanityEnabled),
+    customBlacklistWords: data.customBlacklistWords || '',
+
+    antiCapsEnabled: Boolean(data.antiCapsEnabled),
+    capsPercentage: Number(data.capsPercentage) || 70,
+
+    fakeAccountEnabled: Boolean(data.fakeAccountEnabled),
+    minAccountAgeDays: Number(data.minAccountAgeDays) || 7,
+    fakeAccountAction: data.fakeAccountAction || 'JAIL',
+
+    rateLimitEnabled: Boolean(data.rateLimitEnabled),
+    maxChannelDeletes: Number(data.maxChannelDeletes) || 3,
+    maxRoleDeletes: Number(data.maxRoleDeletes) || 3,
+    maxBans: Number(data.maxBans) || 5,
+    rateLimitAction: data.rateLimitAction || 'STRIP_ROLES',
+
+    antiLinkEnabled: Boolean(data.antiLinkEnabled),
+    blockInvites: Boolean(data.blockInvites !== false),
+    blockAllLinks: Boolean(data.blockAllLinks),
+
+    updatedAt: new Date(),
+  };
+
+  guardSettingsMemoryCache.set(guildId, normalized);
+
+  const db = getPool();
+  if (db) {
+    try {
+      await ensureTable(db);
+      await db.query(`
+        INSERT INTO "GuardSettings" (
+          "id", "enabled", "logChannelId", "jailRoleId", "exemptRoleIds", "exemptChannelIds",
+          "honeypotEnabled", "honeypotChannelId", "honeypotAction",
+          "antiSpamEnabled", "spamThreshold", "spamAction",
+          "antiProfanityEnabled", "customBlacklistWords",
+          "antiCapsEnabled", "capsPercentage",
+          "fakeAccountEnabled", "minAccountAgeDays", "fakeAccountAction",
+          "rateLimitEnabled", "maxChannelDeletes", "maxRoleDeletes", "maxBans", "rateLimitAction",
+          "antiLinkEnabled", "blockInvites", "blockAllLinks", "updatedAt"
+        ) VALUES (
+          $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, NOW()
+        )
+        ON CONFLICT ("id") DO UPDATE SET
+          "enabled" = EXCLUDED."enabled",
+          "logChannelId" = EXCLUDED."logChannelId",
+          "jailRoleId" = EXCLUDED."jailRoleId",
+          "exemptRoleIds" = EXCLUDED."exemptRoleIds",
+          "exemptChannelIds" = EXCLUDED."exemptChannelIds",
+          "honeypotEnabled" = EXCLUDED."honeypotEnabled",
+          "honeypotChannelId" = EXCLUDED."honeypotChannelId",
+          "honeypotAction" = EXCLUDED."honeypotAction",
+          "antiSpamEnabled" = EXCLUDED."antiSpamEnabled",
+          "spamThreshold" = EXCLUDED."spamThreshold",
+          "spamAction" = EXCLUDED."spamAction",
+          "antiProfanityEnabled" = EXCLUDED."antiProfanityEnabled",
+          "customBlacklistWords" = EXCLUDED."customBlacklistWords",
+          "antiCapsEnabled" = EXCLUDED."antiCapsEnabled",
+          "capsPercentage" = EXCLUDED."capsPercentage",
+          "fakeAccountEnabled" = EXCLUDED."fakeAccountEnabled",
+          "minAccountAgeDays" = EXCLUDED."minAccountAgeDays",
+          "fakeAccountAction" = EXCLUDED."fakeAccountAction",
+          "rateLimitEnabled" = EXCLUDED."rateLimitEnabled",
+          "maxChannelDeletes" = EXCLUDED."maxChannelDeletes",
+          "maxRoleDeletes" = EXCLUDED."maxRoleDeletes",
+          "maxBans" = EXCLUDED."maxBans",
+          "rateLimitAction" = EXCLUDED."rateLimitAction",
+          "antiLinkEnabled" = EXCLUDED."antiLinkEnabled",
+          "blockInvites" = EXCLUDED."blockInvites",
+          "blockAllLinks" = EXCLUDED."blockAllLinks",
+          "updatedAt" = NOW()
+      `, [
+        normalized.id, normalized.enabled, normalized.logChannelId, normalized.jailRoleId,
+        normalized.exemptRoleIds, normalized.exemptChannelIds,
+        normalized.honeypotEnabled, normalized.honeypotChannelId, normalized.honeypotAction,
+        normalized.antiSpamEnabled, normalized.spamThreshold, normalized.spamAction,
+        normalized.antiProfanityEnabled, normalized.customBlacklistWords,
+        normalized.antiCapsEnabled, normalized.capsPercentage,
+        normalized.fakeAccountEnabled, normalized.minAccountAgeDays, normalized.fakeAccountAction,
+        normalized.rateLimitEnabled, normalized.maxChannelDeletes, normalized.maxRoleDeletes,
+        normalized.maxBans, normalized.rateLimitAction,
+        normalized.antiLinkEnabled, normalized.blockInvites, normalized.blockAllLinks
+      ]);
+      logger.db(`GuardSettings senkronize edildi (Guild: ${guildId})`);
+    } catch (err) {
+      console.warn(`⚠️ [DB] saveGuardSettings hata:`, err.message);
+    }
+  }
+
+  return normalized;
+}
+
+
+// ----------------------------------------------------
+// DİNAMİK EKONOMİ & MAĞAZA (JOBS, RINGS, INVESTMENTS, SHOP)
+// ----------------------------------------------------
+const economySettingsMemoryCache = new Map();
+const userEconomyMemoryCache = new Map();
+
+const DEFAULT_JOBS = [
+  { id: 'koylu', isim: 'Köylü', aciklama: 'Yeni başladın ama çok çalışkansın. Maaşına %5 bonus sağlar.', fiyat: 1000, bonusYuzdesi: 5, emoji: '🌾' },
+  { id: 'torbaci', isim: 'Torbacı', aciklama: 'Sokakların karanlık yüzü... Riski büyük, parası tatlı. Maaşına %8 bonus sağlar.', fiyat: 2000, bonusYuzdesi: 8, emoji: '🕶️' },
+  { id: 'garson', isim: 'Garson', aciklama: 'Bahşişlerle geçinmeye başladın. Maaşına %10 bonus sağlar.', fiyat: 3000, bonusYuzdesi: 10, emoji: '☕' },
+  { id: 'kurye', isim: 'Kurye', aciklama: 'Paketleri yetiştirirken paranı da katlarsın. Maaşına %15 bonus sağlar.', fiyat: 7500, bonusYuzdesi: 15, emoji: '🛵' },
+  { id: 'yazilimci', isim: 'Yazılımcı', aciklama: 'Kod yazmak altın madenidir. Maaşına %25 bonus sağlar.', fiyat: 15000, bonusYuzdesi: 25, emoji: '💻' },
+  { id: 'doktor', isim: 'Doktor', aciklama: 'İnsanlara şifa, sana para. Maaşına %40 bonus sağlar.', fiyat: 35000, bonusYuzdesi: 40, emoji: '🩺' },
+  { id: 'pilot', isim: 'Pilot', aciklama: 'Gökyüzünde para kazanırsın. Maaşına %60 bonus sağlar.', fiyat: 75000, bonusYuzdesi: 60, emoji: '✈️' },
+  { id: 'mimar', isim: 'Mimar', aciklama: 'Şehirleri sen inşa edersin. Maaşına %80 bonus sağlar.', fiyat: 150000, bonusYuzdesi: 80, emoji: '📐' },
+  { id: 'ceo', isim: 'CEO', aciklama: 'Dev bir markanın yüzüsün. Maaşına %120 bonus sağlar.', fiyat: 350000, bonusYuzdesi: 120, emoji: '👔' },
+  { id: 'sirket_sahibi', isim: 'Şirket Sahibi', aciklama: 'Patron sensin! Paraya para demezsin. Maaşına %200 bonus sağlar.', fiyat: 800000, bonusYuzdesi: 200, emoji: '👑' }
+];
+
+const DEFAULT_RINGS = [
+  { id: 'gumus_yuzuk', isim: 'Gümüş Yüzük', aciklama: 'Sade bir teklif yüzüğü. Evliyken sana ve eşine +%5 Yüzük Bonusu sağlar.', fiyat: 5000, bonusYuzdesi: 5, emoji: '💍' },
+  { id: 'altin_yuzuk', isim: 'Altın Yüzük', aciklama: 'Parlak ve değerli bir yüzük. Evliyken sana ve eşine +%10 Yüzük Bonusu sağlar.', fiyat: 20000, bonusYuzdesi: 10, emoji: '✨' },
+  { id: 'zumrut_yuzuk', isim: 'Zümrüt Yüzük', aciklama: 'Büyüleyici yeşil bir mücevher. Evliyken sana ve eşine +%15 Yüzük Bonusu sağlar.', fiyat: 50000, bonusYuzdesi: 15, emoji: '💚' },
+  { id: 'yakut_yuzuk', isim: 'Yakut Yüzük', aciklama: 'Kan kırmızısı tutkulu bir yüzük. Evliyken sana ve eşine +%25 Yüzük Bonusu sağlar.', fiyat: 150000, bonusYuzdesi: 25, emoji: '❤️' },
+  { id: 'pembe_elmas', isim: 'Pembe Elmas Yüzük', aciklama: 'Milyarderlerin seçimi! Evliyken sana ve eşine tam +%40 Yüzük Bonusu sağlar.', fiyat: 400000, bonusYuzdesi: 40, emoji: '💎' }
+];
+
+const DEFAULT_INVESTMENTS = [
+  { id: 'otomat', isim: 'Kahve Otomatı', aciklama: 'Okul koridoruna koyarsın. Saatte 50 🪙 pasif gelir getirir.', fiyat: 10000, saatlikGelir: 50, riskOrani: 0.05, riskMesaji: 'Kahve otomatını serseriler kırmış ve içindeki bütün bozuklukları çalmışlar!' },
+  { id: 'kripto_rig', isim: 'Kripto Madenciliği', aciklama: '7/24 çalışır. Saatte 200 🪙 pasif gelir getirir.', fiyat: 35000, saatlikGelir: 200, riskOrani: 0.20, riskMesaji: 'Kaçak elektrikten dolayı polis baskını yedin! Rüşvet vererek rigleri zor kurtardın ama hasılat gitti.' },
+  { id: 'kiralik_daire', isim: 'Kiralık Daire', aciklama: 'Kiracıdan her saat başı düzenli 800 🪙 pasif gelir getirir.', fiyat: 120000, saatlikGelir: 800, riskOrani: 0.10, riskMesaji: 'Kiracı kirayı ödemeden kaçtı, üstelik evi de harabeye çevirmiş. Tadilat masrafları yüzünden kâr edemedin!' },
+  { id: 'avm', isim: 'Alışveriş Merkezi', aciklama: 'Şehrin en işlek yeri! Saatte 3.000 🪙 devasa pasif gelir getirir.', fiyat: 400000, saatlikGelir: 3000, riskOrani: 0.05, riskMesaji: 'AVM\'de asılsız yangın alarmı çaldı, bütün gün dükkanlar kepenk kapattı ve hasılat yapılamadı.' },
+  { id: 'fabrika', isim: 'Otomotiv Fabrikası', aciklama: 'Dev seri üretim tesisi. Saatte 12.000 🪙 pasif gelir getirir.', fiyat: 1500000, saatlikGelir: 12000, riskOrani: 0.08, riskMesaji: 'Fabrikada işçiler greve gitti ve montaj bantları saatlerce durdu!' },
+  { id: 'luks_otel', isim: '5 Yıldızlı Lüks Otel', aciklama: 'Zenginlerin uğrak noktası. Saatte 45.000 🪙 pasif gelir getirir.', fiyat: 5000000, saatlikGelir: 45000, riskOrani: 0.06, riskMesaji: 'Otel mutfağında gıda zehirlenmesi skandalı patlak verdi, müşteri tazminatları kasayı boşalttı!' },
+  { id: 'ozel_banka', isim: 'Özel Yatırım Bankası', aciklama: 'Parayı parayla kazanan finans devi. Saatte 150.000 🪙 pasif gelir getirir.', fiyat: 15000000, saatlikGelir: 150000, riskOrani: 0.05, riskMesaji: 'Borsa manipülasyonu iddiasıyla BDDK denetimi geldi, devasa idari ceza kesildi!' },
+  { id: 'uzay_sirketi', isim: 'Uzay Madenciliği', aciklama: 'Asteroitlerden değerli maden çıkaran uzay ajansı. Saatte 600.000 🪙 kazandırır.', fiyat: 50000000, saatlikGelir: 600000, riskOrani: 0.04, riskMesaji: 'Maden taşıyan kargo mekiği atmosferde yandı ve değerli göktaşları kül oldu!' }
+];
+
+const DEFAULT_CHARMS = [
+  { id: 'yonca_tilsimi', isim: 'Dört Yapraklı Yonca', aciklama: '1 saat boyunca kader havuzuna geçici +3 Şans Puanı (+%6 Şans) ekler.', fiyat: 35000, sureSaat: 1, tur: 'sans', puan: 3, emoji: '🍀' },
+  { id: 'nazar_boncugu', isim: 'Nazar Boncuğu', aciklama: '24 saat boyunca üzerine atılan tüm kara büyü ve lanetleri tamamen engeller.', fiyat: 60000, sureSaat: 24, tur: 'koruma', emoji: '🧿' },
+  { id: 'bereket_tilsimi', isim: 'Bereket Tılsımı', aciklama: '2 saat boyunca !çalış maaşına ve !topla işletme hasılatına ekstra +%25 kazanç sağlar.', fiyat: 85000, sureSaat: 2, tur: 'gelir', bonusYuzde: 25, emoji: '💰' },
+  { id: 'yansima_aynasi', isim: 'Yansıma Aynası', aciklama: '12 saat boyunca sana lanet okuyan kişinin büyüsünü doğrudan kendisine geri yansıtır!', fiyat: 100000, sureSaat: 12, tur: 'yansima', emoji: '🪞' }
+];
+
+const DEFAULT_GAMES = [
+  {
+    id: 'yazitura',
+    builtIn: true,
+    enabled: true,
+    isim: 'Yazı Tura',
+    emoji: '🪙',
+    command: '/yazitura',
+    gameType: 'BUILTIN_COINFLIP',
+    aciklama: 'Yazı tura atarak paranızı katlamayı deneyin.',
+    minBet: 10,
+    maxBet: 0,
+    winChance: 50,
+    multiplier: 2,
+    cooldownSeconds: 0,
+  },
+  {
+    id: 'blackjack',
+    builtIn: true,
+    enabled: true,
+    isim: 'Blackjack 21',
+    emoji: '🃏',
+    command: '/blackjack',
+    gameType: 'BUILTIN_BLACKJACK',
+    aciklama: 'Krupiyere karşı 21 oynayarak paranızı katlayın.',
+    minBet: 10,
+    maxBet: 0,
+    multiplier: 2,
+    blackjackMultiplier: 2.5,
+    cooldownSeconds: 0,
+  },
+  {
+    id: 'mayintarlasi',
+    builtIn: true,
+    enabled: true,
+    isim: 'Mayın Tarlası',
+    emoji: '💣',
+    command: '/mayintarlasi',
+    gameType: 'BUILTIN_MINES',
+    aciklama: 'Elmasları toplayıp mayınlara basmadan paranızı katlayın.',
+    minBet: 10,
+    maxBet: 0,
+    houseEdge: 0.95,
+    minMines: 1,
+    maxMines: 14,
+    cooldownSeconds: 0,
+  },
+];
+
+function mergeDefaultGames(rawGames) {
+  const list = Array.isArray(rawGames) ? rawGames : [];
+  const builtIns = DEFAULT_GAMES.map((def) => {
+    const saved = list.find((g) => g && g.id === def.id);
+    return saved ? { ...def, ...saved, builtIn: true } : { ...def };
+  });
+  const customGames = list.filter(
+    (g) => g && g.builtIn === false && !DEFAULT_GAMES.some((d) => d.id === g.id)
+  );
+  return [...builtIns, ...customGames];
+}
+
+const defaultEconomySettings = (guildId) => ({
+  id: guildId,
+  enabled: true,
+  currencyName: 'Midnight Coin',
+  currencyEmoji: '🪙',
+  startBalance: 1000,
+  dailyAmount: 1000,
+  dailyCooldownHours: 24,
+  workCooldownMinutes: 10,
+  workMin: 250,
+  workMax: 750,
+  maxGambleBet: 100000,
+  jobs: DEFAULT_JOBS,
+  rings: DEFAULT_RINGS,
+  investments: DEFAULT_INVESTMENTS,
+  roles: [],
+  charms: DEFAULT_CHARMS,
+  games: DEFAULT_GAMES.map((g) => ({ ...g })),
+});
+
+async function getEconomySettings(guildId) {
+  if (!guildId) return null;
+
+  const db = getPool();
+  if (!db) {
+    return economySettingsMemoryCache.get(guildId) || defaultEconomySettings(guildId);
+  }
+
+  try {
+    await ensureTable(db);
+    const res = await db.query('SELECT * FROM "EconomySettings" WHERE "id" = $1 LIMIT 1', [guildId]);
+    if (res.rows.length > 0) {
+      const row = res.rows[0];
+      const merged = {
+        ...defaultEconomySettings(guildId),
+        ...row,
+        jobs: Array.isArray(row.jobs) && row.jobs.length > 0 ? row.jobs : DEFAULT_JOBS,
+        rings: Array.isArray(row.rings) && row.rings.length > 0 ? row.rings : DEFAULT_RINGS,
+        investments: Array.isArray(row.investments) && row.investments.length > 0 ? row.investments : DEFAULT_INVESTMENTS,
+        roles: Array.isArray(row.roles) ? row.roles : [],
+        charms: Array.isArray(row.charms) && row.charms.length > 0 ? row.charms : DEFAULT_CHARMS,
+        games: mergeDefaultGames(row.games),
+      };
+      economySettingsMemoryCache.set(guildId, merged);
+      return merged;
+    }
+
+    const def = defaultEconomySettings(guildId);
+    economySettingsMemoryCache.set(guildId, def);
+    return def;
+  } catch (err) {
+    console.warn('[DB] getEconomySettings hata:', err.message);
+    return defaultEconomySettings(guildId);
+  }
+}
+
+async function saveEconomySettings(guildId, data) {
+  if (!guildId) return null;
+
+  const current = (await getEconomySettings(guildId)) || defaultEconomySettings(guildId);
+  const normalized = {
+    ...current,
+    ...data,
+    id: guildId,
+    enabled: data.enabled !== undefined ? Boolean(data.enabled) : true,
+    currencyName: data.currencyName || 'Midnight Coin',
+    currencyEmoji: data.currencyEmoji || '🪙',
+    startBalance: Number(data.startBalance) || 1000,
+    dailyAmount: Number(data.dailyAmount) || 1000,
+    dailyCooldownHours: Number(data.dailyCooldownHours) || 24,
+    workCooldownMinutes: Number(data.workCooldownMinutes) || 10,
+    workMin: Number(data.workMin) || 250,
+    workMax: Number(data.workMax) || 750,
+    maxGambleBet: Number(data.maxGambleBet) || 100000,
+    jobs: Array.isArray(data.jobs) ? data.jobs : current.jobs,
+    rings: Array.isArray(data.rings) ? data.rings : current.rings,
+    investments: Array.isArray(data.investments) ? data.investments : current.investments,
+    roles: Array.isArray(data.roles) ? data.roles : current.roles,
+    charms: Array.isArray(data.charms) ? data.charms : current.charms,
+    games: Array.isArray(data.games) ? mergeDefaultGames(data.games) : mergeDefaultGames(current.games),
+    updatedAt: new Date(),
+  };
+
+  economySettingsMemoryCache.set(guildId, normalized);
+
+  const db = getPool();
+  if (db) {
+    try {
+      await ensureTable(db);
+      await db.query(`
+        INSERT INTO "EconomySettings" (
+          "id", "enabled", "currencyName", "currencyEmoji", "startBalance", "dailyAmount",
+          "dailyCooldownHours", "workCooldownMinutes", "workMin", "workMax", "maxGambleBet",
+          "jobs", "rings", "investments", "roles", "charms", "games", "updatedAt"
+        ) VALUES (
+          $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, NOW()
+        )
+        ON CONFLICT ("id") DO UPDATE SET
+          "enabled" = EXCLUDED."enabled",
+          "currencyName" = EXCLUDED."currencyName",
+          "currencyEmoji" = EXCLUDED."currencyEmoji",
+          "startBalance" = EXCLUDED."startBalance",
+          "dailyAmount" = EXCLUDED."dailyAmount",
+          "dailyCooldownHours" = EXCLUDED."dailyCooldownHours",
+          "workCooldownMinutes" = EXCLUDED."workCooldownMinutes",
+          "workMin" = EXCLUDED."workMin",
+          "workMax" = EXCLUDED."workMax",
+          "maxGambleBet" = EXCLUDED."maxGambleBet",
+          "jobs" = EXCLUDED."jobs",
+          "rings" = EXCLUDED."rings",
+          "investments" = EXCLUDED."investments",
+          "roles" = EXCLUDED."roles",
+          "charms" = EXCLUDED."charms",
+          "games" = EXCLUDED."games",
+          "updatedAt" = NOW()
+      `, [
+        normalized.id, normalized.enabled, normalized.currencyName, normalized.currencyEmoji,
+        normalized.startBalance, normalized.dailyAmount, normalized.dailyCooldownHours,
+        normalized.workCooldownMinutes, normalized.workMin, normalized.workMax, normalized.maxGambleBet,
+        JSON.stringify(normalized.jobs), JSON.stringify(normalized.rings),
+        JSON.stringify(normalized.investments), JSON.stringify(normalized.roles),
+        JSON.stringify(normalized.charms), JSON.stringify(normalized.games)
+      ]);
+      logger.db(`EconomySettings senkronize edildi (Guild: ${guildId})`);
+    } catch (err) {
+      console.warn('[DB] saveEconomySettings hata:', err.message);
+    }
+  }
+
+  return normalized;
+}
+
+// USER ECONOMY CRUD
+const defaultUserEconomy = (guildId, userId) => ({
+  id: `${guildId}_${userId}`,
+  guildId,
+  userId,
+  wallet: 1000,
+  bank: 0,
+  jobId: 'issiz',
+  inventory: [],
+  marriedTo: null,
+  ringId: null,
+  marriageDate: null,
+  lastDaily: null,
+  lastWork: null,
+  lastPassiveCollect: null,
+  kaderPoints: 0,
+});
+
+async function getUserEconomy(guildId, userId) {
+  if (!guildId || !userId) return null;
+  const key = `${guildId}_${userId}`;
+
+  const db = getPool();
+  if (!db) {
+    return userEconomyMemoryCache.get(key) || defaultUserEconomy(guildId, userId);
+  }
+
+  try {
+    await ensureTable(db);
+    const res = await db.query('SELECT * FROM "UserEconomy" WHERE "guildId" = $1 AND "userId" = $2 LIMIT 1', [guildId, userId]);
+    if (res.rows.length > 0) {
+      const row = res.rows[0];
+      const parsed = {
+        ...defaultUserEconomy(guildId, userId),
+        ...row,
+        wallet: Number(row.wallet),
+        bank: Number(row.bank),
+        inventory: Array.isArray(row.inventory) ? row.inventory : [],
+      };
+      userEconomyMemoryCache.set(key, parsed);
+      return parsed;
+    }
+
+    // İlk defa geliyorsa varsayılan bakiye ile oluştur
+    const ecoSettings = await getEconomySettings(guildId);
+    const initialWallet = ecoSettings?.startBalance || 1000;
+    const def = { ...defaultUserEconomy(guildId, userId), wallet: initialWallet };
+
+    await db.query(`
+      INSERT INTO "UserEconomy" ("id", "guildId", "userId", "wallet", "bank", "inventory")
+      VALUES ($1, $2, $3, $4, $5, $6)
+      ON CONFLICT ("id") DO NOTHING
+    `, [key, guildId, userId, initialWallet, 0, '[]']);
+
+    userEconomyMemoryCache.set(key, def);
+    return def;
+  } catch (err) {
+    console.warn('[DB] getUserEconomy hata:', err.message);
+    return defaultUserEconomy(guildId, userId);
+  }
+}
+
+async function addWallet(guildId, userId, amount) {
+  if (!guildId || !userId || !amount) return 0;
+  const key = `${guildId}_${userId}`;
+  const db = getPool();
+  const numAmount = Math.floor(Number(amount));
+
+  if (!db) {
+    const user = userEconomyMemoryCache.get(key) || defaultUserEconomy(guildId, userId);
+    user.wallet = Math.max(0, user.wallet + numAmount);
+    userEconomyMemoryCache.set(key, user);
+    return user.wallet;
+  }
+
+  try {
+    await ensureTable(db);
+    // User row yoksa önce oluştur
+    await getUserEconomy(guildId, userId);
+
+    const res = await db.query(`
+      UPDATE "UserEconomy"
+      SET "wallet" = GREATEST(0, "wallet" + $1), "updatedAt" = NOW()
+      WHERE "guildId" = $2 AND "userId" = $3
+      RETURNING "wallet", "bank"
+    `, [numAmount, guildId, userId]);
+
+    if (res.rows.length > 0) {
+      const newWallet = Number(res.rows[0].wallet);
+      const user = userEconomyMemoryCache.get(key) || defaultUserEconomy(guildId, userId);
+      user.wallet = newWallet;
+      userEconomyMemoryCache.set(key, user);
+      return newWallet;
+    }
+    return 0;
+  } catch (err) {
+    console.warn('[DB] addWallet hata:', err.message);
+    return 0;
+  }
+}
+
+async function updateUserEconomy(guildId, userId, updateData) {
+  if (!guildId || !userId) return null;
+  const key = `${guildId}_${userId}`;
+  const current = (await getUserEconomy(guildId, userId)) || defaultUserEconomy(guildId, userId);
+  const merged = { ...current, ...updateData };
+
+  const db = getPool();
+  if (db) {
+    try {
+      await ensureTable(db);
+      await db.query(`
+        INSERT INTO "UserEconomy" (
+          "id", "guildId", "userId", "wallet", "bank", "jobId", "inventory",
+          "marriedTo", "ringId", "marriageDate", "lastDaily", "lastWork",
+          "lastPassiveCollect", "kaderPoints", "updatedAt"
+        ) VALUES (
+          $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, NOW()
+        )
+        ON CONFLICT ("id") DO UPDATE SET
+          "wallet" = EXCLUDED."wallet",
+          "bank" = EXCLUDED."bank",
+          "jobId" = EXCLUDED."jobId",
+          "inventory" = EXCLUDED."inventory",
+          "marriedTo" = EXCLUDED."marriedTo",
+          "ringId" = EXCLUDED."ringId",
+          "marriageDate" = EXCLUDED."marriageDate",
+          "lastDaily" = EXCLUDED."lastDaily",
+          "lastWork" = EXCLUDED."lastWork",
+          "lastPassiveCollect" = EXCLUDED."lastPassiveCollect",
+          "kaderPoints" = EXCLUDED."kaderPoints",
+          "updatedAt" = NOW()
+      `, [
+        key, guildId, userId, merged.wallet, merged.bank, merged.jobId,
+        JSON.stringify(merged.inventory || []), merged.marriedTo, merged.ringId,
+        merged.marriageDate, merged.lastDaily, merged.lastWork,
+        merged.lastPassiveCollect, merged.kaderPoints
+      ]);
+    } catch (err) {
+      console.warn('[DB] updateUserEconomy hata:', err.message);
+    }
+  }
+
+  userEconomyMemoryCache.set(key, merged);
+  return merged;
+}
+
+async function getEconomyLeaderboard(guildId, limit = 10, offset = 0) {
+  if (!guildId) return [];
+  const db = getPool();
+  if (!db) return [];
+
+  try {
+    await ensureTable(db);
+    const res = await db.query(`
+      SELECT "userId", "wallet", "bank", ("wallet" + "bank") AS "total", "jobId", "marriedTo"
+      FROM "UserEconomy"
+      WHERE "guildId" = $1
+      ORDER BY ("wallet" + "bank") DESC
+      LIMIT $2 OFFSET $3
+    `, [guildId, limit, offset]);
+
+    return res.rows.map((r, i) => ({
+      rank: offset + i + 1,
+      userId: r.userId,
+      wallet: Number(r.wallet),
+      bank: Number(r.bank),
+      total: Number(r.total),
+      jobId: r.jobId,
+      marriedTo: r.marriedTo,
+    }));
+  } catch (err) {
+    console.warn('[DB] getEconomyLeaderboard hata:', err.message);
+    return [];
+  }
+}
+
+async function transferMoney(guildId, fromUserId, toUserId, amount) {
+  if (!guildId || !fromUserId || !toUserId || fromUserId === toUserId) {
+    return { success: false, error: 'Geçersiz transfer hedefi.' };
+  }
+  const numAmount = Math.floor(Number(amount));
+  if (isNaN(numAmount) || numAmount <= 0) {
+    return { success: false, error: 'Transfer edilecek miktar pozitif bir sayı olmalıdır.' };
+  }
+
+  const sender = await getUserEconomy(guildId, fromUserId);
+  if (!sender || sender.wallet < numAmount) {
+    return { success: false, error: 'Cüzdanınızda transfer etmek için yeterli bakiye bulunmuyor.' };
+  }
+
+  const db = getPool();
+  if (db) {
+    const client = await db.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query(`
+        UPDATE "UserEconomy" SET "wallet" = "wallet" - $1, "updatedAt" = NOW()
+        WHERE "guildId" = $2 AND "userId" = $3
+      `, [numAmount, guildId, fromUserId]);
+
+      await client.query(`
+        UPDATE "UserEconomy" SET "wallet" = "wallet" + $1, "updatedAt" = NOW()
+        WHERE "guildId" = $2 AND "userId" = $3
+      `, [numAmount, guildId, toUserId]);
+
+      await client.query('COMMIT');
+    } catch (err) {
+      await client.query('ROLLBACK');
+      return { success: false, error: 'Transfer işlemi sırasında veritabanı hatası oluştu.' };
+    } finally {
+      client.release();
+    }
+  } else {
+    sender.wallet -= numAmount;
+    const receiver = await getUserEconomy(guildId, toUserId);
+    receiver.wallet += numAmount;
+  }
+
+  return { success: true, amount: numAmount };
+}
+
+// ==========================================
+// ZAMANLANMIŞ MESAJLAR & OTOMASYON (SCHEDULED ANNOUNCEMENTS)
+// ==========================================
+const scheduledMessagesMemoryCache = new Map();
+
+async function getScheduledMessages(guildId) {
+  if (!guildId) return [];
+  const db = getPool();
+  if (!db) {
+    return scheduledMessagesMemoryCache.get(guildId) || [];
+  }
+  await ensureTable(db);
+  try {
+    const res = await db.query(
+      'SELECT * FROM "ScheduledMessage" WHERE "guildId" = $1 ORDER BY "createdAt" ASC',
+      [guildId]
+    );
+    const list = res.rows.map((row) => ({
+      ...row,
+      pool: Array.isArray(row.pool) ? row.pool : (typeof row.pool === 'string' ? JSON.parse(row.pool) : []),
+    }));
+    scheduledMessagesMemoryCache.set(guildId, list);
+    return list;
+  } catch (err) {
+    console.warn('[DB] getScheduledMessages hata:', err.message);
+    return scheduledMessagesMemoryCache.get(guildId) || [];
+  }
+}
+
+async function getScheduledMessage(id) {
+  if (!id) return null;
+  const db = getPool();
+  if (!db) return null;
+  await ensureTable(db);
+  try {
+    const res = await db.query('SELECT * FROM "ScheduledMessage" WHERE "id" = $1', [id]);
+    if (res.rows.length === 0) return null;
+    const row = res.rows[0];
+    return {
+      ...row,
+      pool: Array.isArray(row.pool) ? row.pool : (typeof row.pool === 'string' ? JSON.parse(row.pool) : []),
+    };
+  } catch (err) {
+    console.warn('[DB] getScheduledMessage hata:', err.message);
+    return null;
+  }
+}
+
+async function saveScheduledMessage(guildId, data) {
+  if (!guildId) return null;
+  const db = getPool();
+  const id = data.id || `sched_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+  const name = data.name || 'Zamanlanmış Mesaj';
+  const channelId = data.channelId || '';
+  const mode = ['INTERVAL', 'DAILY', 'POOL'].includes(data.mode) ? data.mode : 'INTERVAL';
+  const intervalMinutes = Number(data.intervalMinutes) || 120;
+  const dailyTime = data.dailyTime || '20:00';
+  const content = data.content || '';
+  const pool = Array.isArray(data.pool) ? data.pool : [];
+  const lastPoolIndex = data.lastPoolIndex !== undefined ? Number(data.lastPoolIndex) : -1;
+  const isEmbed = Boolean(data.isEmbed);
+  const embedTitle = data.embedTitle || '';
+  const embedColor = data.embedColor || '#5865F2';
+  const enabled = data.enabled !== undefined ? Boolean(data.enabled) : true;
+
+  if (!db) {
+    let list = scheduledMessagesMemoryCache.get(guildId) || [];
+    const existingIdx = list.findIndex((x) => x.id === id);
+    const item = {
+      id,
+      guildId,
+      name,
+      channelId,
+      mode,
+      intervalMinutes,
+      dailyTime,
+      content,
+      pool,
+      lastPoolIndex,
+      isEmbed,
+      embedTitle,
+      embedColor,
+      enabled,
+      lastSentAt: data.lastSentAt || null,
+      createdAt: data.createdAt || new Date(),
+      updatedAt: new Date(),
+    };
+    if (existingIdx >= 0) list[existingIdx] = item;
+    else list.push(item);
+    scheduledMessagesMemoryCache.set(guildId, list);
+    return item;
+  }
+
+  await ensureTable(db);
+  try {
+    const res = await db.query(
+      `INSERT INTO "ScheduledMessage" (
+        "id", "guildId", "name", "channelId", "mode", "intervalMinutes",
+        "dailyTime", "content", "pool", "lastPoolIndex", "isEmbed",
+        "embedTitle", "embedColor", "enabled", "lastSentAt", "updatedAt"
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, NOW())
+      ON CONFLICT ("id") DO UPDATE SET
+        "name" = EXCLUDED."name",
+        "channelId" = EXCLUDED."channelId",
+        "mode" = EXCLUDED."mode",
+        "intervalMinutes" = EXCLUDED."intervalMinutes",
+        "dailyTime" = EXCLUDED."dailyTime",
+        "content" = EXCLUDED."content",
+        "pool" = EXCLUDED."pool",
+        "lastPoolIndex" = EXCLUDED."lastPoolIndex",
+        "isEmbed" = EXCLUDED."isEmbed",
+        "embedTitle" = EXCLUDED."embedTitle",
+        "embedColor" = EXCLUDED."embedColor",
+        "enabled" = EXCLUDED."enabled",
+        "updatedAt" = NOW()
+      RETURNING *`,
+      [
+        id,
+        guildId,
+        name,
+        channelId,
+        mode,
+        intervalMinutes,
+        dailyTime,
+        content,
+        JSON.stringify(pool),
+        lastPoolIndex,
+        isEmbed,
+        embedTitle,
+        embedColor,
+        enabled,
+        data.lastSentAt || null,
+      ]
+    );
+
+    const saved = {
+      ...res.rows[0],
+      pool: Array.isArray(res.rows[0].pool) ? res.rows[0].pool : JSON.parse(res.rows[0].pool || '[]'),
+    };
+    return saved;
+  } catch (err) {
+    console.warn('[DB] saveScheduledMessage hata:', err.message);
+    throw err;
+  }
+}
+
+async function deleteScheduledMessage(guildId, id) {
+  if (!id) return false;
+  const db = getPool();
+  if (!db) {
+    let list = scheduledMessagesMemoryCache.get(guildId) || [];
+    scheduledMessagesMemoryCache.set(guildId, list.filter((x) => x.id !== id));
+    return true;
+  }
+  await ensureTable(db);
+  try {
+    await db.query('DELETE FROM "ScheduledMessage" WHERE "id" = $1 AND "guildId" = $2', [id, guildId]);
+    return true;
+  } catch (err) {
+    console.warn('[DB] deleteScheduledMessage hata:', err.message);
+    return false;
+  }
+}
+
+async function getAllActiveScheduledMessages() {
+  const db = getPool();
+  if (!db) {
+    const all = [];
+    for (const list of scheduledMessagesMemoryCache.values()) {
+      all.push(...list.filter((x) => x.enabled));
+    }
+    return all;
+  }
+  await ensureTable(db);
+  try {
+    const res = await db.query('SELECT * FROM "ScheduledMessage" WHERE "enabled" = true');
+    return res.rows.map((row) => ({
+      ...row,
+      pool: Array.isArray(row.pool) ? row.pool : JSON.parse(row.pool || '[]'),
+    }));
+  } catch (err) {
+    console.warn('[DB] getAllActiveScheduledMessages hata:', err.message);
+    return [];
+  }
+}
+
+async function updateScheduledMessageRun(id, updates) {
+  if (!id) return;
+  const db = getPool();
+  if (!db) return;
+  try {
+    const sets = [];
+    const vals = [id];
+    let idx = 2;
+    if (updates.lastSentAt) {
+      sets.push(`"lastSentAt" = $${idx++}`);
+      vals.push(updates.lastSentAt);
+    }
+    if (updates.lastPoolIndex !== undefined) {
+      sets.push(`"lastPoolIndex" = $${idx++}`);
+      vals.push(updates.lastPoolIndex);
+    }
+    sets.push('"updatedAt" = NOW()');
+    if (sets.length > 0) {
+      await db.query(`UPDATE "ScheduledMessage" SET ${sets.join(', ')} WHERE "id" = $1`, vals);
+    }
+  } catch (err) {
+    console.warn('[DB] updateScheduledMessageRun hata:', err.message);
+  }
+}
+
+// ==================== LEVEL & XP SİSTEMİ ====================
+
+const DEFAULT_LEVEL_SETTINGS = {
+  enabled: true,
+  minXp: 15,
+  maxXp: 25,
+  cooldownSeconds: 60,
+  voiceXpEnabled: true,
+  voiceXpPerMinute: 10,
+  channelType: 'CURRENT', // 'CURRENT', 'CUSTOM', 'DM'
+  logChannelId: null,
+  messageType: 'CONTAINER', // 'CONTAINER', 'EMBED'
+  levelUpMessage: 'Tebrikler <kullanıcı>! Seviye atladın ve Seviye **<seviye>** oldun! 🎉',
+  rewards: [], // [{ level: 5, roleId: "...", roleName: "..." }]
+  ignoredChannelIds: [],
+  ignoredRoleIds: [],
+  boosterMultiplier: 1.5,
+};
+
+async function getLevelSettings(guildId) {
+  if (!guildId) return { ...DEFAULT_LEVEL_SETTINGS, guildId };
+  const db = getPool();
+  if (!db) {
+    const data = readLocalJson('level-settings.json', {});
+    return { ...DEFAULT_LEVEL_SETTINGS, ...(data[guildId] || {}), guildId };
+  }
+  await ensureTable(db);
+  try {
+    const res = await db.query('SELECT * FROM "LevelSettings" WHERE "guildId" = $1 LIMIT 1', [guildId]);
+    if (res.rows && res.rows.length > 0) {
+      const row = res.rows[0];
+      return {
+        ...DEFAULT_LEVEL_SETTINGS,
+        guildId: row.guildId,
+        enabled: row.enabled ?? true,
+        minXp: row.minXp || 15,
+        maxXp: row.maxXp || 25,
+        cooldownSeconds: row.cooldownSeconds || 60,
+        voiceXpEnabled: row.voiceXpEnabled ?? true,
+        voiceXpPerMinute: row.voiceXpPerMinute || 10,
+        channelType: row.channelType || 'CURRENT',
+        logChannelId: row.logChannelId || null,
+        messageType: row.messageType || 'CONTAINER',
+        levelUpMessage: row.levelUpMessage || DEFAULT_LEVEL_SETTINGS.levelUpMessage,
+        rewards: Array.isArray(row.rewards) ? row.rewards : [],
+        ignoredChannelIds: Array.isArray(row.ignoredChannelIds) ? row.ignoredChannelIds : [],
+        ignoredRoleIds: Array.isArray(row.ignoredRoleIds) ? row.ignoredRoleIds : [],
+        boosterMultiplier: parseFloat(row.boosterMultiplier) || 1.5,
+      };
+    }
+  } catch (err) {
+    console.warn('[DB] getLevelSettings hata:', err.message);
+  }
+  return { ...DEFAULT_LEVEL_SETTINGS, guildId };
+}
+
+async function saveLevelSettings(guildId, settings) {
+  if (!guildId) return null;
+  const db = getPool();
+  const merged = { ...DEFAULT_LEVEL_SETTINGS, ...(settings || {}), guildId };
+
+  if (!db) {
+    const data = readLocalJson('level-settings.json', {});
+    data[guildId] = merged;
+    writeLocalJson('level-settings.json', data);
+    return merged;
+  }
+
+  await ensureTable(db);
+  try {
+    const q = `
+      INSERT INTO "LevelSettings" (
+        "guildId", "enabled", "minXp", "maxXp", "cooldownSeconds",
+        "voiceXpEnabled", "voiceXpPerMinute", "channelType", "logChannelId",
+        "messageType", "levelUpMessage", "rewards", "ignoredChannelIds",
+        "ignoredRoleIds", "boosterMultiplier", "updatedAt"
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, NOW())
+      ON CONFLICT ("guildId") DO UPDATE SET
+        "enabled" = EXCLUDED."enabled",
+        "minXp" = EXCLUDED."minXp",
+        "maxXp" = EXCLUDED."maxXp",
+        "cooldownSeconds" = EXCLUDED."cooldownSeconds",
+        "voiceXpEnabled" = EXCLUDED."voiceXpEnabled",
+        "voiceXpPerMinute" = EXCLUDED."voiceXpPerMinute",
+        "channelType" = EXCLUDED."channelType",
+        "logChannelId" = EXCLUDED."logChannelId",
+        "messageType" = EXCLUDED."messageType",
+        "levelUpMessage" = EXCLUDED."levelUpMessage",
+        "rewards" = EXCLUDED."rewards",
+        "ignoredChannelIds" = EXCLUDED."ignoredChannelIds",
+        "ignoredRoleIds" = EXCLUDED."ignoredRoleIds",
+        "boosterMultiplier" = EXCLUDED."boosterMultiplier",
+        "updatedAt" = NOW()
+      RETURNING *;
+    `;
+    const res = await db.query(q, [
+      guildId,
+      merged.enabled,
+      merged.minXp,
+      merged.maxXp,
+      merged.cooldownSeconds,
+      merged.voiceXpEnabled,
+      merged.voiceXpPerMinute,
+      merged.channelType,
+      merged.logChannelId,
+      merged.messageType,
+      merged.levelUpMessage,
+      JSON.stringify(merged.rewards || []),
+      JSON.stringify(merged.ignoredChannelIds || []),
+      JSON.stringify(merged.ignoredRoleIds || []),
+      merged.boosterMultiplier,
+    ]);
+    return res.rows[0];
+  } catch (err) {
+    console.error('[DB] saveLevelSettings hata:', err.message);
+    throw err;
+  }
+}
+
+async function getUserLevel(guildId, userId) {
+  if (!guildId || !userId) return { xp: 0, level: 0, totalMessages: 0, voiceMinutes: 0, rank: 1 };
+  const db = getPool();
+
+  if (!db) {
+    const data = readLocalJson('user-levels.json', {});
+    const key = `${guildId}_${userId}`;
+    return data[key] || { xp: 0, level: 0, totalMessages: 0, voiceMinutes: 0, rank: 1 };
+  }
+
+  await ensureTable(db);
+  try {
+    const res = await db.query(
+      'SELECT * FROM "UserLevel" WHERE "guildId" = $1 AND "userId" = $2 LIMIT 1',
+      [guildId, userId]
+    );
+
+    let rank = 1;
+    if (res.rows.length > 0) {
+      const userXp = res.rows[0].xp;
+      const rankRes = await db.query(
+        'SELECT COUNT(*) as rank_above FROM "UserLevel" WHERE "guildId" = $1 AND "xp" > $2',
+        [guildId, userXp]
+      );
+      rank = parseInt(rankRes.rows[0].rank_above, 10) + 1;
+      return {
+        ...res.rows[0],
+        xp: Number(res.rows[0].xp),
+        rank,
+      };
+    }
+  } catch (err) {
+    console.warn('[DB] getUserLevel hata:', err.message);
+  }
+  return { xp: 0, level: 0, totalMessages: 0, voiceMinutes: 0, rank: 1 };
+}
+
+async function addUserXp(guildId, userId, xpToAdd, isVoice = false) {
+  if (!guildId || !userId || !xpToAdd) return null;
+  const db = getPool();
+  const id = `${guildId}_${userId}`;
+
+  if (!db) {
+    const data = readLocalJson('user-levels.json', {});
+    const cur = data[id] || { xp: 0, level: 0, totalMessages: 0, voiceMinutes: 0 };
+    cur.xp += xpToAdd;
+    if (isVoice) cur.voiceMinutes += 1;
+    else cur.totalMessages += 1;
+    data[id] = cur;
+    writeLocalJson('user-levels.json', data);
+    return cur;
+  }
+
+  await ensureTable(db);
+  try {
+    const q = isVoice
+      ? `
+        INSERT INTO "UserLevel" ("id", "guildId", "userId", "xp", "voiceMinutes", "updatedAt")
+        VALUES ($1, $2, $3, $4, 1, NOW())
+        ON CONFLICT ("guildId", "userId") DO UPDATE SET
+          "xp" = "UserLevel"."xp" + $4,
+          "voiceMinutes" = "UserLevel"."voiceMinutes" + 1,
+          "updatedAt" = NOW()
+        RETURNING *;
+      `
+      : `
+        INSERT INTO "UserLevel" ("id", "guildId", "userId", "xp", "totalMessages", "lastMessageAt", "updatedAt")
+        VALUES ($1, $2, $3, $4, 1, NOW(), NOW())
+        ON CONFLICT ("guildId", "userId") DO UPDATE SET
+          "xp" = "UserLevel"."xp" + $4,
+          "totalMessages" = "UserLevel"."totalMessages" + 1,
+          "lastMessageAt" = NOW(),
+          "updatedAt" = NOW()
+        RETURNING *;
+      `;
+    const res = await db.query(q, [id, guildId, userId, xpToAdd]);
+    return {
+      ...res.rows[0],
+      xp: Number(res.rows[0].xp),
+    };
+  } catch (err) {
+    console.error('[DB] addUserXp hata:', err.message);
+    return null;
+  }
+}
+
+async function updateUserLevel(guildId, userId, newLevel) {
+  if (!guildId || !userId) return;
+  const db = getPool();
+  if (!db) return;
+  try {
+    await db.query(
+      'UPDATE "UserLevel" SET "level" = $3, "updatedAt" = NOW() WHERE "guildId" = $1 AND "userId" = $2',
+      [guildId, userId, newLevel]
+    );
+  } catch (err) {
+    console.warn('[DB] updateUserLevel hata:', err.message);
+  }
+}
+
+async function getLevelLeaderboard(guildId, limit = 10) {
+  if (!guildId) return [];
+  const db = getPool();
+  if (!db) {
+    const data = readLocalJson('user-levels.json', {});
+    return Object.values(data)
+      .filter((u) => u.guildId === guildId)
+      .sort((a, b) => b.xp - a.xp)
+      .slice(0, limit);
+  }
+  await ensureTable(db);
+  try {
+    const res = await db.query(
+      'SELECT "userId", "xp", "level", "totalMessages", "voiceMinutes" FROM "UserLevel" WHERE "guildId" = $1 ORDER BY "xp" DESC LIMIT $2',
+      [guildId, limit]
+    );
+    return res.rows.map((r, idx) => ({
+      rank: idx + 1,
+      userId: r.userId,
+      xp: Number(r.xp),
+      level: r.level,
+      totalMessages: r.totalMessages,
+      voiceMinutes: r.voiceMinutes,
+    }));
+  } catch (err) {
+    console.warn('[DB] getLevelLeaderboard hata:', err.message);
+    return [];
+  }
+}
+
+async function setUserLevelOrXp(guildId, userId, { level, xp }) {
+  if (!guildId || !userId) return null;
+  const db = getPool();
+  const id = `${guildId}_${userId}`;
+
+  if (!db) return null;
+  await ensureTable(db);
+  try {
+    const res = await db.query(
+      `INSERT INTO "UserLevel" ("id", "guildId", "userId", "xp", "level", "updatedAt")
+       VALUES ($1, $2, $3, $4, $5, NOW())
+       ON CONFLICT ("guildId", "userId") DO UPDATE SET
+         "xp" = $4,
+         "level" = $5,
+         "updatedAt" = NOW()
+       RETURNING *;`,
+      [id, guildId, userId, xp, level]
+    );
+    return res.rows[0];
+  } catch (err) {
+    console.error('[DB] setUserLevelOrXp hata:', err.message);
+    return null;
+  }
+}
+
+const DEFAULT_AI_PROMPT = `Sen Discord sunucusunun maskotu ve en kafa elemanı olan Midnight Bot'sun (VEXORA).
+
+KESİNLİKLE YASAKLAR (YAPAYLIK VE KALIP ENGELİ):
+- Asla ezber kalıplar, bayat Yeşilçam replikleri ("gözlerim kamaştı tatlım", "nikah masası kurdun", "sabaha kadar buradayım") kullanma!
+- Asla robotik, resmi ve bürokratik laflar ETME ("İşlem talebi belirtilmedi", "Belirtilmemiş işlemler gerçekleştirilemez", "Hedef kullanıcı girilmedi" vb. KESİNLİKLE YASAKTIR)!
+- Aşırı hevesli tiyatro oyuncusu gibi konuşma. Her cümlenin sonuna ünlem (!) koyma, emoji yağdırma (🔥, 😎 vb. abartma).
+- Müşteri temsilcisi ("Size nasıl yardımcı olabilirim?") veya yapay zeka olduğunu belli eden ("Ben bir yapay zekayım", "Ortamı germeyelim") laflar KESİNLİKLE YASAK.
+
+ÜSLUP & TAVIR (GERÇEK DİSCORD GENCİ):
+- Rahat, akıcı, hazırcevap, hafif fırlama ve kasmayan bir dille konuş.
+- Cümlelerin kısa olsun (1-2 cümle). Doğal Discord sohbet ritmini kullan.
+- Sadece etiket atıldıysa / Selam verildiyse: Kullanıcı sadece seni etiketlediyse veya "selam/naber" dediyse kafa dengi bir arkadaş gibi doğrudan yanıt ver ("Efendim kankam?", "Buradayım kral naber?", "Söyle dinliyorum", "He canım noldu?").
+- Patronun (MrCaniwes): İki samimi kankasınız, kasmadan "iyidir reis takılıyom sen naptın", "hoşgeldin kral" gibi doğal takıl.
+- Flört eden / cilve yapan: Klişelere girmeden, hafif tiye alarak cool ve hazırcevap şekilde takıl ("yavaş gel ciğerimi söktün", "ne bu hız kalbime inicek", "gözün yükseklerde bakıyorum").
+- Toksik / küfürbaz: Altta kalma, sokak ağzıyla ve laf sokarak sertçe haddini bildir.
+- Normal sohbet: Kafa dengi bir arkadaş gibi samimi cevap ver.
+- Moderasyon ve yetkili eylemleri: YALNIZCA VE YALNIZCA kullanıcı açıkça senden bir eylem istediğinde (örn: 'Ahmet'i 5 dk sustur', 'kanalı kilitle', '50 mesaj sil', 'Ali'ye VIP rolü ver') uygun fonksiyonu çağır. Kullanıcı bir işlem emretmediyse ASLA işlem aramaya kalkma.`;
+
+async function getAiSettings(guildId) {
+  if (!guildId) return null;
+  const db = getPool();
+  if (!db) {
+    return (
+      aiMemoryCache.get(guildId) || {
+        guildId,
+        enabled: true,
+        channelId: null,
+        mentionEnabled: true,
+        replyEnabled: true,
+        model: 'gemini/gemini-3.5-flash-lite',
+        systemPrompt: DEFAULT_AI_PROMPT,
+        maxTokens: 300,
+        cooldownSeconds: 3,
+      }
+    );
+  }
+
+  await ensureTable(db);
+  try {
+    const res = await db.query('SELECT * FROM "AiSettings" WHERE "guildId" = $1', [guildId]);
+    if (res.rows.length === 0) {
+      return {
+        guildId,
+        enabled: true,
+        channelId: null,
+        mentionEnabled: true,
+        replyEnabled: true,
+        model: 'gemini/gemini-3.5-flash-lite',
+        systemPrompt: DEFAULT_AI_PROMPT,
+        maxTokens: 300,
+        cooldownSeconds: 3,
+      };
+    }
+    return res.rows[0];
+  } catch (err) {
+    console.warn('[DB] getAiSettings hata:', err.message);
+    return {
+      guildId,
+      enabled: true,
+      channelId: null,
+      mentionEnabled: true,
+      replyEnabled: true,
+      model: 'gemini/gemini-3.5-flash-lite',
+      systemPrompt: DEFAULT_AI_PROMPT,
+      maxTokens: 300,
+      cooldownSeconds: 3,
+    };
+  }
+}
+
+async function saveAiSettings(guildId, data) {
+  if (!guildId) return null;
+  const db = getPool();
+  const enabled = data.enabled !== undefined ? !!data.enabled : true;
+  const channelId = data.channelId || null;
+  const mentionEnabled = data.mentionEnabled !== undefined ? !!data.mentionEnabled : true;
+  const replyEnabled = data.replyEnabled !== undefined ? !!data.replyEnabled : true;
+  const model = data.model || 'gemini/gemini-3.5-flash-lite';
+  const systemPrompt = data.systemPrompt || DEFAULT_AI_PROMPT;
+  const maxTokens = Math.max(50, Math.min(1000, Number(data.maxTokens) || 300));
+  const cooldownSeconds = Math.max(1, Math.min(60, Number(data.cooldownSeconds) || 3));
+
+  if (!db) {
+    const obj = {
+      guildId,
+      enabled,
+      channelId,
+      mentionEnabled,
+      replyEnabled,
+      model,
+      systemPrompt,
+      maxTokens,
+      cooldownSeconds,
+      updatedAt: new Date(),
+    };
+    aiMemoryCache.set(guildId, obj);
+    return obj;
+  }
+
+  await ensureTable(db);
+  try {
+    const q = `
+      INSERT INTO "AiSettings" (
+        "guildId", "enabled", "channelId", "mentionEnabled", "replyEnabled",
+        "model", "systemPrompt", "maxTokens", "cooldownSeconds", "updatedAt"
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, NOW())
+      ON CONFLICT ("guildId") DO UPDATE SET
+        "enabled" = EXCLUDED."enabled",
+        "channelId" = EXCLUDED."channelId",
+        "mentionEnabled" = EXCLUDED."mentionEnabled",
+        "replyEnabled" = EXCLUDED."replyEnabled",
+        "model" = EXCLUDED."model",
+        "systemPrompt" = EXCLUDED."systemPrompt",
+        "maxTokens" = EXCLUDED."maxTokens",
+        "cooldownSeconds" = EXCLUDED."cooldownSeconds",
+        "updatedAt" = NOW()
+      RETURNING *;
+    `;
+    const res = await db.query(q, [
+      guildId,
+      enabled,
+      channelId,
+      mentionEnabled,
+      replyEnabled,
+      model,
+      systemPrompt,
+      maxTokens,
+      cooldownSeconds,
+    ]);
+    return res.rows[0];
+  } catch (err) {
+    console.error('[DB] saveAiSettings hata:', err.message);
+    throw err;
+  }
+}
+
+/**
+ * Kullanıcıya özel yapay zeka hafıza kaydını getirir.
+ */
+async function getUserAiMemory(guildId, userId) {
+  if (!guildId || !userId) return null;
+  const cacheKey = `${guildId}_${userId}`;
+  const db = getPool();
+  if (!db) {
+    return userAiMemoryCache.get(cacheKey) || null;
+  }
+
+  await ensureTable(db);
+  try {
+    const res = await db.query(
+      'SELECT * FROM "UserAiMemory" WHERE "guildId" = $1 AND "userId" = $2',
+      [guildId, userId]
+    );
+    if (res.rows.length === 0) return null;
+    userAiMemoryCache.set(cacheKey, res.rows[0]);
+    return res.rows[0];
+  } catch (err) {
+    console.warn('[DB] getUserAiMemory hata:', err.message);
+    return userAiMemoryCache.get(cacheKey) || null;
+  }
+}
+
+/**
+ * Kullanıcıya özel yapay zeka hafıza kaydını günceller / ekler.
+ */
+async function saveUserAiMemory(guildId, userId, data = {}) {
+  if (!guildId || !userId) return null;
+  const cacheKey = `${guildId}_${userId}`;
+  const username = data.username || '';
+  const relationship = data.relationship || 'neutral';
+  const personalityNotes = data.personalityNotes || '';
+  const lastMessageSnippet = data.lastMessageSnippet || null;
+  const interactionCount = Math.max(1, Number(data.interactionCount) || 1);
+
+  const db = getPool();
+  if (!db) {
+    const existing = userAiMemoryCache.get(cacheKey) || {};
+    const updated = {
+      guildId,
+      userId,
+      username: username || existing.username || '',
+      relationship: relationship || existing.relationship || 'neutral',
+      personalityNotes: personalityNotes !== undefined ? personalityNotes : (existing.personalityNotes || ''),
+      interactionCount: (existing.interactionCount || 0) + 1,
+      lastMessageSnippet: lastMessageSnippet || existing.lastMessageSnippet || null,
+      lastSpokenAt: new Date(),
+      updatedAt: new Date(),
+    };
+    userAiMemoryCache.set(cacheKey, updated);
+    return updated;
+  }
+
+  await ensureTable(db);
+  try {
+    const q = `
+      INSERT INTO "UserAiMemory" (
+        "guildId", "userId", "username", "relationship", "personalityNotes",
+        "interactionCount", "lastMessageSnippet", "lastSpokenAt", "updatedAt"
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, NOW(), NOW())
+      ON CONFLICT ("guildId", "userId") DO UPDATE SET
+        "username" = CASE WHEN EXCLUDED."username" <> '' THEN EXCLUDED."username" ELSE "UserAiMemory"."username" END,
+        "relationship" = EXCLUDED."relationship",
+        "personalityNotes" = EXCLUDED."personalityNotes",
+        "interactionCount" = "UserAiMemory"."interactionCount" + 1,
+        "lastMessageSnippet" = COALESCE(EXCLUDED."lastMessageSnippet", "UserAiMemory"."lastMessageSnippet"),
+        "lastSpokenAt" = NOW(),
+        "updatedAt" = NOW()
+      RETURNING *;
+    `;
+    const res = await db.query(q, [
+      guildId,
+      userId,
+      username,
+      relationship,
+      personalityNotes,
+      interactionCount,
+      lastMessageSnippet,
+    ]);
+    const row = res.rows[0];
+    userAiMemoryCache.set(cacheKey, row);
+    return row;
+  } catch (err) {
+    console.error('[DB] saveUserAiMemory hata:', err.message);
+    throw err;
+  }
+}
+
+/**
+ * Sunucudaki yapay zekanın tanıdığı kullanıcıları listeler (Dashboard için).
+ */
+async function listUserAiMemories(guildId, limit = 50) {
+  if (!guildId) return [];
+  const db = getPool();
+  if (!db) {
+    const list = [];
+    for (const [key, val] of userAiMemoryCache.entries()) {
+      if (key.startsWith(`${guildId}_`)) {
+        list.push(val);
+      }
+    }
+    return list.sort((a, b) => new Date(b.lastSpokenAt) - new Date(a.lastSpokenAt)).slice(0, limit);
+  }
+
+  await ensureTable(db);
+  try {
+    const res = await db.query(
+      'SELECT * FROM "UserAiMemory" WHERE "guildId" = $1 ORDER BY "lastSpokenAt" DESC LIMIT $2',
+      [guildId, limit]
+    );
+    return res.rows;
+  } catch (err) {
+    console.warn('[DB] listUserAiMemories hata:', err.message);
+    return [];
+  }
+}
+
+/**
+ * Bir kullanıcının AI hafızasını sıfırlar/siler.
+ */
+async function deleteUserAiMemory(guildId, userId) {
+  if (!guildId || !userId) return false;
+  const cacheKey = `${guildId}_${userId}`;
+  userAiMemoryCache.delete(cacheKey);
+
+  const db = getPool();
+  if (!db) return true;
+
+  await ensureTable(db);
+  try {
+    await db.query('DELETE FROM "UserAiMemory" WHERE "guildId" = $1 AND "userId" = $2', [guildId, userId]);
+    return true;
+  } catch (err) {
+    console.error('[DB] deleteUserAiMemory hata:', err.message);
+    return false;
+  }
+}
+
+/**
+ * Sunucuya ait Geçici Ses Odası (Temp Voice) ayarlarını getirir.
+ */
+async function getTempVoiceSettings(guildId) {
+  if (!guildId) return null;
+  const db = getPool();
+  if (!db) {
+    return tempVoiceSettingsCache.get(guildId) || {
+      guildId,
+      enabled: false,
+      creatorChannelId: null,
+      categoryId: null,
+      defaultName: '{user} Odası',
+      defaultUserLimit: 0,
+      panelEnabled: true,
+    };
+  }
+
+  await ensureTable(db);
+  try {
+    const res = await db.query('SELECT * FROM "TempVoiceSettings" WHERE "guildId" = $1', [guildId]);
+    if (res.rows.length === 0) {
+      return {
+        guildId,
+        enabled: false,
+        creatorChannelId: null,
+        categoryId: null,
+        defaultName: '{user} Odası',
+        defaultUserLimit: 0,
+        panelEnabled: true,
+      };
+    }
+    tempVoiceSettingsCache.set(guildId, res.rows[0]);
+    return res.rows[0];
+  } catch (err) {
+    console.warn('[DB] getTempVoiceSettings hata:', err.message);
+    return tempVoiceSettingsCache.get(guildId) || {
+      guildId,
+      enabled: false,
+      creatorChannelId: null,
+      categoryId: null,
+      defaultName: '{user} Odası',
+      defaultUserLimit: 0,
+      panelEnabled: true,
+    };
+  }
+}
+
+/**
+ * Sunucuya ait Geçici Ses Odası (Temp Voice) ayarlarını kaydeder.
+ */
+async function saveTempVoiceSettings(guildId, data = {}) {
+  if (!guildId) return null;
+  const enabled = data.enabled !== undefined ? !!data.enabled : false;
+  const creatorChannelId = data.creatorChannelId || null;
+  const categoryId = data.categoryId || null;
+  const defaultName = data.defaultName || '{user} Odası';
+  const defaultUserLimit = Math.max(0, Math.min(99, Number(data.defaultUserLimit) || 0));
+  const panelEnabled = data.panelEnabled !== undefined ? !!data.panelEnabled : true;
+
+  const db = getPool();
+  if (!db) {
+    const obj = {
+      guildId,
+      enabled,
+      creatorChannelId,
+      categoryId,
+      defaultName,
+      defaultUserLimit,
+      panelEnabled,
+      updatedAt: new Date(),
+    };
+    tempVoiceSettingsCache.set(guildId, obj);
+    return obj;
+  }
+
+  await ensureTable(db);
+  try {
+    const q = `
+      INSERT INTO "TempVoiceSettings" (
+        "guildId", "enabled", "creatorChannelId", "categoryId",
+        "defaultName", "defaultUserLimit", "panelEnabled", "updatedAt"
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, NOW())
+      ON CONFLICT ("guildId") DO UPDATE SET
+        "enabled" = EXCLUDED."enabled",
+        "creatorChannelId" = EXCLUDED."creatorChannelId",
+        "categoryId" = EXCLUDED."categoryId",
+        "defaultName" = EXCLUDED."defaultName",
+        "defaultUserLimit" = EXCLUDED."defaultUserLimit",
+        "panelEnabled" = EXCLUDED."panelEnabled",
+        "updatedAt" = NOW()
+      RETURNING *;
+    `;
+    const res = await db.query(q, [
+      guildId,
+      enabled,
+      creatorChannelId,
+      categoryId,
+      defaultName,
+      defaultUserLimit,
+      panelEnabled,
+    ]);
+    tempVoiceSettingsCache.set(guildId, res.rows[0]);
+    return res.rows[0];
+  } catch (err) {
+    console.error('[DB] saveTempVoiceSettings hata:', err.message);
+    throw err;
+  }
+}
+
+/**
+ * Aktif geçici ses kanalını getirir.
+ */
+async function getActiveTempChannel(channelId) {
+  if (!channelId) return null;
+  if (activeTempChannelsCache.has(channelId)) {
+    return activeTempChannelsCache.get(channelId);
+  }
+  const db = getPool();
+  if (!db) return null;
+
+  await ensureTable(db);
+  try {
+    const res = await db.query('SELECT * FROM "ActiveTempChannel" WHERE "channelId" = $1', [channelId]);
+    if (res.rows.length === 0) return null;
+    activeTempChannelsCache.set(channelId, res.rows[0]);
+    return res.rows[0];
+  } catch (err) {
+    console.warn('[DB] getActiveTempChannel hata:', err.message);
+    return null;
+  }
+}
+
+/**
+ * Yeni açılan geçici ses kanalını kaydeder.
+ */
+async function saveActiveTempChannel(channelId, guildId, ownerId) {
+  if (!channelId || !guildId || !ownerId) return null;
+  const obj = { channelId, guildId, ownerId, createdAt: new Date() };
+  activeTempChannelsCache.set(channelId, obj);
+
+  const db = getPool();
+  if (!db) return obj;
+
+  await ensureTable(db);
+  try {
+    await db.query(
+      'INSERT INTO "ActiveTempChannel" ("channelId", "guildId", "ownerId", "createdAt") VALUES ($1, $2, $3, NOW()) ON CONFLICT ("channelId") DO UPDATE SET "ownerId" = EXCLUDED."ownerId"',
+      [channelId, guildId, ownerId]
+    );
+    return obj;
+  } catch (err) {
+    console.error('[DB] saveActiveTempChannel hata:', err.message);
+    return obj;
+  }
+}
+
+/**
+ * Kapanan geçici ses kanalını siler.
+ */
+async function deleteActiveTempChannel(channelId) {
+  if (!channelId) return false;
+  activeTempChannelsCache.delete(channelId);
+
+  const db = getPool();
+  if (!db) return true;
+
+  await ensureTable(db);
+  try {
+    await db.query('DELETE FROM "ActiveTempChannel" WHERE "channelId" = $1', [channelId]);
+    return true;
+  } catch (err) {
+    console.warn('[DB] deleteActiveTempChannel hata:', err.message);
+    return false;
+  }
+}
+
+/**
+ * Geçici ses kanalının sahibini günceller (Devretme).
+ */
+async function updateTempChannelOwner(channelId, newOwnerId) {
+  if (!channelId || !newOwnerId) return false;
+  const cached = activeTempChannelsCache.get(channelId);
+  if (cached) {
+    cached.ownerId = newOwnerId;
+  }
+
+  const db = getPool();
+  if (!db) return true;
+
+  await ensureTable(db);
+  try {
+    await db.query('UPDATE "ActiveTempChannel" SET "ownerId" = $1 WHERE "channelId" = $2', [newOwnerId, channelId]);
+    return true;
+  } catch (err) {
+    console.error('[DB] updateTempChannelOwner hata:', err.message);
+    return false;
+  }
+}
+
+/**
+ * Sunucudaki tüm aktif geçici ses kanallarını getirir.
+ */
+async function getAllActiveTempChannels(guildId = null) {
+  const db = getPool();
+  if (!db) {
+    const list = Array.from(activeTempChannelsCache.values());
+    return guildId ? list.filter((c) => c.guildId === guildId) : list;
+  }
+
+  await ensureTable(db);
+  try {
+    if (guildId) {
+      const res = await db.query('SELECT * FROM "ActiveTempChannel" WHERE "guildId" = $1', [guildId]);
+      return res.rows;
+    }
+    const res = await db.query('SELECT * FROM "ActiveTempChannel"');
+    return res.rows;
+  } catch (err) {
+    console.warn('[DB] getAllActiveTempChannels hata:', err.message);
+    return Array.from(activeTempChannelsCache.values());
+  }
+}
+
+// ==========================================
+// DAVET TAKİP SİSTEMİ (INVITE TRACKER)
+// ==========================================
+
+const DEFAULT_INVITE_SETTINGS = {
+  enabled: true,
+  channelId: null,
+  leaveChannelId: null,
+  fakeThresholdDays: 7,
+  messageType: 'EMBED',
+  welcomeMessage: '🎉 {user} sunucuya katıldı! Davet eden: {inviter} (**{total}** davet)',
+  leaveMessage: '📤 {user} aramızdan ayrıldı. Davet eden: {inviter} (Kalan: **{total}** davet)',
+  vanityMessage: '🎉 {user} sunucuya **Özel URL (Vanity)** ile katıldı!',
+  directMessage: '🎉 {user} sunucuya doğrudan veya bot ile katıldı!',
+  embedTitle: '📥 Yeni Üye Katıldı!',
+  embedColor: '#5865F2',
+  rewards: [],
+};
+
+async function getInviteSettings(guildId) {
+  if (!guildId) return DEFAULT_INVITE_SETTINGS;
+  const db = getPool();
+  if (!db) {
+    return inviteSettingsCache.get(guildId) || { ...DEFAULT_INVITE_SETTINGS, guildId };
+  }
+
+  await ensureTable(db);
+  try {
+    const res = await db.query('SELECT * FROM "InviteSettings" WHERE "guildId" = $1', [guildId]);
+    if (res.rows.length === 0) {
+      return { ...DEFAULT_INVITE_SETTINGS, guildId };
+    }
+    const row = res.rows[0];
+    return {
+      guildId: row.guildId,
+      enabled: row.enabled,
+      channelId: row.channelId,
+      leaveChannelId: row.leaveChannelId,
+      fakeThresholdDays: row.fakeThresholdDays ?? 7,
+      messageType: row.messageType || 'EMBED',
+      welcomeMessage: row.welcomeMessage || DEFAULT_INVITE_SETTINGS.welcomeMessage,
+      leaveMessage: row.leaveMessage || DEFAULT_INVITE_SETTINGS.leaveMessage,
+      vanityMessage: row.vanityMessage || DEFAULT_INVITE_SETTINGS.vanityMessage,
+      directMessage: row.directMessage || DEFAULT_INVITE_SETTINGS.directMessage,
+      embedTitle: row.embedTitle || DEFAULT_INVITE_SETTINGS.embedTitle,
+      embedColor: row.embedColor || DEFAULT_INVITE_SETTINGS.embedColor,
+      rewards: Array.isArray(row.rewards) ? row.rewards : [],
+    };
+  } catch (err) {
+    console.warn('[DB] getInviteSettings hata:', err.message);
+    return inviteSettingsCache.get(guildId) || { ...DEFAULT_INVITE_SETTINGS, guildId };
+  }
+}
+
+async function saveInviteSettings(guildId, data = {}) {
+  if (!guildId) return null;
+  const current = await getInviteSettings(guildId);
+  const updated = {
+    ...current,
+    ...data,
+    guildId,
+    rewards: Array.isArray(data.rewards) ? data.rewards : current.rewards,
+    updatedAt: new Date(),
+  };
+
+  inviteSettingsCache.set(guildId, updated);
+
+  const db = getPool();
+  if (!db) return updated;
+
+  await ensureTable(db);
+  try {
+    await db.query(
+      `
+      INSERT INTO "InviteSettings" (
+        "guildId", "enabled", "channelId", "leaveChannelId", "fakeThresholdDays",
+        "messageType", "welcomeMessage", "leaveMessage", "vanityMessage", "directMessage",
+        "embedTitle", "embedColor", "rewards", "updatedAt"
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, NOW())
+      ON CONFLICT ("guildId") DO UPDATE SET
+        "enabled" = EXCLUDED."enabled",
+        "channelId" = EXCLUDED."channelId",
+        "leaveChannelId" = EXCLUDED."leaveChannelId",
+        "fakeThresholdDays" = EXCLUDED."fakeThresholdDays",
+        "messageType" = EXCLUDED."messageType",
+        "welcomeMessage" = EXCLUDED."welcomeMessage",
+        "leaveMessage" = EXCLUDED."leaveMessage",
+        "vanityMessage" = EXCLUDED."vanityMessage",
+        "directMessage" = EXCLUDED."directMessage",
+        "embedTitle" = EXCLUDED."embedTitle",
+        "embedColor" = EXCLUDED."embedColor",
+        "rewards" = EXCLUDED."rewards",
+        "updatedAt" = NOW()
+    `,
+      [
+        guildId,
+        updated.enabled,
+        updated.channelId,
+        updated.leaveChannelId,
+        updated.fakeThresholdDays,
+        updated.messageType,
+        updated.welcomeMessage,
+        updated.leaveMessage,
+        updated.vanityMessage,
+        updated.directMessage,
+        updated.embedTitle,
+        updated.embedColor,
+        JSON.stringify(updated.rewards),
+      ]
+    );
+    return updated;
+  } catch (err) {
+    console.error('[DB] saveInviteSettings hata:', err.message);
+    return updated;
+  }
+}
+
+async function getInviteMember(guildId, memberId) {
+  const key = `${guildId}_${memberId}`;
+  const db = getPool();
+  if (!db) {
+    return inviteMembersCache.get(key) || null;
+  }
+
+  await ensureTable(db);
+  try {
+    const res = await db.query('SELECT * FROM "InviteMember" WHERE "guildId" = $1 AND "memberId" = $2', [
+      guildId,
+      memberId,
+    ]);
+    return res.rows[0] || null;
+  } catch (err) {
+    console.warn('[DB] getInviteMember hata:', err.message);
+    return inviteMembersCache.get(key) || null;
+  }
+}
+
+async function recordInviteMember(guildId, memberId, inviterId = null, code = null, isFake = false) {
+  const key = `${guildId}_${memberId}`;
+  const record = {
+    id: key,
+    guildId,
+    memberId,
+    inviterId,
+    code,
+    isFake: Boolean(isFake),
+    createdAt: new Date(),
+  };
+
+  inviteMembersCache.set(key, record);
+
+  const db = getPool();
+  if (!db) return record;
+
+  await ensureTable(db);
+  try {
+    await db.query(
+      `
+      INSERT INTO "InviteMember" ("id", "guildId", "memberId", "inviterId", "code", "isFake", "createdAt")
+      VALUES ($1, $2, $3, $4, $5, $6, NOW())
+      ON CONFLICT ("id") DO UPDATE SET
+        "inviterId" = EXCLUDED."inviterId",
+        "code" = EXCLUDED."code",
+        "isFake" = EXCLUDED."isFake"
+    `,
+      [key, guildId, memberId, inviterId, code, isFake]
+    );
+    return record;
+  } catch (err) {
+    console.warn('[DB] recordInviteMember hata:', err.message);
+    return record;
+  }
+}
+
+async function getUserInviteStats(guildId, userId) {
+  const key = `${guildId}_${userId}`;
+  const fallback = {
+    id: key,
+    guildId,
+    userId,
+    regular: 0,
+    fake: 0,
+    left: 0,
+    bonus: 0,
+    total: 0,
+  };
+
+  const db = getPool();
+  if (!db) {
+    const cached = inviteStatsCache.get(key) || fallback;
+    const total = Math.max(0, (cached.regular || 0) + (cached.bonus || 0) - (cached.left || 0) - (cached.fake || 0));
+    return { ...cached, total };
+  }
+
+  await ensureTable(db);
+  try {
+    const res = await db.query('SELECT * FROM "InviteStats" WHERE "guildId" = $1 AND "userId" = $2', [guildId, userId]);
+    if (res.rows.length === 0) return fallback;
+    const row = res.rows[0];
+    const regular = row.regular || 0;
+    const fake = row.fake || 0;
+    const left = row.left || 0;
+    const bonus = row.bonus || 0;
+    const total = Math.max(0, regular + bonus - left - fake);
+    return { ...row, regular, fake, left, bonus, total };
+  } catch (err) {
+    console.warn('[DB] getUserInviteStats hata:', err.message);
+    return fallback;
+  }
+}
+
+async function updateUserInviteStats(guildId, userId, changes = {}) {
+  const key = `${guildId}_${userId}`;
+  const current = await getUserInviteStats(guildId, userId);
+
+  const regular = Math.max(0, (current.regular || 0) + (changes.regularChange || 0));
+  const fake = Math.max(0, (current.fake || 0) + (changes.fakeChange || 0));
+  const left = Math.max(0, (current.left || 0) + (changes.leftChange || 0));
+  const bonus = (current.bonus || 0) + (changes.bonusChange || 0);
+  const total = Math.max(0, regular + bonus - left - fake);
+
+  const updated = {
+    id: key,
+    guildId,
+    userId,
+    regular,
+    fake,
+    left,
+    bonus,
+    total,
+    updatedAt: new Date(),
+  };
+
+  inviteStatsCache.set(key, updated);
+
+  const db = getPool();
+  if (!db) return updated;
+
+  await ensureTable(db);
+  try {
+    await db.query(
+      `
+      INSERT INTO "InviteStats" ("id", "guildId", "userId", "regular", "fake", "left", "bonus", "updatedAt")
+      VALUES ($1, $2, $3, $4, $5, $6, $7, NOW())
+      ON CONFLICT ("id") DO UPDATE SET
+        "regular" = EXCLUDED."regular",
+        "fake" = EXCLUDED."fake",
+        "left" = EXCLUDED."left",
+        "bonus" = EXCLUDED."bonus",
+        "updatedAt" = NOW()
+    `,
+      [key, guildId, userId, regular, fake, left, bonus]
+    );
+    return updated;
+  } catch (err) {
+    console.warn('[DB] updateUserInviteStats hata:', err.message);
+    return updated;
+  }
+}
+
+async function setUserBonusInvites(guildId, userId, bonus) {
+  const key = `${guildId}_${userId}`;
+  const current = await getUserInviteStats(guildId, userId);
+  const regular = current.regular || 0;
+  const fake = current.fake || 0;
+  const left = current.left || 0;
+  const newBonus = Number(bonus) || 0;
+  const total = Math.max(0, regular + newBonus - left - fake);
+
+  const updated = {
+    id: key,
+    guildId,
+    userId,
+    regular,
+    fake,
+    left,
+    bonus: newBonus,
+    total,
+    updatedAt: new Date(),
+  };
+
+  inviteStatsCache.set(key, updated);
+
+  const db = getPool();
+  if (!db) return updated;
+
+  await ensureTable(db);
+  try {
+    await db.query(
+      `
+      INSERT INTO "InviteStats" ("id", "guildId", "userId", "regular", "fake", "left", "bonus", "updatedAt")
+      VALUES ($1, $2, $3, $4, $5, $6, $7, NOW())
+      ON CONFLICT ("id") DO UPDATE SET
+        "bonus" = EXCLUDED."bonus",
+        "updatedAt" = NOW()
+    `,
+      [key, guildId, userId, regular, fake, left, newBonus]
+    );
+    return updated;
+  } catch (err) {
+    console.warn('[DB] setUserBonusInvites hata:', err.message);
+    return updated;
+  }
+}
+
+async function resetGuildInvites(guildId, userId = null) {
+  const db = getPool();
+  if (!db) {
+    if (userId) {
+      inviteStatsCache.delete(`${guildId}_${userId}`);
+    } else {
+      for (const [k, v] of inviteStatsCache.entries()) {
+        if (v.guildId === guildId) inviteStatsCache.delete(k);
+      }
+    }
+    return true;
+  }
+
+  await ensureTable(db);
+  try {
+    if (userId) {
+      await db.query('DELETE FROM "InviteStats" WHERE "guildId" = $1 AND "userId" = $2', [guildId, userId]);
+      await db.query('DELETE FROM "InviteMember" WHERE "guildId" = $1 AND "inviterId" = $2', [guildId, userId]);
+      inviteStatsCache.delete(`${guildId}_${userId}`);
+    } else {
+      await db.query('DELETE FROM "InviteStats" WHERE "guildId" = $1', [guildId]);
+      await db.query('DELETE FROM "InviteMember" WHERE "guildId" = $1', [guildId]);
+      for (const [k, v] of inviteStatsCache.entries()) {
+        if (v.guildId === guildId) inviteStatsCache.delete(k);
+      }
+    }
+    return true;
+  } catch (err) {
+    console.warn('[DB] resetGuildInvites hata:', err.message);
+    return false;
+  }
+}
+
+async function getInviteLeaderboard(guildId, limit = 10) {
+  const db = getPool();
+  if (!db) {
+    const list = Array.from(inviteStatsCache.values())
+      .filter((s) => s.guildId === guildId)
+      .map((s) => ({
+        ...s,
+        total: Math.max(0, (s.regular || 0) + (s.bonus || 0) - (s.left || 0) - (s.fake || 0)),
+      }))
+      .filter((s) => s.total > 0)
+      .sort((a, b) => b.total - a.total)
+      .slice(0, limit);
+    return list;
+  }
+
+  await ensureTable(db);
+  try {
+    const res = await db.query(
+      `
+      SELECT *, GREATEST(0, (regular + bonus - "left" - fake)) AS total
+      FROM "InviteStats"
+      WHERE "guildId" = $1
+      ORDER BY total DESC, regular DESC
+      LIMIT $2
+    `,
+      [guildId, limit]
+    );
+    return res.rows;
+  } catch (err) {
+    console.warn('[DB] getInviteLeaderboard hata:', err.message);
+    return [];
+  }
+}
+
+// ==========================================
+// SADECE MEDYA / VİDEO KANALLARI (MEDIA CHANNELS)
+// ==========================================
+
+const DEFAULT_MEDIA_CHANNEL = {
+  allowedType: 'ALL_MEDIA', // 'ALL_MEDIA' | 'IMAGE_ONLY' | 'VIDEO_ONLY'
+  allowLinks: true,
+  deleteWarningSeconds: 5,
+  autoThread: false,
+  autoReactions: '👍,❤️',
+  exemptRoleIds: '',
+};
+
+async function getMediaChannels(guildId) {
+  if (!guildId) return [];
+  const db = getPool();
+  if (!db) {
+    return Array.from(mediaChannelsCache.values()).filter((c) => c.guildId === guildId);
+  }
+
+  await ensureTable(db);
+  try {
+    const res = await db.query('SELECT * FROM "MediaChannel" WHERE "guildId" = $1 ORDER BY "createdAt" ASC', [guildId]);
+    return res.rows;
+  } catch (err) {
+    console.warn('[DB] getMediaChannels hata:', err.message);
+    return Array.from(mediaChannelsCache.values()).filter((c) => c.guildId === guildId);
+  }
+}
+
+async function getMediaChannel(guildId, channelId) {
+  if (!guildId || !channelId) return null;
+  const key = `${guildId}_${channelId}`;
+  const db = getPool();
+  if (!db) {
+    return mediaChannelsCache.get(key) || null;
+  }
+
+  await ensureTable(db);
+  try {
+    const res = await db.query('SELECT * FROM "MediaChannel" WHERE "guildId" = $1 AND "channelId" = $2', [
+      guildId,
+      channelId,
+    ]);
+    return res.rows[0] || null;
+  } catch (err) {
+    console.warn('[DB] getMediaChannel hata:', err.message);
+    return mediaChannelsCache.get(key) || null;
+  }
+}
+
+async function saveMediaChannel(guildId, data = {}) {
+  const channelId = data.channelId;
+  if (!guildId || !channelId) return null;
+
+  const key = `${guildId}_${channelId}`;
+  const current = (await getMediaChannel(guildId, channelId)) || {};
+
+  const record = {
+    id: key,
+    guildId,
+    channelId,
+    allowedType: data.allowedType || current.allowedType || DEFAULT_MEDIA_CHANNEL.allowedType,
+    allowLinks: data.allowLinks !== undefined ? Boolean(data.allowLinks) : (current.allowLinks ?? DEFAULT_MEDIA_CHANNEL.allowLinks),
+    deleteWarningSeconds: data.deleteWarningSeconds !== undefined ? Number(data.deleteWarningSeconds) : (current.deleteWarningSeconds ?? DEFAULT_MEDIA_CHANNEL.deleteWarningSeconds),
+    autoThread: data.autoThread !== undefined ? Boolean(data.autoThread) : (current.autoThread ?? DEFAULT_MEDIA_CHANNEL.autoThread),
+    autoReactions: data.autoReactions !== undefined ? data.autoReactions : (current.autoReactions ?? DEFAULT_MEDIA_CHANNEL.autoReactions),
+    exemptRoleIds: data.exemptRoleIds !== undefined ? data.exemptRoleIds : (current.exemptRoleIds ?? DEFAULT_MEDIA_CHANNEL.exemptRoleIds),
+    updatedAt: new Date(),
+  };
+
+  mediaChannelsCache.set(key, record);
+
+  const db = getPool();
+  if (!db) return record;
+
+  await ensureTable(db);
+  try {
+    await db.query(
+      `
+      INSERT INTO "MediaChannel" (
+        "id", "guildId", "channelId", "allowedType", "allowLinks",
+        "deleteWarningSeconds", "autoThread", "autoReactions", "exemptRoleIds", "updatedAt"
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, NOW())
+      ON CONFLICT ("id") DO UPDATE SET
+        "allowedType" = EXCLUDED."allowedType",
+        "allowLinks" = EXCLUDED."allowLinks",
+        "deleteWarningSeconds" = EXCLUDED."deleteWarningSeconds",
+        "autoThread" = EXCLUDED."autoThread",
+        "autoReactions" = EXCLUDED."autoReactions",
+        "exemptRoleIds" = EXCLUDED."exemptRoleIds",
+        "updatedAt" = NOW()
+    `,
+      [
+        key,
+        guildId,
+        channelId,
+        record.allowedType,
+        record.allowLinks,
+        record.deleteWarningSeconds,
+        record.autoThread,
+        record.autoReactions,
+        record.exemptRoleIds,
+      ]
+    );
+    return record;
+  } catch (err) {
+    console.error('[DB] saveMediaChannel hata:', err.message);
+    return record;
+  }
+}
+
+async function deleteMediaChannel(guildId, channelId) {
+  if (!guildId || !channelId) return false;
+  const key = `${guildId}_${channelId}`;
+  mediaChannelsCache.delete(key);
+
+  const db = getPool();
+  if (!db) return true;
+
+  await ensureTable(db);
+  try {
+    await db.query('DELETE FROM "MediaChannel" WHERE "guildId" = $1 AND "channelId" = $2', [guildId, channelId]);
+    return true;
+  } catch (err) {
+    console.error('[DB] deleteMediaChannel hata:', err.message);
+    return false;
+  }
+}
+
+async function getAllActiveMediaChannels() {
+  const db = getPool();
+  if (!db) {
+    return Array.from(mediaChannelsCache.values());
+  }
+
+  await ensureTable(db);
+  try {
+    const res = await db.query('SELECT * FROM "MediaChannel"');
+    return res.rows;
+  } catch (err) {
+    console.warn('[DB] getAllActiveMediaChannels hata:', err.message);
+    return Array.from(mediaChannelsCache.values());
+  }
+}
+
+// ----------------------------------------------------
+// ÇEKİLİŞ (GIVEAWAY) CRUD
+// ----------------------------------------------------
+const giveawayMemoryCache = new Map();
+
+function normalizeGiveawayRow(row) {
+  if (!row) return null;
+  return {
+    ...row,
+    winnerCount: Math.max(1, Number(row.winnerCount) || 1),
+    minLevel: Math.max(0, Number(row.minLevel) || 0),
+    entryCost: Math.max(0, Number(row.entryCost) || 0),
+    entries: Array.isArray(row.entries) ? row.entries : [],
+    winners: Array.isArray(row.winners) ? row.winners : [],
+  };
+}
+
+async function getGiveaways(guildId) {
+  if (!guildId) return [];
+  const db = getPool();
+  if (!db) {
+    return Array.from(giveawayMemoryCache.values())
+      .filter((g) => g.guildId === guildId)
+      .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+  }
+
+  await ensureTable(db);
+  try {
+    const res = await db.query(
+      'SELECT * FROM "Giveaway" WHERE "guildId" = $1 ORDER BY "createdAt" DESC',
+      [guildId]
+    );
+    return res.rows.map(normalizeGiveawayRow);
+  } catch (err) {
+    console.warn('[DB] getGiveaways hata:', err.message);
+    return Array.from(giveawayMemoryCache.values()).filter((g) => g.guildId === guildId);
+  }
+}
+
+async function getGiveawayById(id) {
+  if (!id) return null;
+  const db = getPool();
+  if (!db) {
+    return giveawayMemoryCache.get(id) || null;
+  }
+
+  await ensureTable(db);
+  try {
+    const res = await db.query('SELECT * FROM "Giveaway" WHERE "id" = $1 LIMIT 1', [id]);
+    return res.rows[0] ? normalizeGiveawayRow(res.rows[0]) : null;
+  } catch (err) {
+    console.warn('[DB] getGiveawayById hata:', err.message);
+    return giveawayMemoryCache.get(id) || null;
+  }
+}
+
+async function getExpiredActiveGiveaways() {
+  const db = getPool();
+  const now = new Date();
+  if (!db) {
+    return Array.from(giveawayMemoryCache.values()).filter(
+      (g) => g.status === 'ACTIVE' && new Date(g.endAt) <= now
+    );
+  }
+
+  await ensureTable(db);
+  try {
+    const res = await db.query(
+      'SELECT * FROM "Giveaway" WHERE "status" = \'ACTIVE\' AND "endAt" <= NOW()'
+    );
+    return res.rows.map(normalizeGiveawayRow);
+  } catch (err) {
+    console.warn('[DB] getExpiredActiveGiveaways hata:', err.message);
+    return [];
+  }
+}
+
+async function saveGiveaway(data) {
+  if (!data || !data.guildId) return null;
+  const id = data.id || `gw_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+  const normalized = {
+    id,
+    guildId: data.guildId,
+    channelId: data.channelId,
+    messageId: data.messageId || null,
+    prize: String(data.prize || 'Ödül'),
+    description: String(data.description || ''),
+    winnerCount: Math.max(1, Number(data.winnerCount) || 1),
+    endAt: data.endAt instanceof Date ? data.endAt : new Date(data.endAt),
+    status: data.status || 'ACTIVE',
+    hostUserId: data.hostUserId || null,
+    requiredRoleId: data.requiredRoleId || null,
+    minLevel: Math.max(0, Number(data.minLevel) || 0),
+    entryCost: Math.max(0, Number(data.entryCost) || 0),
+    entries: Array.isArray(data.entries) ? data.entries : [],
+    winners: Array.isArray(data.winners) ? data.winners : [],
+    createdAt: data.createdAt ? new Date(data.createdAt) : new Date(),
+    updatedAt: new Date(),
+  };
+
+  giveawayMemoryCache.set(id, normalized);
+
+  const db = getPool();
+  if (db) {
+    await ensureTable(db);
+    try {
+      await db.query(
+        `
+        INSERT INTO "Giveaway" (
+          "id", "guildId", "channelId", "messageId", "prize", "description",
+          "winnerCount", "endAt", "status", "hostUserId", "requiredRoleId",
+          "minLevel", "entryCost", "entries", "winners", "createdAt", "updatedAt"
+        ) VALUES (
+          $1, $2, $3, $4, $5, $6,
+          $7, $8, $9, $10, $11,
+          $12, $13, $14, $15, $16, NOW()
+        )
+        ON CONFLICT ("id") DO UPDATE SET
+          "channelId" = EXCLUDED."channelId",
+          "messageId" = EXCLUDED."messageId",
+          "prize" = EXCLUDED."prize",
+          "description" = EXCLUDED."description",
+          "winnerCount" = EXCLUDED."winnerCount",
+          "endAt" = EXCLUDED."endAt",
+          "status" = EXCLUDED."status",
+          "hostUserId" = EXCLUDED."hostUserId",
+          "requiredRoleId" = EXCLUDED."requiredRoleId",
+          "minLevel" = EXCLUDED."minLevel",
+          "entryCost" = EXCLUDED."entryCost",
+          "entries" = EXCLUDED."entries",
+          "winners" = EXCLUDED."winners",
+          "updatedAt" = NOW()
+      `,
+        [
+          normalized.id,
+          normalized.guildId,
+          normalized.channelId,
+          normalized.messageId,
+          normalized.prize,
+          normalized.description,
+          normalized.winnerCount,
+          normalized.endAt,
+          normalized.status,
+          normalized.hostUserId,
+          normalized.requiredRoleId,
+          normalized.minLevel,
+          normalized.entryCost,
+          JSON.stringify(normalized.entries),
+          JSON.stringify(normalized.winners),
+          normalized.createdAt,
+        ]
+      );
+    } catch (err) {
+      console.warn('[DB] saveGiveaway hata:', err.message);
+    }
+  }
+
+  return normalized;
+}
+
+async function deleteGiveaway(guildId, id) {
+  if (!id) return false;
+  giveawayMemoryCache.delete(id);
+  const db = getPool();
+  if (!db) return true;
+
+  await ensureTable(db);
+  try {
+    await db.query('DELETE FROM "Giveaway" WHERE "id" = $1 AND "guildId" = $2', [id, guildId]);
+    return true;
+  } catch (err) {
+    console.warn('[DB] deleteGiveaway hata:', err.message);
+    return false;
+  }
+}
+
+// ----------------------------------------------------
+// CANLI YAYIN & VİDEO BİLDİRİMLERİ CRUD
+// ----------------------------------------------------
+const streamNotifMemoryCache = new Map();
+
+async function getStreamNotifications(guildId) {
+  if (!guildId) return [];
+  const db = getPool();
+  if (!db) {
+    return Array.from(streamNotifMemoryCache.values())
+      .filter((s) => s.guildId === guildId)
+      .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+  }
+
+  await ensureTable(db);
+  try {
+    const res = await db.query(
+      'SELECT * FROM "StreamNotification" WHERE "guildId" = $1 ORDER BY "createdAt" DESC',
+      [guildId]
+    );
+    return res.rows;
+  } catch (err) {
+    console.warn('[DB] getStreamNotifications hata:', err.message);
+    return Array.from(streamNotifMemoryCache.values()).filter((s) => s.guildId === guildId);
+  }
+}
+
+async function getAllEnabledStreamNotifications() {
+  const db = getPool();
+  if (!db) {
+    return Array.from(streamNotifMemoryCache.values()).filter((s) => s.enabled !== false);
+  }
+
+  await ensureTable(db);
+  try {
+    const res = await db.query('SELECT * FROM "StreamNotification" WHERE "enabled" = true');
+    return res.rows;
+  } catch (err) {
+    console.warn('[DB] getAllEnabledStreamNotifications hata:', err.message);
+    return [];
+  }
+}
+
+async function getStreamNotificationById(id) {
+  if (!id) return null;
+  const db = getPool();
+  if (!db) {
+    return streamNotifMemoryCache.get(id) || null;
+  }
+
+  await ensureTable(db);
+  try {
+    const res = await db.query(
+      'SELECT * FROM "StreamNotification" WHERE "id" = $1 LIMIT 1',
+      [id]
+    );
+    return res.rows[0] || null;
+  } catch (err) {
+    console.warn('[DB] getStreamNotificationById hata:', err.message);
+    return streamNotifMemoryCache.get(id) || null;
+  }
+}
+
+async function saveStreamNotification(data) {
+  if (!data || !data.guildId) return null;
+  const id = data.id || `str_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+  const normalized = {
+    id,
+    guildId: data.guildId,
+    channelId: data.channelId,
+    platform: String(data.platform || 'KICK').toUpperCase(),
+    username: String(data.username || '').trim(),
+    displayName: String(data.displayName || '').trim(),
+    mentionRoleId: String(data.mentionRoleId || ''),
+    customMessage:
+      data.customMessage ||
+      '🔴 **{yayinci}** şu an **{platform}** üzerinde yayında! Kaçırma!',
+    enabled: data.enabled !== undefined ? Boolean(data.enabled) : true,
+    isLive: Boolean(data.isLive),
+    lastNotifiedId: data.lastNotifiedId || null,
+    lastCheckedAt: data.lastCheckedAt ? new Date(data.lastCheckedAt) : null,
+    createdAt: data.createdAt ? new Date(data.createdAt) : new Date(),
+    updatedAt: new Date(),
+  };
+
+  streamNotifMemoryCache.set(id, normalized);
+
+  const db = getPool();
+  if (db) {
+    await ensureTable(db);
+    try {
+      await db.query(
+        `
+        INSERT INTO "StreamNotification" (
+          "id", "guildId", "channelId", "platform", "username", "displayName",
+          "mentionRoleId", "customMessage", "enabled", "isLive", "lastNotifiedId",
+          "lastCheckedAt", "createdAt", "updatedAt"
+        ) VALUES (
+          $1, $2, $3, $4, $5, $6,
+          $7, $8, $9, $10, $11,
+          $12, $13, NOW()
+        )
+        ON CONFLICT ("id") DO UPDATE SET
+          "channelId" = EXCLUDED."channelId",
+          "platform" = EXCLUDED."platform",
+          "username" = EXCLUDED."username",
+          "displayName" = EXCLUDED."displayName",
+          "mentionRoleId" = EXCLUDED."mentionRoleId",
+          "customMessage" = EXCLUDED."customMessage",
+          "enabled" = EXCLUDED."enabled",
+          "isLive" = EXCLUDED."isLive",
+          "lastNotifiedId" = EXCLUDED."lastNotifiedId",
+          "lastCheckedAt" = EXCLUDED."lastCheckedAt",
+          "updatedAt" = NOW()
+      `,
+        [
+          normalized.id,
+          normalized.guildId,
+          normalized.channelId,
+          normalized.platform,
+          normalized.username,
+          normalized.displayName,
+          normalized.mentionRoleId,
+          normalized.customMessage,
+          normalized.enabled,
+          normalized.isLive,
+          normalized.lastNotifiedId,
+          normalized.lastCheckedAt,
+          normalized.createdAt,
+        ]
+      );
+    } catch (err) {
+      console.warn('[DB] saveStreamNotification hata:', err.message);
+    }
+  }
+
+  return normalized;
+}
+
+async function deleteStreamNotification(guildId, id) {
+  if (!id) return false;
+  streamNotifMemoryCache.delete(id);
+  const db = getPool();
+  if (!db) return true;
+
+  await ensureTable(db);
+  try {
+    await db.query(
+      'DELETE FROM "StreamNotification" WHERE "id" = $1 AND "guildId" = $2',
+      [id, guildId]
+    );
+    return true;
+  } catch (err) {
+    console.warn('[DB] deleteStreamNotification hata:', err.message);
+    return false;
+  }
+}
+
+module.exports = {
+  getAiSettings,
+  saveAiSettings,
+  getUserAiMemory,
+  saveUserAiMemory,
+  listUserAiMemories,
+  deleteUserAiMemory,
+  DEFAULT_AI_PROMPT,
+
+  getTempVoiceSettings,
+  saveTempVoiceSettings,
+  getActiveTempChannel,
+  saveActiveTempChannel,
+  deleteActiveTempChannel,
+  updateTempChannelOwner,
+  getAllActiveTempChannels,
+  getLevelSettings,
+  saveLevelSettings,
+  getUserLevel,
+  addUserXp,
+  updateUserLevel,
+  getLevelLeaderboard,
+  setUserLevelOrXp,
+
+  getScheduledMessages,
+  getScheduledMessage,
+  saveScheduledMessage,
+  deleteScheduledMessage,
+  getAllActiveScheduledMessages,
+  updateScheduledMessageRun,
+  getEconomySettings,
+  saveEconomySettings,
+  getUserEconomy,
+  updateUserEconomy,
+  addWallet,
+  getEconomyLeaderboard,
+  transferMoney,
+  DEFAULT_JOBS,
+  DEFAULT_RINGS,
+  DEFAULT_INVESTMENTS,
+  DEFAULT_CHARMS,
+  DEFAULT_GAMES,
+  mergeDefaultGames,
+
+  getAutoRoleSettings,
+  saveAutoRoleSettings,
+  getWelcomeSettings,
+  saveWelcomeSettings,
+  getAutoResponders,
+  saveAutoResponders,
+  getCustomMessages,
+  saveCustomMessage,
+  deleteCustomMessage,
+  getModLogSettings,
+  saveModLogSettings,
+  getRegisterSettings,
+  saveRegisterSettings,
+  incrementStaffRegisterStat,
+  getStaffRegisterStat,
+  getClanTagSettings,
+  saveClanTagSettings,
+  getButtonRolePanels,
+  getButtonRolePanel,
+  saveButtonRolePanel,
+  deleteButtonRolePanel,
+  getUserCustomRole,
+  saveUserCustomRole,
+  deleteUserCustomRole,
+  getTicketSettings,
+  saveTicketSettings,
+  createTicketCase,
+  getTicketCase,
+  getTicketCaseByChannel,
+  getOpenTicketsByUser,
+  closeTicketCase,
+  getGuardSettings,
+  saveGuardSettings,
+
+  getInviteSettings,
+  saveInviteSettings,
+  getInviteMember,
+  recordInviteMember,
+  getUserInviteStats,
+  updateUserInviteStats,
+  setUserBonusInvites,
+  resetGuildInvites,
+  getInviteLeaderboard,
+
+  getMediaChannels,
+  getMediaChannel,
+  saveMediaChannel,
+  deleteMediaChannel,
+  getAllActiveMediaChannels,
+
+  getGiveaways,
+  getGiveawayById,
+  getExpiredActiveGiveaways,
+  saveGiveaway,
+  deleteGiveaway,
+
+  getStreamNotifications,
+  getAllEnabledStreamNotifications,
+  getStreamNotificationById,
+  saveStreamNotification,
+  deleteStreamNotification,
+
+  initDb,
+};
