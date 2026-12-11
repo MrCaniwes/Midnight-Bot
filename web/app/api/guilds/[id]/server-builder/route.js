@@ -43,6 +43,7 @@ export async function POST(request, { params }) {
           guildId,
           structure: body.structure,
           mode: body.mode || 'APPEND',
+          allowAdministrator: Boolean(body.allowAdministrator),
         }),
       });
 

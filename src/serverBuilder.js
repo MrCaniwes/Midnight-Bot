@@ -140,7 +140,7 @@ function validateGranularPermArray(arr, label) {
 /**
  * AI'dan veya kullanıcı şablonundan gelen sunucu yapısını katı kurallarla doğrular ve temizler.
  */
-function validateAndSanitizeServerStructure(raw) {
+function validateAndSanitizeServerStructure(raw, { allowAdministrator = false, stripDisallowedAdmin = false } = {}) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
     return { valid: false, error: 'Sunucu şablonu geçerli bir JSON nesnesi olmalıdır.' };
   }
@@ -201,6 +201,15 @@ function validateAndSanitizeServerStructure(raw) {
       for (const permKey of r.permissions) {
         if (typeof permKey !== 'string' || !Object.prototype.hasOwnProperty.call(PERMISSION_MAP, permKey)) {
           return { valid: false, error: `${roleName} rolünde geçersiz veya bilinmeyen izin anahtarı: ${String(permKey)}` };
+        }
+        if (permKey === 'Administrator' && !allowAdministrator) {
+          if (stripDisallowedAdmin) {
+            continue;
+          }
+          return {
+            valid: false,
+            error: `Güvenlik gereği "${roleName}" rolündeki "Administrator" izni varsayılan olarak engellenmiştir. Bu izni uygulamak için açık onay (allowAdministrator: true) gereklidir.`,
+          };
         }
         perms.push(permKey);
       }
@@ -431,7 +440,7 @@ Görevin, kullanıcının isteklerine göre modern, estetik, organize ve Türkç
   "serverName": "Örn: VALORANT TURKEY • TOPLULUK",
   "description": "Sunucunun kısa tanıtımı",
   "roles": [
-    { "name": "👑 Kurucu", "color": "#F1C40F", "hoist": true, "permissions": ["Administrator"] },
+    { "name": "👑 Kurucu", "color": "#F1C40F", "hoist": true, "permissions": ["ManageGuild", "ManageRoles", "ManageChannels"] },
     { "name": "🛡️ Yönetici", "color": "#E74C3C", "hoist": true },
     { "name": "⚔️ Moderatör", "color": "#3498DB", "hoist": true },
     { "name": "💎 VIP", "color": "#9B59B6", "hoist": true },
@@ -557,7 +566,10 @@ Kurallar:
     }
 
     const rawStructure = JSON.parse(jsonStr);
-    const validation = validateAndSanitizeServerStructure(rawStructure);
+    const validation = validateAndSanitizeServerStructure(rawStructure, {
+      allowAdministrator: false,
+      stripDisallowedAdmin: true,
+    });
     if (!validation.valid) {
       return { success: false, error: `Şablon şema doğrulamasından geçemedi: ${validation.error}` };
     }
@@ -572,12 +584,15 @@ Kurallar:
 /**
  * Hazırlanan veya düzenlenen sunucu şemasını Discord sunucusuna canlı uygular.
  */
-async function applyServerStructure({ client, guildId, structure, mode = 'APPEND' }) {
+async function applyServerStructure({ client, guildId, structure, mode = 'APPEND', allowAdministrator = false }) {
   if (!client || !guildId || !structure) {
     return { success: false, error: 'Eksik parametreler.' };
   }
 
-  const validation = validateAndSanitizeServerStructure(structure);
+  const validation = validateAndSanitizeServerStructure(structure, {
+    allowAdministrator: Boolean(allowAdministrator),
+    stripDisallowedAdmin: false,
+  });
   if (!validation.valid) {
     return { success: false, error: `Geçersiz sunucu şeması: ${validation.error}` };
   }
@@ -674,8 +689,11 @@ async function applyServerStructure({ client, guildId, structure, mode = 'APPEND
           const bitfieldList = [];
           for (const permKey of r.permissions) {
             if (PERMISSION_MAP[permKey]) {
-              // Administrator yetkisi sadece botta da Administrator varsa atanabilir
-              if (permKey === 'Administrator' && !me.permissions.has(PermissionsBitField.Flags.Administrator)) {
+              // Administrator yetkisi sadece açık onay ve botta Administrator varsa atanabilir
+              if (
+                permKey === 'Administrator' &&
+                (!allowAdministrator || !me.permissions.has(PermissionsBitField.Flags.Administrator))
+              ) {
                 continue;
               }
               bitfieldList.push(PERMISSION_MAP[permKey]);

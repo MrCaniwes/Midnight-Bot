@@ -115,6 +115,27 @@ function safeEqualStrings(a, b) {
   return crypto.timingSafeEqual(hashA, hashB);
 }
 
+const revokedSessions = new Map(); // jti -> expiresAtMs
+
+function pruneRevokedSessions() {
+  const now = Date.now();
+  for (const [jti, exp] of revokedSessions.entries()) {
+    if (!exp || exp <= now) {
+      revokedSessions.delete(jti);
+    }
+  }
+}
+
+async function isGuildMember(guild, userId) {
+  if (!guild || !userId) return false;
+  if (guild.ownerId === userId) return true;
+  if (guild.members?.cache?.has(userId) || guild.voiceStates?.cache?.has(userId)) {
+    return true;
+  }
+  const fetched = await guild.members?.fetch?.(userId).catch(() => null);
+  return Boolean(fetched);
+}
+
 async function hasGuildManageAccess(guild, userId) {
   if (!guild || !userId) return false;
   if (guild.ownerId === userId) return true;
@@ -465,35 +486,69 @@ function startApiServer(client, port = 4000) {
         return sendJson(res, 200, { guilds });
       }
 
+      if (req.method === 'POST' && pathname === '/api/auth/revoke') {
+        const body = await parseBody(req);
+        const { jti, exp } = body || {};
+        if (!jti || typeof jti !== 'string') {
+          return sendJson(res, 400, { error: 'jti gerekli.' });
+        }
+        pruneRevokedSessions();
+        const expiresAt = typeof exp === 'number' && exp > Date.now()
+          ? exp
+          : Date.now() + 1000 * 60 * 60 * 24 * 7;
+        revokedSessions.set(jti, expiresAt);
+        return sendJson(res, 200, { success: true });
+      }
+
+      if (req.method === 'GET' && pathname === '/api/auth/check-revoked') {
+        const jti = parsedUrl.searchParams.get('jti');
+        pruneRevokedSessions();
+        return sendJson(res, 200, { revoked: Boolean(jti && revokedSessions.has(jti)) });
+      }
+
       // 2. Aktif Sunucular ve Oynatıcı Durumu
       if (req.method === 'GET' && pathname === '/api/player/status') {
         const reqGuildId = parsedUrl.searchParams.get('guildId');
         const userId = parsedUrl.searchParams.get('userId');
-        const activeGuildIds = getAllActiveGuilds();
+        if (!userId) {
+          return sendJson(res, 401, { error: 'Oturum doğrulaması gerekli.' });
+        }
 
-        // Kullanıcının bulunduğu ses kanalını tespit et
-        let detectedVoice = null;
-        if (userId) {
-          for (const [gId, guild] of client.guilds.cache) {
-            const voiceState = guild.voiceStates.cache.get(userId);
-            if (voiceState && voiceState.channelId) {
-              const channel = guild.channels.cache.get(voiceState.channelId);
-              detectedVoice = {
-                guildId: guild.id,
-                guildName: guild.name,
-                channelId: voiceState.channelId,
-                channelName: channel ? channel.name : 'Ses Kanalı',
-              };
-              break;
-            }
+        const activeGuildIds = getAllActiveGuilds();
+        const accessibleGuilds = [];
+        for (const guild of client.guilds.cache.values()) {
+          if (await isGuildMember(guild, userId)) {
+            accessibleGuilds.push(guild);
           }
         }
 
+        // Kullanıcının bulunduğu ses kanalını yalnızca erişebildiği sunucularda tespit et
+        let detectedVoice = null;
+        for (const guild of accessibleGuilds) {
+          const voiceState = guild.voiceStates?.cache?.get(userId);
+          if (voiceState && voiceState.channelId) {
+            const channel = guild.channels?.cache?.get(voiceState.channelId);
+            detectedVoice = {
+              guildId: guild.id,
+              guildName: guild.name,
+              channelId: voiceState.channelId,
+              channelName: channel ? channel.name : 'Ses Kanalı',
+            };
+            break;
+          }
+        }
+
+        if (reqGuildId && !accessibleGuilds.some((g) => g.id === reqGuildId)) {
+          return sendJson(res, 403, { error: 'Bu sunucunun oynatıcısına erişim yetkiniz yok.' });
+        }
+
+        const accessibleActiveGuild = accessibleGuilds.find((g) => activeGuildIds.includes(g.id));
         const targetGuildId =
           reqGuildId ||
           (detectedVoice ? detectedVoice.guildId : null) ||
-          activeGuildIds[0] ||
-          client.guilds.cache.first()?.id;
+          accessibleActiveGuild?.id ||
+          accessibleGuilds[0]?.id ||
+          null;
 
         if (!targetGuildId) {
           return sendJson(res, 200, {
@@ -505,7 +560,7 @@ function startApiServer(client, port = 4000) {
         }
 
         const state = getGuildState(client, targetGuildId);
-        const availableGuilds = client.guilds.cache.map((g) => {
+        const availableGuilds = accessibleGuilds.map((g) => {
           const queue = getFullQueueState(g.id);
           return {
             id: g.id,
@@ -1378,11 +1433,17 @@ function startApiServer(client, port = 4000) {
       // 3.32t. AI Sunucu Mimarı Şablonunu Sunucuya Canlı Kurulum POST
       if (req.method === 'POST' && pathname === '/api/server-builder/apply') {
         const body = await parseBody(req);
-        const { guildId, structure, mode } = body;
+        const { guildId, structure, mode, allowAdministrator } = body;
         if (!guildId || !structure) {
           return sendJson(res, 400, { error: 'guildId ve structure gerekli.' });
         }
-        const result = await applyServerStructure({ client, guildId, structure, mode: mode || 'APPEND' });
+        const result = await applyServerStructure({
+          client,
+          guildId,
+          structure,
+          mode: mode || 'APPEND',
+          allowAdministrator: Boolean(allowAdministrator),
+        });
         if (!result.success) {
           return sendJson(res, 400, result);
         }
@@ -1554,13 +1615,53 @@ function startApiServer(client, port = 4000) {
       // 4. Oynatıcı Aksiyonları (Play / Pause / Skip / Volume / Loop / Shuffle / Clear)
       if (req.method === 'POST' && pathname === '/api/player/action') {
         const body = await parseBody(req);
-        const { action, guildId } = body;
+        const { action, guildId, userId } = body || {};
 
-        const targetGuildId =
-          guildId || getAllActiveGuilds()[0] || client.guilds.cache.first()?.id;
+        if (!userId) {
+          return sendJson(res, 401, { error: 'Kullanıcı doğrulaması gerekli.' });
+        }
+
+        let targetGuildId = guildId || null;
+        if (!targetGuildId) {
+          for (const g of client.guilds.cache.values()) {
+            const vs = g.voiceStates?.cache?.get(userId);
+            if (vs && vs.channelId) {
+              targetGuildId = g.id;
+              break;
+            }
+          }
+        }
 
         if (!targetGuildId) {
-          return sendJson(res, 400, { error: 'Geçerli bir sunucu bulunamadı.' });
+          return sendJson(res, 400, { error: 'Hedef sunucu belirtilmedi veya aktif bir ses kanalında değilsiniz.' });
+        }
+
+        const guild = client.guilds.cache.get(targetGuildId);
+        if (!guild) {
+          return sendJson(res, 404, { error: 'Sunucu bulunamadı.' });
+        }
+
+        if (!(await isGuildMember(guild, userId))) {
+          return sendJson(res, 403, { error: 'Bu sunucuya erişim yetkiniz yok.' });
+        }
+
+        const isAdmin = await hasGuildManageAccess(guild, userId);
+        const userVoiceChannelId = guild.voiceStates?.cache?.get(userId)?.channelId || null;
+        const botVoiceChannelId =
+          guild.members?.me?.voice?.channelId || getFullQueueState(targetGuildId)?.channelId || null;
+
+        if (!isAdmin) {
+          if (!userVoiceChannelId) {
+            return sendJson(res, 403, { error: 'Müzik oynatıcısını kontrol etmek için bir ses kanalında olmalısınız.' });
+          }
+          if (botVoiceChannelId && userVoiceChannelId !== botVoiceChannelId) {
+            return sendJson(res, 403, {
+              error: 'Bot başka bir ses kanalında aktif. Kontrol için botla aynı ses kanalında olmalısınız.',
+            });
+          }
+          if (action === 'play' && body.voiceChannelId && body.voiceChannelId !== userVoiceChannelId) {
+            return sendJson(res, 403, { error: 'Yalnızca bulunduğunuz ses kanalında müzik başlatabilirsiniz.' });
+          }
         }
 
         switch (action) {
@@ -1608,33 +1709,23 @@ function startApiServer(client, port = 4000) {
               return sendJson(res, 400, { error: 'Şarkı adı veya linki girilmedi.' });
             }
 
-            const guild = client.guilds.cache.get(targetGuildId);
-            if (!guild) {
-              return sendJson(res, 404, { error: 'Sunucu bulunamadı.' });
-            }
-
-            // Eğer ses kanalı ID'si verilmediyse mevcut bot kanalını veya ilk ses kanalını bul
-            let voiceChannel = voiceChannelId
-              ? guild.channels.cache.get(voiceChannelId)
-              : null;
-
-            if (!voiceChannel) {
-              const fullState = getFullQueueState(targetGuildId);
-              if (fullState?.channelId) {
-                voiceChannel = guild.channels.cache.get(fullState.channelId);
+            let voiceChannel = null;
+            if (!isAdmin) {
+              voiceChannel = guild.channels.cache.get(userVoiceChannelId);
+            } else {
+              voiceChannel = voiceChannelId ? guild.channels.cache.get(voiceChannelId) : null;
+              if (!voiceChannel) {
+                const fullState = getFullQueueState(targetGuildId);
+                if (fullState?.channelId) {
+                  voiceChannel = guild.channels.cache.get(fullState.channelId);
+                }
               }
-            }
-
-            if (!voiceChannel && body.userId) {
-              const vs = guild.voiceStates.cache.get(body.userId);
-              if (vs && vs.channelId) {
-                voiceChannel = guild.channels.cache.get(vs.channelId);
+              if (!voiceChannel && userVoiceChannelId) {
+                voiceChannel = guild.channels.cache.get(userVoiceChannelId);
               }
-            }
-
-            if (!voiceChannel) {
-              // Botun bağlı olduğu kanalı dene
-              voiceChannel = guild.members.me?.voice?.channel;
+              if (!voiceChannel) {
+                voiceChannel = guild.members.me?.voice?.channel;
+              }
             }
 
             if (!voiceChannel) {

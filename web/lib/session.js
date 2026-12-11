@@ -1,7 +1,49 @@
-const DEFAULT_SESSION_TTL_MS = 1000 * 60 * 60 * 24 * 30; // 30 gün
+const DEFAULT_SESSION_TTL_MS = 1000 * 60 * 60 * 24 * 7; // 7 gün
 const DEFAULT_OAUTH_STATE_TTL_MS = 1000 * 60 * 10; // 10 dakika
 const ALLOWED_REDIRECT_REGEX =
   /^\/($|dashboard(\/.*)?$|login$|player$|leaderboard(\/.*)?$|leadboard(\/.*)?$)/;
+
+const revokedJtiCache =
+  globalThis.__midnight_revoked_jtis || (globalThis.__midnight_revoked_jtis = new Map());
+
+function pruneLocalRevokedJtis() {
+  const now = Date.now();
+  for (const [jti, exp] of revokedJtiCache.entries()) {
+    if (!exp || exp <= now) {
+      revokedJtiCache.delete(jti);
+    }
+  }
+}
+
+export function markSessionRevokedLocally(jti, exp = Date.now() + DEFAULT_SESSION_TTL_MS) {
+  if (!jti || typeof jti !== 'string') return;
+  pruneLocalRevokedJtis();
+  revokedJtiCache.set(jti, typeof exp === 'number' && exp > Date.now() ? exp : Date.now() + DEFAULT_SESSION_TTL_MS);
+}
+
+async function checkRemoteRevoked(jti) {
+  const secret = process.env.BOT_API_SECRET;
+  const botApiUrl = process.env.BOT_API_URL;
+  if (!jti || !secret || !botApiUrl) return false;
+  try {
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer = controller ? setTimeout(() => controller.abort(), 1500) : null;
+    const res = await fetch(
+      `${botApiUrl}/api/auth/check-revoked?jti=${encodeURIComponent(jti)}`,
+      {
+        headers: { 'x-api-key': secret },
+        cache: 'no-store',
+        signal: controller?.signal,
+      }
+    );
+    if (timer) clearTimeout(timer);
+    if (!res.ok) return false;
+    const data = await res.json().catch(() => ({}));
+    return Boolean(data.revoked);
+  } catch {
+    return false;
+  }
+}
 
 function getSessionSecret() {
   const secret = process.env.SESSION_SECRET;
@@ -89,23 +131,39 @@ async function verifySignedPayload(token) {
   }
 }
 
+function generateJti() {
+  const bytes = new Uint8Array(16);
+  globalThis.crypto.getRandomValues(bytes);
+  return bytesToBase64Url(bytes);
+}
+
 export async function signSession(userObj, ttlMs = DEFAULT_SESSION_TTL_MS) {
   const now = Date.now();
   const payload = {
     ...userObj,
+    jti: userObj?.jti || generateJti(),
     iat: now,
     exp: now + ttlMs,
   };
   return signPayload(payload);
 }
 
-export async function verifySession(cookieValue) {
+export async function verifySession(cookieValue, { skipRemoteRevocationCheck = false } = {}) {
   const parsed = await verifySignedPayload(cookieValue);
   if (!parsed || !parsed.id) return null;
 
   const now = Date.now();
   if (typeof parsed.exp !== 'number' || parsed.exp <= now) return null;
   if (typeof parsed.iat !== 'number' || parsed.iat > now + 60_000) return null;
+
+  if (parsed.jti) {
+    pruneLocalRevokedJtis();
+    if (revokedJtiCache.has(parsed.jti)) return null;
+    if (!skipRemoteRevocationCheck && (await checkRemoteRevoked(parsed.jti))) {
+      markSessionRevokedLocally(parsed.jti, parsed.exp);
+      return null;
+    }
+  }
 
   return parsed;
 }

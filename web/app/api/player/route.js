@@ -6,20 +6,22 @@ import { botApiHeaders } from '@/lib/botFetch';
 const BOT_API_URL = process.env.BOT_API_URL || 'http://bot:4000';
 
 export async function GET(request) {
+  const cookieStore = cookies();
+  const session = cookieStore.get('midnight_user');
+  const user = await verifySession(session?.value);
+
+  if (!user || !user.id) {
+    return NextResponse.json(
+      { error: 'Müzik oynatıcısını görüntülemek için Discord ile giriş yapmalısınız.' },
+      { status: 401 }
+    );
+  }
+
   const { searchParams } = new URL(request.url);
   const action = searchParams.get('action') || searchParams.get('type') || 'status';
   const guildId = searchParams.get('guildId') || '';
   const q = searchParams.get('query') || searchParams.get('q') || '';
-  let userId = searchParams.get('userId') || '';
-
-  if (!userId) {
-    try {
-      const cookieStore = cookies();
-      const session = cookieStore.get('midnight_user');
-      const user = await verifySession(session?.value);
-      if (user?.id) userId = user.id;
-    } catch {}
-  }
+  const userId = user.id;
 
   try {
     let endpoint = `${BOT_API_URL}/api/player/status`;
@@ -28,9 +30,8 @@ export async function GET(request) {
     } else {
       const params = new URLSearchParams();
       if (guildId) params.append('guildId', guildId);
-      if (userId) params.append('userId', userId);
-      const queryStr = params.toString();
-      if (queryStr) endpoint += `?${queryStr}`;
+      params.append('userId', userId);
+      endpoint += `?${params.toString()}`;
     }
 
     const res = await fetch(endpoint, {
