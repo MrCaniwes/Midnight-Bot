@@ -1,4 +1,5 @@
 const http = require('node:http');
+const crypto = require('node:crypto');
 const logger = require('./logger');
 const { URL } = require('node:url');
 const {
@@ -102,6 +103,17 @@ const {
 
 const BOT_API_SECRET = process.env.BOT_API_SECRET || '';
 const ALLOWED_ORIGIN = process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000';
+
+function isWeakApiSecret(secret) {
+  return !secret || typeof secret !== 'string' || secret.length < 16 || /^change_me/i.test(secret);
+}
+
+function safeEqualStrings(a, b) {
+  if (typeof a !== 'string' || typeof b !== 'string') return false;
+  const hashA = crypto.createHash('sha256').update(a).digest();
+  const hashB = crypto.createHash('sha256').update(b).digest();
+  return crypto.timingSafeEqual(hashA, hashB);
+}
 
 async function hasGuildManageAccess(guild, userId) {
   if (!guild || !userId) return false;
@@ -371,6 +383,15 @@ function getGuildState(client, guildId) {
 }
 
 function startApiServer(client, port = 4000) {
+  if (isWeakApiSecret(BOT_API_SECRET)) {
+    const msg = 'BOT_API_SECRET eksik veya güvensiz (en az 16 karakter rastgele bir değer olmalı ve change_me ile başlamamalı).';
+    if (process.env.NODE_ENV === 'production') {
+      logger.error('API', `KRİTİK GÜVENLİK HATASI: ${msg}`);
+      throw new Error(msg);
+    }
+    logger.warn('API', `UYARI: ${msg} Geçerli bir BOT_API_SECRET ayarlanana kadar API istekleri reddedilecek.`);
+  }
+
   const server = http.createServer(async (req, res) => {
     // CORS preflight
     if (req.method === 'OPTIONS') {
@@ -383,11 +404,14 @@ function startApiServer(client, port = 4000) {
       return;
     }
 
-    if (BOT_API_SECRET) {
-      const incomingKey = req.headers['x-api-key'] || '';
-      if (incomingKey !== BOT_API_SECRET) {
-        return sendJson(res, 401, { error: 'Yetkisiz dahili API isteği.' });
-      }
+    if (isWeakApiSecret(BOT_API_SECRET)) {
+      return sendJson(res, 503, { error: 'Dahili API anahtarı yapılandırılmamış.' });
+    }
+    const incomingKey = Array.isArray(req.headers['x-api-key'])
+      ? req.headers['x-api-key'][0]
+      : req.headers['x-api-key'] || '';
+    if (!safeEqualStrings(incomingKey, BOT_API_SECRET)) {
+      return sendJson(res, 401, { error: 'Yetkisiz dahili API isteği.' });
     }
 
     const host = req.headers.host || 'localhost';

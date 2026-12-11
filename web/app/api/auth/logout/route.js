@@ -1,9 +1,10 @@
 import { NextResponse } from 'next/server';
+import { sanitizeRedirectPath } from '@/lib/session';
 
 export async function GET(request) {
   const { searchParams } = new URL(request.url);
   const redirectTarget = searchParams.get('redirect') || '/login';
-  const safeRedirect = redirectTarget.startsWith('/') ? redirectTarget : '/login';
+  const safeRedirect = sanitizeRedirectPath(redirectTarget, '/login');
 
   const host = request.headers.get('x-forwarded-host') || request.headers.get('host') || 'localhost:3000';
   const proto = request.headers.get('x-forwarded-proto') || (host.includes('localhost') ? 'http' : 'https');

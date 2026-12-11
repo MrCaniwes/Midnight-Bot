@@ -2963,45 +2963,96 @@ async function transferMoney(guildId, fromUserId, toUserId, amount) {
   if (!guildId || !fromUserId || !toUserId || fromUserId === toUserId) {
     return { success: false, error: 'Geçersiz transfer hedefi.' };
   }
-  const numAmount = Math.floor(Number(amount));
-  if (isNaN(numAmount) || numAmount <= 0) {
-    return { success: false, error: 'Transfer edilecek miktar pozitif bir sayı olmalıdır.' };
-  }
-
-  const sender = await getUserEconomy(guildId, fromUserId);
-  if (!sender || sender.wallet < numAmount) {
-    return { success: false, error: 'Cüzdanınızda transfer etmek için yeterli bakiye bulunmuyor.' };
+  const numAmount = Number(amount);
+  if (!Number.isSafeInteger(numAmount) || numAmount <= 0) {
+    return { success: false, error: 'Transfer edilecek miktar pozitif bir tam sayı olmalıdır.' };
   }
 
   const db = getPool();
   if (db) {
+    const ecoSettings = await getEconomySettings(guildId).catch(() => null);
+    const initialWallet = Number(ecoSettings?.startBalance ?? 1000);
+    const senderKey = `${guildId}_${fromUserId}`;
+    const receiverKey = `${guildId}_${toUserId}`;
     const client = await db.connect();
+
     try {
       await client.query('BEGIN');
+
       await client.query(`
-        UPDATE "UserEconomy" SET "wallet" = "wallet" - $1, "updatedAt" = NOW()
-        WHERE "guildId" = $2 AND "userId" = $3
+        INSERT INTO "UserEconomy" ("id", "guildId", "userId", "wallet", "bank", "inventory")
+        VALUES ($1, $2, $3, $4, 0, '[]'), ($5, $2, $6, $4, 0, '[]')
+        ON CONFLICT DO NOTHING
+      `, [senderKey, guildId, fromUserId, initialWallet, receiverKey, toUserId]);
+
+      await client.query(`
+        SELECT "userId", "wallet"
+        FROM "UserEconomy"
+        WHERE "guildId" = $1 AND "userId" = ANY($2)
+        ORDER BY "userId" ASC
+        FOR UPDATE
+      `, [guildId, [fromUserId, toUserId]]);
+
+      const deductRes = await client.query(`
+        UPDATE "UserEconomy"
+        SET "wallet" = "wallet" - $1, "updatedAt" = NOW()
+        WHERE "guildId" = $2 AND "userId" = $3 AND "wallet" >= $1
+        RETURNING "wallet"
       `, [numAmount, guildId, fromUserId]);
 
-      await client.query(`
-        UPDATE "UserEconomy" SET "wallet" = "wallet" + $1, "updatedAt" = NOW()
+      if (deductRes.rowCount !== 1) {
+        await client.query('ROLLBACK');
+        return { success: false, error: 'Cüzdanınızda transfer etmek için yeterli bakiye bulunmuyor.' };
+      }
+
+      const creditRes = await client.query(`
+        UPDATE "UserEconomy"
+        SET "wallet" = "wallet" + $1, "updatedAt" = NOW()
         WHERE "guildId" = $2 AND "userId" = $3
+        RETURNING "wallet"
       `, [numAmount, guildId, toUserId]);
 
+      if (creditRes.rowCount !== 1) {
+        await client.query('ROLLBACK');
+        return { success: false, error: 'Alıcı hesabı güncellenemedi.' };
+      }
+
       await client.query('COMMIT');
+
+      const senderWallet = Number(deductRes.rows[0].wallet);
+      const receiverWallet = Number(creditRes.rows[0].wallet);
+
+      const cachedSender = userEconomyMemoryCache.get(senderKey);
+      if (cachedSender) userEconomyMemoryCache.set(senderKey, { ...cachedSender, wallet: senderWallet });
+      const cachedReceiver = userEconomyMemoryCache.get(receiverKey);
+      if (cachedReceiver) userEconomyMemoryCache.set(receiverKey, { ...cachedReceiver, wallet: receiverWallet });
+
+      return { success: true, amount: numAmount, senderWallet, receiverWallet };
     } catch (err) {
-      await client.query('ROLLBACK');
+      await client.query('ROLLBACK').catch(() => {});
       return { success: false, error: 'Transfer işlemi sırasında veritabanı hatası oluştu.' };
     } finally {
       client.release();
     }
   } else {
-    sender.wallet -= numAmount;
+    const senderKey = `${guildId}_${fromUserId}`;
+    const receiverKey = `${guildId}_${toUserId}`;
+    const sender = await getUserEconomy(guildId, fromUserId);
+    if (!sender || sender.wallet < numAmount) {
+      return { success: false, error: 'Cüzdanınızda transfer etmek için yeterli bakiye bulunmuyor.' };
+    }
     const receiver = await getUserEconomy(guildId, toUserId);
+    sender.wallet -= numAmount;
     receiver.wallet += numAmount;
+    userEconomyMemoryCache.set(senderKey, sender);
+    userEconomyMemoryCache.set(receiverKey, receiver);
+    return {
+      success: true,
+      amount: numAmount,
+      senderWallet: sender.wallet,
+      receiverWallet: receiver.wallet,
+    };
   }
-
-  return { success: true, amount: numAmount };
 }
 
 // ==========================================

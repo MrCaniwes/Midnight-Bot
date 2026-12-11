@@ -86,6 +86,328 @@ const CHANNEL_GRANULAR_PERM_KEYS = [
   'MuteMembers',
   'MoveMembers',
 ];
+const CHANNEL_GRANULAR_PERM_SET = new Set(CHANNEL_GRANULAR_PERM_KEYS);
+
+const BUILDER_LIMITS = {
+  MAX_ROLES: 50,
+  MAX_CATEGORIES: 30,
+  MAX_CHANNELS_PER_CATEGORY: 50,
+  MAX_TOTAL_CHANNELS: 150,
+  MAX_OVERRIDES_PER_CHANNEL: 50,
+  MAX_NAME_LENGTH: 100,
+  MAX_TOPIC_LENGTH: 1024,
+  MAX_DESCRIPTION_LENGTH: 500,
+};
+
+function sanitizeStringArray(arr, maxLen = BUILDER_LIMITS.MAX_OVERRIDES_PER_CHANNEL, maxItemLen = BUILDER_LIMITS.MAX_NAME_LENGTH, label = 'Liste') {
+  if (arr === undefined) return { valid: true, items: [] };
+  if (!Array.isArray(arr)) {
+    return { valid: false, error: `${label} alanı bir dizi olmalıdır.` };
+  }
+  if (arr.length > maxLen) {
+    return { valid: false, error: `${label} en fazla ${maxLen} öğe içerebilir.` };
+  }
+  const items = [];
+  for (const val of arr) {
+    if (typeof val !== 'string') {
+      return { valid: false, error: `${label} içindeki tüm öğeler metin olmalıdır.` };
+    }
+    const trimmed = val.trim();
+    if (!trimmed) continue;
+    if (trimmed.length > maxItemLen) {
+      return { valid: false, error: `${label} içindeki bir öğe ${maxItemLen} karakteri aşamaz.` };
+    }
+    items.push(trimmed);
+  }
+  return { valid: true, items };
+}
+
+function validateGranularPermArray(arr, label) {
+  if (arr === undefined) return { valid: true, items: [] };
+  if (!Array.isArray(arr)) {
+    return { valid: false, error: `${label} bir dizi olmalıdır.` };
+  }
+  const clean = [];
+  for (const key of arr) {
+    if (typeof key !== 'string' || !CHANNEL_GRANULAR_PERM_SET.has(key)) {
+      return { valid: false, error: `${label} içinde geçersiz veya izin verilmeyen kanal izni: ${String(key)}` };
+    }
+    clean.push(key);
+  }
+  return { valid: true, items: clean };
+}
+
+/**
+ * AI'dan veya kullanıcı şablonundan gelen sunucu yapısını katı kurallarla doğrular ve temizler.
+ */
+function validateAndSanitizeServerStructure(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return { valid: false, error: 'Sunucu şablonu geçerli bir JSON nesnesi olmalıdır.' };
+  }
+
+  let serverName = 'Yeni Discord Sunucusu';
+  if (raw.serverName !== undefined) {
+    if (typeof raw.serverName !== 'string') {
+      return { valid: false, error: 'serverName metin olmalıdır.' };
+    }
+    const trimmedName = raw.serverName.trim();
+    if (trimmedName.length > BUILDER_LIMITS.MAX_NAME_LENGTH) {
+      return { valid: false, error: `serverName en fazla ${BUILDER_LIMITS.MAX_NAME_LENGTH} karakter olabilir.` };
+    }
+    if (trimmedName) serverName = trimmedName;
+  }
+
+  let description = '';
+  if (raw.description !== undefined) {
+    if (typeof raw.description !== 'string') {
+      return { valid: false, error: 'description metin olmalıdır.' };
+    }
+    description = raw.description.trim().slice(0, BUILDER_LIMITS.MAX_DESCRIPTION_LENGTH);
+  }
+
+  // Roller doğrulama
+  const rawRoles = raw.roles === undefined ? [] : raw.roles;
+  if (!Array.isArray(rawRoles)) {
+    return { valid: false, error: 'roles alanı bir dizi olmalıdır.' };
+  }
+  if (rawRoles.length > BUILDER_LIMITS.MAX_ROLES) {
+    return { valid: false, error: `En fazla ${BUILDER_LIMITS.MAX_ROLES} rol tanımlanabilir.` };
+  }
+
+  const sanitizedRoles = [];
+  for (let i = 0; i < rawRoles.length; i++) {
+    const r = rawRoles[i];
+    if (!r || typeof r !== 'object' || Array.isArray(r)) {
+      return { valid: false, error: `roles[${i}] geçerli bir nesne olmalıdır.` };
+    }
+    if (typeof r.name !== 'string' || !r.name.trim()) {
+      return { valid: false, error: `roles[${i}].name boş olmayan bir metin olmalıdır.` };
+    }
+    const roleName = r.name.trim();
+    if (roleName.length > BUILDER_LIMITS.MAX_NAME_LENGTH) {
+      return { valid: false, error: `Rol adı ${BUILDER_LIMITS.MAX_NAME_LENGTH} karakteri aşamaz (${roleName}).` };
+    }
+
+    let color = '#99AAB5';
+    if (typeof r.color === 'string' && /^#[0-9A-Fa-f]{6}$/.test(r.color.trim())) {
+      color = r.color.trim();
+    }
+
+    const perms = [];
+    if (r.permissions !== undefined) {
+      if (!Array.isArray(r.permissions)) {
+        return { valid: false, error: `${roleName} rolünün permissions alanı dizi olmalıdır.` };
+      }
+      for (const permKey of r.permissions) {
+        if (typeof permKey !== 'string' || !Object.prototype.hasOwnProperty.call(PERMISSION_MAP, permKey)) {
+          return { valid: false, error: `${roleName} rolünde geçersiz veya bilinmeyen izin anahtarı: ${String(permKey)}` };
+        }
+        perms.push(permKey);
+      }
+    }
+
+    const cleanRole = {
+      name: roleName,
+      color,
+      hoist: Boolean(r.hoist),
+      mentionable: Boolean(r.mentionable),
+      permissions: perms,
+    };
+    if (typeof r.id === 'string' && r.id.trim()) {
+      cleanRole.id = r.id.trim();
+    }
+    sanitizedRoles.push(cleanRole);
+  }
+
+  // Kategoriler & Kanallar doğrulama
+  const rawCategories = raw.categories === undefined ? [] : raw.categories;
+  if (!Array.isArray(rawCategories)) {
+    return { valid: false, error: 'categories alanı bir dizi olmalıdır.' };
+  }
+  if (rawCategories.length > BUILDER_LIMITS.MAX_CATEGORIES) {
+    return { valid: false, error: `En fazla ${BUILDER_LIMITS.MAX_CATEGORIES} kategori tanımlanabilir.` };
+  }
+
+  let totalChannels = 0;
+  const sanitizedCategories = [];
+
+  for (let cIdx = 0; cIdx < rawCategories.length; cIdx++) {
+    const cat = rawCategories[cIdx];
+    if (!cat || typeof cat !== 'object' || Array.isArray(cat)) {
+      return { valid: false, error: `categories[${cIdx}] geçerli bir nesne olmalıdır.` };
+    }
+    if (typeof cat.name !== 'string' || !cat.name.trim()) {
+      return { valid: false, error: `categories[${cIdx}].name boş olmayan bir metin olmalıdır.` };
+    }
+    const catName = cat.name.trim();
+    if (catName.length > BUILDER_LIMITS.MAX_NAME_LENGTH) {
+      return { valid: false, error: `Kategori adı ${BUILDER_LIMITS.MAX_NAME_LENGTH} karakteri aşamaz (${catName}).` };
+    }
+
+    const catAllowed = sanitizeStringArray(cat.allowedRoles, BUILDER_LIMITS.MAX_OVERRIDES_PER_CHANNEL, BUILDER_LIMITS.MAX_NAME_LENGTH, `${catName}.allowedRoles`);
+    if (!catAllowed.valid) return catAllowed;
+    const catDenied = sanitizeStringArray(cat.deniedRoles, BUILDER_LIMITS.MAX_OVERRIDES_PER_CHANNEL, BUILDER_LIMITS.MAX_NAME_LENGTH, `${catName}.deniedRoles`);
+    if (!catDenied.valid) return catDenied;
+
+    const rawChannels = cat.channels === undefined ? [] : cat.channels;
+    if (!Array.isArray(rawChannels)) {
+      return { valid: false, error: `${catName}.channels alanı bir dizi olmalıdır.` };
+    }
+    if (rawChannels.length > BUILDER_LIMITS.MAX_CHANNELS_PER_CATEGORY) {
+      return { valid: false, error: `${catName} kategorisinde en fazla ${BUILDER_LIMITS.MAX_CHANNELS_PER_CATEGORY} kanal bulunabilir.` };
+    }
+    totalChannels += rawChannels.length;
+    if (totalChannels > BUILDER_LIMITS.MAX_TOTAL_CHANNELS) {
+      return { valid: false, error: `Toplam kanal sayısı en fazla ${BUILDER_LIMITS.MAX_TOTAL_CHANNELS} olabilir.` };
+    }
+
+    const sanitizedChannels = [];
+    for (let chIdx = 0; chIdx < rawChannels.length; chIdx++) {
+      const ch = rawChannels[chIdx];
+      if (!ch || typeof ch !== 'object' || Array.isArray(ch)) {
+        return { valid: false, error: `${catName}.channels[${chIdx}] geçerli bir nesne olmalıdır.` };
+      }
+      if (typeof ch.name !== 'string' || !ch.name.trim()) {
+        return { valid: false, error: `${catName}.channels[${chIdx}].name boş olmayan bir metin olmalıdır.` };
+      }
+      const chName = ch.name.trim();
+      if (chName.length > BUILDER_LIMITS.MAX_NAME_LENGTH) {
+        return { valid: false, error: `Kanal adı ${BUILDER_LIMITS.MAX_NAME_LENGTH} karakteri aşamaz (${chName}).` };
+      }
+
+      let normalizedType = 'GUILD_TEXT';
+      if (ch.type !== undefined) {
+        if (ch.type === 'GUILD_TEXT' || ch.type === 'text' || ch.type === 0) {
+          normalizedType = 'GUILD_TEXT';
+        } else if (ch.type === 'GUILD_VOICE' || ch.type === 'voice' || ch.type === 2) {
+          normalizedType = 'GUILD_VOICE';
+        } else {
+          return { valid: false, error: `${chName} kanalında geçersiz kanal tipi: ${String(ch.type)}` };
+        }
+      }
+
+      let topic = '';
+      if (ch.topic !== undefined) {
+        if (typeof ch.topic !== 'string') {
+          return { valid: false, error: `${chName}.topic metin olmalıdır.` };
+        }
+        topic = ch.topic.trim().slice(0, BUILDER_LIMITS.MAX_TOPIC_LENGTH);
+      }
+
+      let userLimit;
+      if (ch.userLimit !== undefined) {
+        const parsedLimit = Number(ch.userLimit);
+        if (!Number.isFinite(parsedLimit)) {
+          return { valid: false, error: `${chName}.userLimit sayı olmalıdır.` };
+        }
+        userLimit = Math.max(0, Math.min(99, Math.trunc(parsedLimit)));
+      }
+
+      let slowmode;
+      if (ch.slowmode !== undefined) {
+        const parsedSlow = Number(ch.slowmode);
+        if (!Number.isFinite(parsedSlow)) {
+          return { valid: false, error: `${chName}.slowmode sayı olmalıdır.` };
+        }
+        slowmode = Math.max(0, Math.min(21600, Math.trunc(parsedSlow)));
+      }
+
+      const chAllowed = sanitizeStringArray(ch.allowedRoles, BUILDER_LIMITS.MAX_OVERRIDES_PER_CHANNEL, BUILDER_LIMITS.MAX_NAME_LENGTH, `${chName}.allowedRoles`);
+      if (!chAllowed.valid) return chAllowed;
+      const chDenied = sanitizeStringArray(ch.deniedRoles, BUILDER_LIMITS.MAX_OVERRIDES_PER_CHANNEL, BUILDER_LIMITS.MAX_NAME_LENGTH, `${chName}.deniedRoles`);
+      if (!chDenied.valid) return chDenied;
+
+      const sanitizedRoleOverrides = {};
+      if (ch.roleOverrides !== undefined) {
+        if (!ch.roleOverrides || typeof ch.roleOverrides !== 'object' || Array.isArray(ch.roleOverrides)) {
+          return { valid: false, error: `${chName}.roleOverrides geçerli bir nesne olmalıdır.` };
+        }
+        const entries = Object.entries(ch.roleOverrides);
+        if (entries.length > BUILDER_LIMITS.MAX_OVERRIDES_PER_CHANNEL) {
+          return { valid: false, error: `${chName} kanalında en fazla ${BUILDER_LIMITS.MAX_OVERRIDES_PER_CHANNEL} rol izni geçersiz kılma kuralı olabilir.` };
+        }
+        for (const [roleKey, permObj] of entries) {
+          const cleanRoleKey = String(roleKey || '').trim();
+          if (!cleanRoleKey || cleanRoleKey.length > BUILDER_LIMITS.MAX_NAME_LENGTH) {
+            return { valid: false, error: `${chName}.roleOverrides içinde geçersiz rol anahtarı.` };
+          }
+          if (!permObj || typeof permObj !== 'object' || Array.isArray(permObj)) {
+            return { valid: false, error: `${chName}.roleOverrides[${cleanRoleKey}] nesne olmalıdır.` };
+          }
+          const allowCheck = validateGranularPermArray(permObj.allow, `${chName}.roleOverrides[${cleanRoleKey}].allow`);
+          if (!allowCheck.valid) return allowCheck;
+          const denyCheck = validateGranularPermArray(permObj.deny, `${chName}.roleOverrides[${cleanRoleKey}].deny`);
+          if (!denyCheck.valid) return denyCheck;
+
+          sanitizedRoleOverrides[cleanRoleKey] = {
+            allow: allowCheck.items,
+            deny: denyCheck.items,
+          };
+        }
+      }
+
+      if (ch.permissionOverrides !== undefined) {
+        if (!Array.isArray(ch.permissionOverrides)) {
+          return { valid: false, error: `${chName}.permissionOverrides bir dizi olmalıdır.` };
+        }
+        if (ch.permissionOverrides.length > BUILDER_LIMITS.MAX_OVERRIDES_PER_CHANNEL) {
+          return { valid: false, error: `${chName} kanalında en fazla ${BUILDER_LIMITS.MAX_OVERRIDES_PER_CHANNEL} permissionOverrides olabilir.` };
+        }
+        for (const ov of ch.permissionOverrides) {
+          if (!ov || typeof ov !== 'object' || typeof ov.role !== 'string' || !ov.role.trim()) {
+            return { valid: false, error: `${chName}.permissionOverrides öğelerinde geçerli role alanı gereklidir.` };
+          }
+          const allowCheck = validateGranularPermArray(ov.allow, `${chName}.permissionOverrides[${ov.role}].allow`);
+          if (!allowCheck.valid) return allowCheck;
+          const denyCheck = validateGranularPermArray(ov.deny, `${chName}.permissionOverrides[${ov.role}].deny`);
+          if (!denyCheck.valid) return denyCheck;
+
+          sanitizedRoleOverrides[ov.role.trim()] = {
+            allow: allowCheck.items,
+            deny: denyCheck.items,
+          };
+        }
+      }
+
+      const cleanChannel = {
+        name: chName,
+        type: normalizedType,
+        topic,
+      };
+      if (typeof ch.id === 'string' && ch.id.trim()) cleanChannel.id = ch.id.trim();
+      if (userLimit !== undefined) cleanChannel.userLimit = userLimit;
+      if (slowmode !== undefined) cleanChannel.slowmode = slowmode;
+      if (ch.isPrivate !== undefined) cleanChannel.isPrivate = Boolean(ch.isPrivate);
+      if (ch.readOnly !== undefined) cleanChannel.readOnly = Boolean(ch.readOnly);
+      if (ch.allowStream !== undefined) cleanChannel.allowStream = Boolean(ch.allowStream);
+      if (chAllowed.items.length > 0) cleanChannel.allowedRoles = chAllowed.items;
+      if (chDenied.items.length > 0) cleanChannel.deniedRoles = chDenied.items;
+      if (Object.keys(sanitizedRoleOverrides).length > 0) cleanChannel.roleOverrides = sanitizedRoleOverrides;
+
+      sanitizedChannels.push(cleanChannel);
+    }
+
+    const cleanCat = {
+      name: catName,
+      channels: sanitizedChannels,
+    };
+    if (typeof cat.id === 'string' && cat.id.trim()) cleanCat.id = cat.id.trim();
+    if (catAllowed.items.length > 0) cleanCat.allowedRoles = catAllowed.items;
+    if (catDenied.items.length > 0) cleanCat.deniedRoles = catDenied.items;
+    sanitizedCategories.push(cleanCat);
+  }
+
+  return {
+    valid: true,
+    structure: {
+      serverName,
+      description,
+      roles: sanitizedRoles,
+      categories: sanitizedCategories,
+    },
+  };
+}
+
 const logger = require('./logger');
 
 const AI_BASE_URL = process.env.AI_BASE_URL || 'https://9router.mrcaniwes.store/v1';
@@ -234,14 +556,13 @@ Kurallar:
       }
     }
 
-    const structure = JSON.parse(jsonStr);
+    const rawStructure = JSON.parse(jsonStr);
+    const validation = validateAndSanitizeServerStructure(rawStructure);
+    if (!validation.valid) {
+      return { success: false, error: `Şablon şema doğrulamasından geçemedi: ${validation.error}` };
+    }
 
-    // Temel doğrulama
-    if (!structure.serverName) structure.serverName = 'Yeni Discord Sunucusu';
-    if (!Array.isArray(structure.roles)) structure.roles = [];
-    if (!Array.isArray(structure.categories)) structure.categories = [];
-
-    return { success: true, structure };
+    return { success: true, structure: validation.structure };
   } catch (err) {
     logger.error('SERVER_BUILDER', `AI Şablon Üretim Hatası: ${err.message}`);
     return { success: false, error: 'Yapay zeka şablon oluştururken bir hata oluştu: ' + err.message };
@@ -255,6 +576,12 @@ async function applyServerStructure({ client, guildId, structure, mode = 'APPEND
   if (!client || !guildId || !structure) {
     return { success: false, error: 'Eksik parametreler.' };
   }
+
+  const validation = validateAndSanitizeServerStructure(structure);
+  if (!validation.valid) {
+    return { success: false, error: `Geçersiz sunucu şeması: ${validation.error}` };
+  }
+  structure = validation.structure;
 
   const guild = client.guilds.cache.get(guildId) || (await client.guilds.fetch(guildId).catch(() => null));
   if (!guild) {
@@ -899,4 +1226,5 @@ module.exports = {
   generateServerTemplate,
   applyServerStructure,
   fetchCurrentServerStructure,
+  validateAndSanitizeServerStructure,
 };

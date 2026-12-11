@@ -1,20 +1,39 @@
 import { NextResponse } from 'next/server';
-import { signSession } from '@/lib/session';
+import { signSession, verifyOAuthState, sanitizeRedirectPath } from '@/lib/session';
+
+function redirectAndClearOAuthState(url) {
+  const response = NextResponse.redirect(url);
+  response.cookies.set('midnight_oauth_state', '', {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === 'production',
+    sameSite: 'lax',
+    path: '/api/auth/callback',
+    maxAge: 0,
+  });
+  return response;
+}
 
 export async function GET(request) {
   const { searchParams } = new URL(request.url);
   const code = searchParams.get('code');
   const error = searchParams.get('error');
   const state = searchParams.get('state');
-  const targetUrl = (state && state.startsWith('/')) ? state : '/dashboard';
+  const stateCookie = request.cookies.get('midnight_oauth_state')?.value;
 
   const host = request.headers.get('x-forwarded-host') || request.headers.get('host') || 'localhost:3000';
   const proto = request.headers.get('x-forwarded-proto') || (host.includes('localhost') ? 'http' : 'https');
   const appUrl = process.env.NEXT_PUBLIC_APP_URL || `${proto}://${host}`;
 
   if (error || !code) {
-    return NextResponse.redirect(new URL(`/login?auth_error=${error || 'no_code'}`, appUrl));
+    return redirectAndClearOAuthState(new URL(`/login?auth_error=${encodeURIComponent(error || 'no_code')}`, appUrl));
   }
+
+  const verifiedState = await verifyOAuthState(stateCookie, state);
+  if (!verifiedState) {
+    return redirectAndClearOAuthState(new URL('/login?auth_error=invalid_state', appUrl));
+  }
+
+  const targetUrl = sanitizeRedirectPath(verifiedState.redirect, '/dashboard');
 
   const clientId = process.env.DISCORD_CLIENT_ID || '1358954913887031338';
   const clientSecret = process.env.DISCORD_CLIENT_SECRET;
@@ -39,7 +58,7 @@ export async function GET(request) {
     if (!tokenResponse.ok) {
       const errData = await tokenResponse.text();
       console.error('Discord OAuth Token Error:', errData);
-      return NextResponse.redirect(new URL('/login?auth_error=token_failed', appUrl));
+      return redirectAndClearOAuthState(new URL('/login?auth_error=token_failed', appUrl));
     }
 
     const tokenData = await tokenResponse.json();
@@ -53,7 +72,7 @@ export async function GET(request) {
     });
 
     if (!userResponse.ok) {
-      return NextResponse.redirect(new URL('/login?auth_error=user_fetch_failed', appUrl));
+      return redirectAndClearOAuthState(new URL('/login?auth_error=user_fetch_failed', appUrl));
     }
 
     const userData = await userResponse.json();
@@ -86,8 +105,8 @@ export async function GET(request) {
 
     const sessionValue = await signSession(sessionUser);
 
-    // 4. Set Cookie & Redirect to targetUrl (/dashboard or requested subpage)
-    const response = NextResponse.redirect(new URL(targetUrl, appUrl));
+    // 4. Set Cookie, consume OAuth state & Redirect to targetUrl (/dashboard or requested subpage)
+    const response = redirectAndClearOAuthState(new URL(targetUrl, appUrl));
     response.cookies.set('midnight_user', sessionValue, {
       httpOnly: true,
       secure: process.env.NODE_ENV === 'production',
@@ -99,6 +118,6 @@ export async function GET(request) {
     return response;
   } catch (err) {
     console.error('Discord Auth Callback Exception:', err);
-    return NextResponse.redirect(new URL('/login?auth_error=exception', appUrl));
+    return redirectAndClearOAuthState(new URL('/login?auth_error=exception', appUrl));
   }
 }

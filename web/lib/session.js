@@ -1,10 +1,14 @@
+const DEFAULT_SESSION_TTL_MS = 1000 * 60 * 60 * 24 * 30; // 30 gün
+const DEFAULT_OAUTH_STATE_TTL_MS = 1000 * 60 * 10; // 10 dakika
+const ALLOWED_REDIRECT_REGEX =
+  /^\/($|dashboard(\/.*)?$|login$|player$|leaderboard(\/.*)?$|leadboard(\/.*)?$)/;
+
 function getSessionSecret() {
-  return (
-    process.env.SESSION_SECRET ||
-    process.env.DISCORD_CLIENT_SECRET ||
-    process.env.BOT_API_SECRET ||
-    'midnight_session_secret_2026'
-  );
+  const secret = process.env.SESSION_SECRET;
+  if (!secret || typeof secret !== 'string' || secret.length < 32 || /^change_me/i.test(secret)) {
+    throw new Error('SESSION_SECRET eksik veya güvensiz (en az 32 karakter rastgele değer gerekli).');
+  }
+  return secret;
 }
 
 function bytesToBase64Url(bytes) {
@@ -27,6 +31,16 @@ function base64UrlToBytes(b64url) {
   return bytes;
 }
 
+function timingSafeEqualBytes(a, b) {
+  if (!(a instanceof Uint8Array) || !(b instanceof Uint8Array)) return false;
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) {
+    diff |= a[i] ^ b[i];
+  }
+  return diff === 0;
+}
+
 async function getHmacKey(usage) {
   const secretBytes = new TextEncoder().encode(getSessionSecret());
   return globalThis.crypto.subtle.importKey(
@@ -38,8 +52,8 @@ async function getHmacKey(usage) {
   );
 }
 
-export async function signSession(userObj) {
-  const payloadBytes = new TextEncoder().encode(JSON.stringify(userObj));
+async function signPayload(payloadObj) {
+  const payloadBytes = new TextEncoder().encode(JSON.stringify(payloadObj));
   const payloadB64 = bytesToBase64Url(payloadBytes);
   const key = await getHmacKey(['sign']);
   const sigBuffer = await globalThis.crypto.subtle.sign(
@@ -51,9 +65,9 @@ export async function signSession(userObj) {
   return `${payloadB64}.${sigB64}`;
 }
 
-export async function verifySession(cookieValue) {
-  if (!cookieValue || typeof cookieValue !== 'string') return null;
-  const parts = cookieValue.split('.');
+async function verifySignedPayload(token) {
+  if (!token || typeof token !== 'string') return null;
+  const parts = token.split('.');
   if (parts.length !== 2 || !parts[0] || !parts[1]) return null;
 
   const [payloadB64, sigB64] = parts;
@@ -69,10 +83,86 @@ export async function verifySession(cookieValue) {
     if (!valid) return null;
 
     const jsonStr = new TextDecoder().decode(base64UrlToBytes(payloadB64));
-    const parsed = JSON.parse(jsonStr);
-    if (!parsed || !parsed.id) return null;
-    return parsed;
+    return JSON.parse(jsonStr);
   } catch {
     return null;
+  }
+}
+
+export async function signSession(userObj, ttlMs = DEFAULT_SESSION_TTL_MS) {
+  const now = Date.now();
+  const payload = {
+    ...userObj,
+    iat: now,
+    exp: now + ttlMs,
+  };
+  return signPayload(payload);
+}
+
+export async function verifySession(cookieValue) {
+  const parsed = await verifySignedPayload(cookieValue);
+  if (!parsed || !parsed.id) return null;
+
+  const now = Date.now();
+  if (typeof parsed.exp !== 'number' || parsed.exp <= now) return null;
+  if (typeof parsed.iat !== 'number' || parsed.iat > now + 60_000) return null;
+
+  return parsed;
+}
+
+export function generateRandomState() {
+  const bytes = new Uint8Array(32);
+  globalThis.crypto.getRandomValues(bytes);
+  return bytesToBase64Url(bytes);
+}
+
+export async function signOAuthState({ nonce, redirect }, ttlMs = DEFAULT_OAUTH_STATE_TTL_MS) {
+  if (!nonce || typeof nonce !== 'string') {
+    throw new Error('OAuth state nonce gerekli.');
+  }
+  const now = Date.now();
+  return signPayload({
+    nonce,
+    redirect: sanitizeRedirectPath(redirect, '/dashboard'),
+    iat: now,
+    exp: now + ttlMs,
+  });
+}
+
+export async function verifyOAuthState(cookieValue, expectedNonce) {
+  if (!expectedNonce || typeof expectedNonce !== 'string') return null;
+  const parsed = await verifySignedPayload(cookieValue);
+  if (!parsed || typeof parsed.nonce !== 'string') return null;
+
+  const now = Date.now();
+  if (typeof parsed.exp !== 'number' || parsed.exp <= now) return null;
+  if (typeof parsed.iat !== 'number' || parsed.iat > now + 60_000) return null;
+
+  const enc = new TextEncoder();
+  const actualBytes = enc.encode(parsed.nonce);
+  const expectedBytes = enc.encode(expectedNonce);
+  if (!timingSafeEqualBytes(actualBytes, expectedBytes)) return null;
+
+  return {
+    nonce: parsed.nonce,
+    redirect: sanitizeRedirectPath(parsed.redirect, '/dashboard'),
+  };
+}
+
+export function sanitizeRedirectPath(rawTarget, fallback = '/dashboard') {
+  if (!rawTarget || typeof rawTarget !== 'string') return fallback;
+  if (!rawTarget.startsWith('/') || rawTarget.startsWith('//') || rawTarget.startsWith('/\\')) {
+    return fallback;
+  }
+  if (rawTarget.includes('\\') || /[\x00-\x1f\x7f]/.test(rawTarget)) {
+    return fallback;
+  }
+  try {
+    const parsed = new URL(rawTarget, 'http://localhost');
+    if (parsed.origin !== 'http://localhost') return fallback;
+    if (!ALLOWED_REDIRECT_REGEX.test(parsed.pathname)) return fallback;
+    return `${parsed.pathname}${parsed.search}`;
+  } catch {
+    return fallback;
   }
 }

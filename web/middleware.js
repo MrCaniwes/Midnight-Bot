@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { verifySession } from './lib/session';
+import { verifySession, sanitizeRedirectPath } from './lib/session';
 
 const BOT_API_URL = process.env.BOT_API_URL || 'http://bot:4000';
 const guildAuthCache =
@@ -36,9 +36,7 @@ export async function middleware(request) {
     if (loggedIn) {
       const redirectTarget =
         request.nextUrl.searchParams.get('redirect') || '/dashboard';
-      const safeTarget = redirectTarget.startsWith('/')
-        ? redirectTarget
-        : '/dashboard';
+      const safeTarget = sanitizeRedirectPath(redirectTarget, '/dashboard');
       return NextResponse.redirect(new URL(safeTarget, request.url));
     }
     return NextResponse.next();

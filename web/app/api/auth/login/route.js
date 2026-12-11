@@ -1,9 +1,10 @@
 import { NextResponse } from 'next/server';
+import { generateRandomState, signOAuthState, sanitizeRedirectPath } from '@/lib/session';
 
 export async function GET(request) {
   const { searchParams } = new URL(request.url);
   const redirectTarget = searchParams.get('redirect') || '/dashboard';
-  const safeRedirect = redirectTarget.startsWith('/') ? redirectTarget : '/dashboard';
+  const safeRedirect = sanitizeRedirectPath(redirectTarget, '/dashboard');
 
   const clientId = process.env.DISCORD_CLIENT_ID || '1358954913887031338';
   const clientSecret = process.env.DISCORD_CLIENT_SECRET;
@@ -20,13 +21,30 @@ export async function GET(request) {
     );
   }
 
+  let stateCookieValue;
+  const nonce = generateRandomState();
+  try {
+    stateCookieValue = await signOAuthState({ nonce, redirect: safeRedirect });
+  } catch (err) {
+    console.error('OAuth state imzalama hatası:', err.message);
+    return NextResponse.redirect(new URL('/login?auth_error=server_config', appUrl));
+  }
+
   const discordAuthUrl = new URL('https://discord.com/api/oauth2/authorize');
   discordAuthUrl.searchParams.set('client_id', clientId);
   discordAuthUrl.searchParams.set('redirect_uri', redirectUri);
   discordAuthUrl.searchParams.set('response_type', 'code');
   discordAuthUrl.searchParams.set('scope', 'identify guilds');
   discordAuthUrl.searchParams.set('prompt', 'consent');
-  discordAuthUrl.searchParams.set('state', safeRedirect);
+  discordAuthUrl.searchParams.set('state', nonce);
 
-  return NextResponse.redirect(discordAuthUrl.toString());
+  const response = NextResponse.redirect(discordAuthUrl.toString());
+  response.cookies.set('midnight_oauth_state', stateCookieValue, {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === 'production',
+    sameSite: 'lax',
+    path: '/api/auth/callback',
+    maxAge: 600,
+  });
+  return response;
 }
