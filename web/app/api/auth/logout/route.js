@@ -8,9 +8,20 @@ import { botApiHeaders } from '@/lib/botFetch';
 
 const BOT_API_URL = process.env.BOT_API_URL || 'http://bot:4000';
 
-export async function GET(request) {
-  const { searchParams } = new URL(request.url);
-  const redirectTarget = searchParams.get('redirect') || '/login';
+export async function GET() {
+  return NextResponse.json(
+    { error: 'Method Not Allowed. Use POST to log out.' },
+    { status: 405, headers: { Allow: 'POST' } }
+  );
+}
+
+export async function POST(request) {
+  let redirectTarget = '/login';
+  try {
+    const { searchParams } = new URL(request.url);
+    const paramRedirect = searchParams.get('redirect');
+    if (paramRedirect) redirectTarget = paramRedirect;
+  } catch {}
   const safeRedirect = sanitizeRedirectPath(redirectTarget, '/login');
 
   const sessionCookie = request.cookies.get('midnight_user')?.value;
@@ -29,11 +40,7 @@ export async function GET(request) {
     } catch {}
   }
 
-  const host = request.headers.get('x-forwarded-host') || request.headers.get('host') || 'localhost:3000';
-  const proto = request.headers.get('x-forwarded-proto') || (host.includes('localhost') ? 'http' : 'https');
-  const appUrl = process.env.NEXT_PUBLIC_APP_URL || `${proto}://${host}`;
-
-  const response = NextResponse.redirect(new URL(safeRedirect, appUrl));
+  const response = NextResponse.json({ success: true, redirect: safeRedirect });
   response.cookies.delete('midnight_user');
   return response;
 }

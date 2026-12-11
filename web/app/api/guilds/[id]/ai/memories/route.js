@@ -1,24 +1,17 @@
 import { NextResponse } from 'next/server';
-import { botApiHeaders } from '@/lib/botFetch';
-import { cookies } from 'next/headers';
+import { requireGuildManager, isValidSnowflake, safeErrorResponse } from '@/lib/guildAuth';
 
 const BOT_API_URL = process.env.BOT_API_URL || 'http://localhost:4000';
 
 export async function GET(request, { params }) {
-  const cookieStore = cookies();
-  const session = cookieStore.get('midnight_user');
-  if (!session?.value) {
-    return NextResponse.json({ error: 'Yetkisiz erişim. Lütfen Discord ile giriş yapın.' }, { status: 401 });
-  }
-
-  const guildId = params.id;
-  if (!guildId) {
-    return NextResponse.json({ error: 'guildId eksik' }, { status: 400 });
-  }
+  const guildId = params?.id;
+  const auth = await requireGuildManager(guildId);
+  if (!auth.ok) return auth.response;
 
   try {
-    const res = await fetch(`${BOT_API_URL}/api/ai/memories?guildId=${guildId}`, {
-      headers: botApiHeaders(), cache: 'no-store',
+    const res = await fetch(`${BOT_API_URL}/api/ai/memories?guildId=${encodeURIComponent(guildId)}`, {
+      headers: auth.headers,
+      cache: 'no-store',
     });
     if (res.ok) {
       const data = await res.json();
@@ -32,57 +25,58 @@ export async function GET(request, { params }) {
 }
 
 export async function POST(request, { params }) {
-  const cookieStore = cookies();
-  const session = cookieStore.get('midnight_user');
-  if (!session?.value) {
-    return NextResponse.json({ error: 'Yetkisiz erişim.' }, { status: 401 });
-  }
+  const guildId = params?.id;
+  const auth = await requireGuildManager(guildId);
+  if (!auth.ok) return auth.response;
 
-  const guildId = params.id;
   try {
     const body = await request.json();
+    const targetUserId = body.targetUserId || body.userId;
+    if (!isValidSnowflake(targetUserId)) {
+      return NextResponse.json({ error: 'Geçerli bir targetUserId gerekli.' }, { status: 400 });
+    }
+
     const res = await fetch(`${BOT_API_URL}/api/ai/memories`, {
       method: 'POST',
-      headers: botApiHeaders({ 'Content-Type': 'application/json' }),
-      body: JSON.stringify({ guildId, userId: body.userId, data: body.data }),
+      headers: { ...auth.headers, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ guildId, userId: targetUserId, data: body.data }),
     });
     if (res.ok) {
       const data = await res.json();
       return NextResponse.json(data);
     }
+    return NextResponse.json({ error: 'Kaydedilemedi.' }, { status: res.status || 500 });
   } catch (err) {
-    console.warn('[Web API AI Memories POST] Hata:', err.message);
+    return safeErrorResponse('Web API AI Memories POST', err, 'Hafıza kaydedilemedi.', 500);
   }
-
-  return NextResponse.json({ error: 'Kaydedilemedi' }, { status: 500 });
 }
 
 export async function DELETE(request, { params }) {
-  const cookieStore = cookies();
-  const session = cookieStore.get('midnight_user');
-  if (!session?.value) {
-    return NextResponse.json({ error: 'Yetkisiz erişim.' }, { status: 401 });
-  }
+  const guildId = params?.id;
+  const auth = await requireGuildManager(guildId);
+  if (!auth.ok) return auth.response;
 
-  const guildId = params.id;
   const { searchParams } = new URL(request.url);
-  const userId = searchParams.get('userId');
+  const targetUserId = searchParams.get('targetUserId') || searchParams.get('userId');
 
-  if (!guildId || !userId) {
-    return NextResponse.json({ error: 'guildId ve userId gerekli.' }, { status: 400 });
+  if (!isValidSnowflake(targetUserId)) {
+    return NextResponse.json({ error: 'Geçerli bir targetUserId gerekli.' }, { status: 400 });
   }
 
   try {
-    const res = await fetch(`${BOT_API_URL}/api/ai/memories?guildId=${guildId}&userId=${userId}`, {
-      method: 'DELETE', headers: botApiHeaders(),
-    });
+    const res = await fetch(
+      `${BOT_API_URL}/api/ai/memories?guildId=${encodeURIComponent(guildId)}&userId=${encodeURIComponent(targetUserId)}`,
+      {
+        method: 'DELETE',
+        headers: auth.headers,
+      }
+    );
     if (res.ok) {
       const data = await res.json();
       return NextResponse.json(data);
     }
+    return NextResponse.json({ success: false, error: 'Silinemedi.' }, { status: res.status || 500 });
   } catch (err) {
-    console.warn('[Web API AI Memories DELETE] Hata:', err.message);
+    return safeErrorResponse('Web API AI Memories DELETE', err, 'Hafıza silinemedi.', 500);
   }
-
-  return NextResponse.json({ success: false }, { status: 500 });
 }

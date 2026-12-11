@@ -1,14 +1,23 @@
 import { NextResponse } from 'next/server';
-import { botApiHeaders } from '@/lib/botFetch';
-import { cookies } from 'next/headers';
+import { requireGuildManager, safeErrorResponse } from '@/lib/guildAuth';
+import { checkRateLimit } from '@/lib/rateLimit';
 
 const BOT_API_URL = process.env.BOT_API_URL || 'http://localhost:4000';
 
-export async function POST(request) {
-  const cookieStore = cookies();
-  const session = cookieStore.get('midnight_user');
-  if (!session?.value) {
-    return NextResponse.json({ error: 'Yetkisiz erişim.' }, { status: 401 });
+export async function POST(request, { params }) {
+  const guildId = params?.id;
+  const auth = await requireGuildManager(guildId);
+  if (!auth.ok) return auth.response;
+
+  const limit = checkRateLimit('ai_test', auth.user.id, {
+    windowMs: 60_000,
+    max: 5,
+  });
+  if (!limit.allowed) {
+    return NextResponse.json(
+      { error: `Çok fazla AI test isteği gönderildi. Lütfen ${limit.retryAfterSec} saniye bekleyin.` },
+      { status: 429, headers: { 'Retry-After': String(limit.retryAfterSec) } }
+    );
   }
 
   try {
@@ -16,8 +25,8 @@ export async function POST(request) {
 
     const botRes = await fetch(`${BOT_API_URL}/api/ai/test`, {
       method: 'POST',
-      headers: botApiHeaders({ 'Content-Type': 'application/json' }),
-      body: JSON.stringify(body),
+      headers: { ...auth.headers, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...body, guildId }),
     });
 
     if (botRes.ok) {
@@ -25,11 +34,12 @@ export async function POST(request) {
       return NextResponse.json(data);
     }
 
+    const errData = await botRes.json().catch(() => ({}));
     return NextResponse.json(
-      { success: false, error: `Bot API ${botRes.status}` },
+      { success: false, error: errData.error || `Bot API hatası (${botRes.status})` },
       { status: botRes.status }
     );
   } catch (err) {
-    return NextResponse.json({ success: false, error: err.message }, { status: 500 });
+    return safeErrorResponse('Web API AI Test', err, 'AI test işlemi başarısız oldu.', 500);
   }
 }

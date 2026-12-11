@@ -1,31 +1,19 @@
 import { NextResponse } from 'next/server';
-import { cookies } from 'next/headers';
 import prisma from '@/lib/prisma';
-import { verifySession } from '@/lib/session';
-import { botApiHeaders } from '@/lib/botFetch';
+import { requireGuildManager, safeErrorResponse } from '@/lib/guildAuth';
 
 const BOT_API_URL = process.env.BOT_API_URL || 'http://bot:4000';
 const fallbackStore =
   globalThis.__giveaways_store || (globalThis.__giveaways_store = new Map());
 
 export async function GET(request, { params }) {
-  const cookieStore = cookies();
-  const session = cookieStore.get('midnight_user');
-  if (!session?.value) {
-    return NextResponse.json(
-      { error: 'Yetkisiz erişim. Lütfen Discord ile giriş yapın.' },
-      { status: 401 }
-    );
-  }
-
-  const guildId = params.id;
-  if (!guildId) {
-    return NextResponse.json({ error: 'guildId eksik' }, { status: 400 });
-  }
+  const guildId = params?.id;
+  const auth = await requireGuildManager(guildId);
+  if (!auth.ok) return auth.response;
 
   try {
-    const botRes = await fetch(`${BOT_API_URL}/api/giveaways?guildId=${guildId}`, {
-      headers: botApiHeaders(),
+    const botRes = await fetch(`${BOT_API_URL}/api/giveaways?guildId=${encodeURIComponent(guildId)}`, {
+      headers: auth.headers,
       cache: 'no-store',
     });
     if (botRes.ok) {
@@ -59,32 +47,20 @@ export async function GET(request, { params }) {
 }
 
 export async function POST(request, { params }) {
-  const cookieStore = cookies();
-  const session = cookieStore.get('midnight_user');
-  if (!session?.value) {
-    return NextResponse.json(
-      { error: 'Yetkisiz erişim. Lütfen Discord ile giriş yapın.' },
-      { status: 401 }
-    );
-  }
-
-  const guildId = params.id;
-  if (!guildId) {
-    return NextResponse.json({ error: 'guildId eksik' }, { status: 400 });
-  }
+  const guildId = params?.id;
+  const auth = await requireGuildManager(guildId);
+  if (!auth.ok) return auth.response;
 
   try {
     const body = await request.json();
-    const sessionUser = await verifySession(session.value);
-    const hostUserId = sessionUser?.id || null;
 
     const botRes = await fetch(`${BOT_API_URL}/api/giveaways`, {
       method: 'POST',
-      headers: botApiHeaders({ 'Content-Type': 'application/json' }),
+      headers: { ...auth.headers, 'Content-Type': 'application/json' },
       body: JSON.stringify({
         ...body,
         guildId,
-        hostUserId: body.hostUserId || hostUserId,
+        hostUserId: auth.user.id,
       }),
     });
 
@@ -98,38 +74,29 @@ export async function POST(request, { params }) {
 
     return NextResponse.json(data);
   } catch (err) {
-    return NextResponse.json(
-      { error: 'Bot API bağlantı hatası: ' + err.message },
-      { status: 500 }
-    );
+    return safeErrorResponse('Web API Giveaways POST', err, 'Çekiliş işlemi başarısız oldu.', 500);
   }
 }
 
 export async function DELETE(request, { params }) {
-  const cookieStore = cookies();
-  const session = cookieStore.get('midnight_user');
-  if (!session?.value) {
-    return NextResponse.json(
-      { error: 'Yetkisiz erişim. Lütfen Discord ile giriş yapın.' },
-      { status: 401 }
-    );
-  }
+  const guildId = params?.id;
+  const auth = await requireGuildManager(guildId);
+  if (!auth.ok) return auth.response;
 
-  const guildId = params.id;
   const { searchParams } = new URL(request.url);
   const id = searchParams.get('id');
 
-  if (!guildId || !id) {
-    return NextResponse.json({ error: 'guildId ve id eksik' }, { status: 400 });
+  if (!id) {
+    return NextResponse.json({ error: 'id eksik' }, { status: 400 });
   }
 
   try {
     await prisma.giveaway.deleteMany({ where: { id, guildId } }).catch(() => {});
 
     try {
-      await fetch(`${BOT_API_URL}/api/giveaways?guildId=${guildId}&id=${id}`, {
+      await fetch(`${BOT_API_URL}/api/giveaways?guildId=${encodeURIComponent(guildId)}&id=${encodeURIComponent(id)}`, {
         method: 'DELETE',
-        headers: botApiHeaders(),
+        headers: auth.headers,
       });
     } catch {}
 
@@ -141,6 +108,6 @@ export async function DELETE(request, { params }) {
 
     return NextResponse.json({ success: true });
   } catch (err) {
-    return NextResponse.json({ error: err.message }, { status: 500 });
+    return safeErrorResponse('Web API Giveaways DELETE', err, 'Çekiliş silinemedi.', 500);
   }
 }

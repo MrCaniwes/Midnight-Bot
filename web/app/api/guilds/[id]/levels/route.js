@@ -1,6 +1,5 @@
 import { NextResponse } from 'next/server';
-import { botApiHeaders } from '@/lib/botFetch';
-import { cookies } from 'next/headers';
+import { requireGuildManager, safeErrorResponse } from '@/lib/guildAuth';
 
 const BOT_API_URL = process.env.BOT_API_URL || 'http://localhost:4000';
 const fallbackStore = globalThis.__level_store || (globalThis.__level_store = new Map());
@@ -23,21 +22,14 @@ const DEFAULT_SETTINGS = {
 };
 
 export async function GET(request, { params }) {
-  const cookieStore = cookies();
-  const session = cookieStore.get('midnight_user');
-  if (!session?.value) {
-    return NextResponse.json({ error: 'Yetkisiz erişim. Lütfen Discord ile giriş yapın.' }, { status: 401 });
-  }
-
-  const guildId = params.id;
-  if (!guildId) {
-    return NextResponse.json({ error: 'guildId eksik' }, { status: 400 });
-  }
+  const guildId = params?.id;
+  const auth = await requireGuildManager(guildId, { bypassCache: true });
+  if (!auth.ok) return auth.response;
 
   // 1. Bot API'den çek
   try {
-    const botRes = await fetch(`${BOT_API_URL}/api/levels?guildId=${guildId}`, {
-      headers: botApiHeaders(), cache: 'no-store',
+    const botRes = await fetch(`${BOT_API_URL}/api/levels?guildId=${encodeURIComponent(guildId)}`, {
+      headers: auth.headers, cache: 'no-store',
     });
     if (botRes.ok) {
       const data = await botRes.json();
@@ -61,16 +53,9 @@ export async function GET(request, { params }) {
 }
 
 export async function POST(request, { params }) {
-  const cookieStore = cookies();
-  const session = cookieStore.get('midnight_user');
-  if (!session?.value) {
-    return NextResponse.json({ error: 'Yetkisiz erişim. Lütfen Discord ile giriş yapın.' }, { status: 401 });
-  }
-
-  const guildId = params.id;
-  if (!guildId) {
-    return NextResponse.json({ error: 'guildId eksik' }, { status: 400 });
-  }
+  const guildId = params?.id;
+  const auth = await requireGuildManager(guildId, { bypassCache: true });
+  if (!auth.ok) return auth.response;
 
   try {
     const body = await request.json();
@@ -103,7 +88,7 @@ export async function POST(request, { params }) {
     try {
       const botRes = await fetch(`${BOT_API_URL}/api/levels`, {
         method: 'POST',
-        headers: botApiHeaders({ 'Content-Type': 'application/json' }),
+        headers: { ...auth.headers, 'Content-Type': 'application/json' },
         body: JSON.stringify({ guildId, settings }),
       });
       if (botRes.ok) botNotified = true;
@@ -117,6 +102,6 @@ export async function POST(request, { params }) {
       settings,
     });
   } catch (err) {
-    return NextResponse.json({ error: err.message }, { status: 500 });
+    return safeErrorResponse('Web API Levels POST', err, 'Seviye ayarları kaydedilemedi.', 500);
   }
 }

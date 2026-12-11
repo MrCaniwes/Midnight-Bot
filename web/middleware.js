@@ -61,13 +61,15 @@ export async function middleware(request) {
       );
     }
 
-    const guildMatch = pathname.match(/^\/api\/guilds\/([^/]+)/);
+    const guildMatch = pathname.match(/^\/api\/guilds\/([^/]+)(\/.*)?$/);
     if (guildMatch && guildMatch[1]) {
       const guildId = guildMatch[1];
+      const subPath = guildMatch[2] || '';
+      const isSensitiveRoute = /^\/(server-builder|guard|economy|bot-profile|messages|buttonroles|tickets|levels)/.test(subPath);
       const cacheKey = `${user.id}:${guildId}`;
       const cached = guildAuthCache.get(cacheKey);
 
-      if (cached && cached.expiresAt > Date.now()) {
+      if (!isSensitiveRoute && cached && cached.expiresAt > Date.now()) {
         if (!cached.allowed) {
           return NextResponse.json(
             { error: 'Bu sunucuyu yönetme yetkiniz bulunmuyor.' },

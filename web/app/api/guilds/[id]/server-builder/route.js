@@ -1,26 +1,35 @@
 import { NextResponse } from 'next/server';
-import { botApiHeaders } from '@/lib/botFetch';
-import { cookies } from 'next/headers';
+import { requireGuildManager, safeErrorResponse } from '@/lib/guildAuth';
+import { checkRateLimit } from '@/lib/rateLimit';
 
 const BOT_API_URL = process.env.BOT_API_URL || 'http://localhost:4000';
 
 export async function POST(request, { params }) {
-  const cookieStore = cookies();
-  const session = cookieStore.get('midnight_user');
-  if (!session?.value) {
-    return NextResponse.json({ error: 'Yetkisiz erişim. Lütfen Discord ile giriş yapın.' }, { status: 401 });
-  }
+  const guildId = params?.id;
+  const auth = await requireGuildManager(guildId, { bypassCache: true });
+  if (!auth.ok) return auth.response;
 
-  const guildId = params.id;
   try {
     const body = await request.json();
     const action = body.action || 'generate';
 
     if (action === 'generate') {
+      const genLimit = checkRateLimit('sb_generate', auth.user.id, {
+        windowMs: 60 * 60_000,
+        max: 20,
+      });
+      if (!genLimit.allowed) {
+        return NextResponse.json(
+          { error: `Saatlik AI şablon üretim limitine ulaşıldı. Lütfen ${genLimit.retryAfterSec} saniye bekleyin.` },
+          { status: 429, headers: { 'Retry-After': String(genLimit.retryAfterSec) } }
+        );
+      }
+
       const res = await fetch(`${BOT_API_URL}/api/server-builder/generate`, {
         method: 'POST',
-        headers: botApiHeaders({ 'Content-Type': 'application/json' }),
+        headers: { ...auth.headers, 'Content-Type': 'application/json' },
         body: JSON.stringify({
+          guildId,
           prompt: body.prompt,
           theme: body.theme,
           currentStructure: body.currentStructure,
@@ -36,14 +45,27 @@ export async function POST(request, { params }) {
     }
 
     if (action === 'apply') {
+      const applyLimit = checkRateLimit('sb_apply', guildId, {
+        windowMs: 60 * 60_000,
+        max: 10,
+      });
+      if (!applyLimit.allowed) {
+        return NextResponse.json(
+          { error: `Bu sunucu için saatlik kurulum limitine ulaşıldı. Lütfen ${applyLimit.retryAfterSec} saniye bekleyin.` },
+          { status: 429, headers: { 'Retry-After': String(applyLimit.retryAfterSec) } }
+        );
+      }
+
       const res = await fetch(`${BOT_API_URL}/api/server-builder/apply`, {
         method: 'POST',
-        headers: botApiHeaders({ 'Content-Type': 'application/json' }),
+        headers: { ...auth.headers, 'Content-Type': 'application/json' },
         body: JSON.stringify({
           guildId,
           structure: body.structure,
           mode: body.mode || 'APPEND',
           allowAdministrator: Boolean(body.allowAdministrator),
+          confirmCleanInstall: Boolean(body.confirmCleanInstall),
+          confirmGuildId: typeof body.confirmGuildId === 'string' ? body.confirmGuildId : '',
         }),
       });
 
@@ -55,9 +77,9 @@ export async function POST(request, { params }) {
     }
 
     if (action === 'fetch-current') {
-      const res = await fetch(`${BOT_API_URL}/api/server-builder/current?guildId=${guildId}`, {
+      const res = await fetch(`${BOT_API_URL}/api/server-builder/current?guildId=${encodeURIComponent(guildId)}`, {
         method: 'GET',
-        headers: botApiHeaders({ 'Content-Type': 'application/json' }),
+        headers: { ...auth.headers, 'Content-Type': 'application/json' },
       });
 
       const data = await res.json().catch(() => ({}));
@@ -69,6 +91,6 @@ export async function POST(request, { params }) {
 
     return NextResponse.json({ error: 'Geçersiz işlem.' }, { status: 400 });
   } catch (err) {
-    return NextResponse.json({ error: 'Sunucu hatası: ' + err.message }, { status: 500 });
+    return safeErrorResponse('Web API Server Builder', err, 'Sunucu mimarı işlemi başarısız oldu.', 500);
   }
 }

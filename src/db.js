@@ -555,6 +555,16 @@ async function ensureTable(db) {
           );
         `);
 
+        // RevokedSession tablosu (Kalıcı Oturum İptali)
+        await db.query(`
+          CREATE TABLE IF NOT EXISTS "RevokedSession" (
+            "jti" TEXT PRIMARY KEY,
+            "expiresAt" TIMESTAMP(3) NOT NULL,
+            "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+          );
+          CREATE INDEX IF NOT EXISTS "RevokedSession_expiresAt_idx" ON "RevokedSession" ("expiresAt");
+        `);
+
         // UserAiMemory tablosu (Kişiye Özel Hafıza & Karakter Notları)
         await db.query(`
           CREATE TABLE IF NOT EXISTS "UserAiMemory" (
@@ -4893,7 +4903,67 @@ async function deleteStreamNotification(guildId, id) {
   }
 }
 
+const revokedSessionsMemory = new Map();
+
+function pruneRevokedSessionsMemory() {
+  const now = Date.now();
+  for (const [jti, exp] of revokedSessionsMemory.entries()) {
+    if (!exp || exp <= now) {
+      revokedSessionsMemory.delete(jti);
+    }
+  }
+}
+
+async function revokeSessionToken(jti, expiresAtMs) {
+  if (!jti || typeof jti !== 'string') return false;
+  pruneRevokedSessionsMemory();
+  const expMs = typeof expiresAtMs === 'number' && expiresAtMs > Date.now()
+    ? expiresAtMs
+    : Date.now() + 1000 * 60 * 60 * 24 * 7;
+  revokedSessionsMemory.set(jti, expMs);
+
+  const db = getPool();
+  if (db) {
+    try {
+      await db.query(`DELETE FROM "RevokedSession" WHERE "expiresAt" <= NOW()`);
+      await db.query(
+        `INSERT INTO "RevokedSession" ("jti", "expiresAt") VALUES ($1, $2)
+         ON CONFLICT ("jti") DO UPDATE SET "expiresAt" = EXCLUDED."expiresAt"`,
+        [jti, new Date(expMs)]
+      );
+    } catch (err) {
+      console.warn('[DB] revokeSessionToken hata:', err.message);
+    }
+  }
+  return true;
+}
+
+async function isSessionTokenRevoked(jti) {
+  if (!jti || typeof jti !== 'string') return false;
+  pruneRevokedSessionsMemory();
+  if (revokedSessionsMemory.has(jti)) return true;
+
+  const db = getPool();
+  if (db) {
+    try {
+      const res = await db.query(
+        `SELECT "expiresAt" FROM "RevokedSession" WHERE "jti" = $1 AND "expiresAt" > NOW() LIMIT 1`,
+        [jti]
+      );
+      if (res.rowCount > 0) {
+        revokedSessionsMemory.set(jti, new Date(res.rows[0].expiresAt).getTime());
+        return true;
+      }
+    } catch (err) {
+      console.warn('[DB] isSessionTokenRevoked hata:', err.message);
+    }
+  }
+  return false;
+}
+
 module.exports = {
+  revokeSessionToken,
+  isSessionTokenRevoked,
   getAiSettings,
   saveAiSettings,
   getUserAiMemory,

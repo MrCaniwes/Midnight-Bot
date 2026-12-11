@@ -5,9 +5,9 @@ RUN apk add --no-cache ffmpeg python3 py3-pip && \
 
 WORKDIR /app
 
-# Bağımlılık dosyalarını kopyala ve paketleri yükle
+# Bağımlılık dosyalarını kopyala ve deterministik kurulum yap
 COPY package*.json ./
-RUN npm install
+RUN npm ci --omit=dev
 
 # Tüm proje dosyalarını kopyala
 COPY . .

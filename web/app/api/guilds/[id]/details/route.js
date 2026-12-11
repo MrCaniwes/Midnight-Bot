@@ -1,28 +1,21 @@
 import { NextResponse } from 'next/server';
-import { botApiHeaders } from '@/lib/botFetch';
-import { cookies } from 'next/headers';
+import { requireGuildManager, safeErrorResponse } from '@/lib/guildAuth';
 
 const BOT_API_URL = process.env.BOT_API_URL || 'http://localhost:4000';
 
 export async function GET(request, { params }) {
-  const cookieStore = cookies();
-  const session = cookieStore.get('midnight_user');
-  if (!session?.value) {
-    return NextResponse.json({ error: 'Yetkisiz erişim. Lütfen Discord ile giriş yapın.' }, { status: 401 });
-  }
-
-  const guildId = params.id;
-  if (!guildId) {
-    return NextResponse.json({ error: 'guildId eksik' }, { status: 400 });
-  }
+  const guildId = params?.id;
+  const auth = await requireGuildManager(guildId);
+  if (!auth.ok) return auth.response;
 
   try {
-    const res = await fetch(`${BOT_API_URL}/api/guild/details?guildId=${guildId}`, {
-      headers: botApiHeaders(), cache: 'no-store',
+    const res = await fetch(`${BOT_API_URL}/api/guild/details?guildId=${encodeURIComponent(guildId)}`, {
+      headers: auth.headers,
+      cache: 'no-store',
     });
     const data = await res.json();
     return NextResponse.json(data, { status: res.status });
   } catch (err) {
-    return NextResponse.json({ error: 'Bota ulaşılamadı', details: err.message }, { status: 502 });
+    return safeErrorResponse('Web API Guild Details', err, 'Bota ulaşılamadı.', 502);
   }
 }

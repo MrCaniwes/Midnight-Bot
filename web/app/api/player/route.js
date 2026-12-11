@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { cookies } from 'next/headers';
 import { verifySession } from '@/lib/session';
 import { botApiHeaders } from '@/lib/botFetch';
+import { safeErrorResponse } from '@/lib/guildAuth';
 
 const BOT_API_URL = process.env.BOT_API_URL || 'http://bot:4000';
 
@@ -41,10 +42,7 @@ export async function GET(request) {
     const data = await res.json();
     return NextResponse.json(data, { status: res.status });
   } catch (error) {
-    return NextResponse.json(
-      { error: 'Bota ulaşılamadı. Botun çalıştığından emin olun.', details: error.message },
-      { status: 502 }
-    );
+    return safeErrorResponse('Web API Player GET', error, 'Bota ulaşılamadı. Botun çalıştığından emin olun.', 502);
   }
 }
 
@@ -74,9 +72,6 @@ export async function POST(request) {
     const data = await res.json();
     return NextResponse.json(data, { status: res.status });
   } catch (error) {
-    return NextResponse.json(
-      { error: 'İşlem bota iletilemedi.', details: error.message },
-      { status: 502 }
-    );
+    return safeErrorResponse('Web API Player POST', error, 'İşlem bota iletilemedi.', 502);
   }
 }

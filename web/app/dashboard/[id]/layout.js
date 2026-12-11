@@ -946,13 +946,17 @@ export default function DashboardGuildLayout({ children }) {
                 </div>
               </div>
 
-              <a
-                href={`/api/auth/logout?redirect=${encodeURIComponent('/login')}`}
+              <button
+                type="button"
+                onClick={async () => {
+                  await fetch('/api/auth/logout', { method: 'POST' }).catch(() => {});
+                  window.location.href = '/login';
+                }}
                 title="Çıkış Yap"
                 className="p-1.5 rounded-lg text-zinc-500 hover:text-rose-400 hover:bg-rose-500/10 transition-colors shrink-0"
               >
                 <LogOut className="w-3.5 h-3.5" />
-              </a>
+              </button>
             </div>
           )}
         </div>

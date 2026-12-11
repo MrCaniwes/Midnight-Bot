@@ -1,6 +1,5 @@
 import { NextResponse } from 'next/server';
-import { botApiHeaders } from '@/lib/botFetch';
-import { cookies } from 'next/headers';
+import { requireGuildManager, safeErrorResponse } from '@/lib/guildAuth';
 import prisma from '@/lib/prisma';
 
 const BOT_API_URL = process.env.BOT_API_URL || 'http://bot:4000';
@@ -51,21 +50,14 @@ const defaultSettings = (guildId) => ({
 });
 
 export async function GET(request, { params }) {
-  const cookieStore = cookies();
-  const session = cookieStore.get('midnight_user');
-  if (!session?.value) {
-    return NextResponse.json({ error: 'Yetkisiz erişim. Lütfen Discord ile giriş yapın.' }, { status: 401 });
-  }
-
-  const guildId = params.id;
-  if (!guildId) {
-    return NextResponse.json({ error: 'guildId eksik' }, { status: 400 });
-  }
+  const guildId = params?.id;
+  const auth = await requireGuildManager(guildId, { bypassCache: true });
+  if (!auth.ok) return auth.response;
 
   // 1. Bot API'den çek
   try {
-    const botRes = await fetch(`${BOT_API_URL}/api/guard?guildId=${guildId}`, {
-      headers: botApiHeaders(), cache: 'no-store',
+    const botRes = await fetch(`${BOT_API_URL}/api/guard?guildId=${encodeURIComponent(guildId)}`, {
+      headers: auth.headers, cache: 'no-store',
     });
     if (botRes.ok) {
       const botData = await botRes.json();
@@ -100,16 +92,9 @@ export async function GET(request, { params }) {
 }
 
 export async function POST(request, { params }) {
-  const cookieStore = cookies();
-  const session = cookieStore.get('midnight_user');
-  if (!session?.value) {
-    return NextResponse.json({ error: 'Yetkisiz erişim. Lütfen Discord ile giriş yapın.' }, { status: 401 });
-  }
-
-  const guildId = params.id;
-  if (!guildId) {
-    return NextResponse.json({ error: 'guildId eksik' }, { status: 400 });
-  }
+  const guildId = params?.id;
+  const auth = await requireGuildManager(guildId, { bypassCache: true });
+  if (!auth.ok) return auth.response;
 
   try {
     const body = await request.json();
@@ -170,7 +155,7 @@ export async function POST(request, { params }) {
     try {
       const botRes = await fetch(`${BOT_API_URL}/api/guard`, {
         method: 'POST',
-        headers: botApiHeaders({ 'Content-Type': 'application/json' }),
+        headers: { ...auth.headers, 'Content-Type': 'application/json' },
         body: JSON.stringify({ guildId, settings }),
       });
       if (botRes.ok) botNotified = true;
@@ -184,6 +169,6 @@ export async function POST(request, { params }) {
       settings,
     });
   } catch (err) {
-    return NextResponse.json({ error: err.message }, { status: 500 });
+    return safeErrorResponse('Web API Guard POST', err, 'Koruma ayarları kaydedilemedi.', 500);
   }
 }

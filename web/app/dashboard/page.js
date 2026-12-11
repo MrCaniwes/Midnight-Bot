@@ -157,13 +157,17 @@ export default function DashboardServerSelectionPage() {
                 <span className="hidden md:inline text-xs font-medium text-zinc-200 max-w-[140px] truncate">
                   {user.global_name || user.username}
                 </span>
-                <a
-                  href="/api/auth/logout"
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await fetch('/api/auth/logout', { method: 'POST' }).catch(() => {});
+                    window.location.href = '/login';
+                  }}
                   title="Çıkış Yap"
                   className="p-1.5 rounded-lg bg-[#18181b] hover:bg-rose-500/15 hover:text-rose-400 text-zinc-400 border border-white/[0.08] transition-colors"
                 >
                   <LogOut className="w-3.5 h-3.5" />
-                </a>
+                </button>
               </div>
             )}
           </div>

@@ -2,15 +2,15 @@ FROM node:20-alpine AS base
 
 WORKDIR /app
 
-# Bağımlılıkları yükle
+# Bağımlılıkları lockfile üzerinden deterministik yükle
 COPY package*.json ./
-RUN npm install
+RUN npm ci
 
 # Projeyi kopyala
 COPY . .
 
 # Build esnasında Prisma ve Next.js derlemesi için dummy env
-ENV DATABASE_URL="postgresql://midnight:secret@localhost:5432/midnight_db?schema=public"
+ENV DATABASE_URL="postgresql://midnight:build_placeholder@localhost:5432/midnight_db?schema=public"
 ENV NEXT_TELEMETRY_DISABLED=1
 
 # Prisma istemcisini oluştur ve build al

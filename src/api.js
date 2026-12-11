@@ -74,6 +74,8 @@ const {
   getStreamNotifications,
   saveStreamNotification,
   deleteStreamNotification,
+  revokeSessionToken,
+  isSessionTokenRevoked,
 } = require('./db');
 const {
   parseDurationMs,
@@ -115,17 +117,6 @@ function safeEqualStrings(a, b) {
   return crypto.timingSafeEqual(hashA, hashB);
 }
 
-const revokedSessions = new Map(); // jti -> expiresAtMs
-
-function pruneRevokedSessions() {
-  const now = Date.now();
-  for (const [jti, exp] of revokedSessions.entries()) {
-    if (!exp || exp <= now) {
-      revokedSessions.delete(jti);
-    }
-  }
-}
-
 async function isGuildMember(guild, userId) {
   if (!guild || !userId) return false;
   if (guild.ownerId === userId) return true;
@@ -147,6 +138,43 @@ async function hasGuildManageAccess(guild, userId) {
     member.permissions.has(PermissionFlagsBits.Administrator) ||
     member.permissions.has(PermissionFlagsBits.ManageGuild)
   );
+}
+
+async function resolveGuildChannel(guild, channelId) {
+  if (!guild || !channelId) return null;
+  const channel =
+    guild.channels.cache.get(channelId) ||
+    (await guild.channels.fetch(channelId).catch(() => null));
+  if (!channel || channel.guildId !== guild.id) return null;
+  return channel;
+}
+
+async function verifyGuildActor(client, req, res, guildId) {
+  const rawActor = req.headers['x-actor-id'];
+  const actorId = Array.isArray(rawActor) ? rawActor[0] : rawActor;
+  if (!actorId || typeof actorId !== 'string') {
+    sendJson(res, 403, { error: 'İşlem aktörü (x-actor-id) doğrulanamadı.' });
+    return null;
+  }
+  const guild =
+    client.guilds.cache.get(guildId) ||
+    (await client.guilds.fetch(guildId).catch(() => null));
+  if (!guild) {
+    sendJson(res, 404, { error: 'Sunucu bulunamadı.' });
+    return null;
+  }
+  const allowed = await hasGuildManageAccess(guild, actorId);
+  if (!allowed) {
+    sendJson(res, 403, { error: 'Bu sunucu üzerinde yönetim yetkiniz bulunmuyor.' });
+    return null;
+  }
+  return { actorId, guild };
+}
+
+function sendSafeError(res, logTag, err, userMessage = 'Sunucu hatası oluştu.', status = 500) {
+  const requestId = crypto.randomBytes(4).toString('hex').toUpperCase();
+  console.error(`[${requestId}] ${logTag}:`, err);
+  return sendJson(res, status, { error: userMessage, requestId });
 }
 
 function buildCustomMessagePayload(data) {
@@ -287,29 +315,52 @@ function sendJson(res, statusCode, data) {
     'Content-Type': 'application/json',
     'Access-Control-Allow-Origin': ALLOWED_ORIGIN,
     'Access-Control-Allow-Methods': 'GET, POST, DELETE, OPTIONS',
-    'Access-Control-Allow-Headers': 'Content-Type, Authorization, x-api-key',
+    'Access-Control-Allow-Headers': 'Content-Type, Authorization, x-api-key, x-actor-id',
   });
   res.end(payload);
 }
 
-function parseBody(req) {
+function getBodyLimitForPath(rawUrl) {
+  const pathOnly = String(rawUrl || '').split('?')[0];
+  if (pathOnly === '/api/ai/test' || pathOnly === '/api/ai/memories') {
+    return 20 * 1024;
+  }
+  if (pathOnly === '/api/server-builder/generate' || pathOnly === '/api/server-builder/apply') {
+    return 500 * 1024;
+  }
+  return 100 * 1024;
+}
+
+function parseBody(req, maxBytes = getBodyLimitForPath(req?.url)) {
   return new Promise((resolve, reject) => {
-    let body = '';
+    const chunks = [];
+    let size = 0;
+    let overflowed = false;
     req.on('data', (chunk) => {
-      body += chunk;
-      if (body.length > 1024 * 1024) {
-        req.destroy();
-        reject(new Error('Payload too large'));
+      size += Buffer.byteLength(chunk);
+      if (size > maxBytes) {
+        if (!overflowed) {
+          overflowed = true;
+          const err = new Error('Payload too large');
+          err.statusCode = 413;
+          reject(err);
+        }
+        return;
       }
+      chunks.push(chunk);
     });
     req.on('end', () => {
+      if (overflowed) return;
       try {
+        const body = Buffer.concat(chunks).toString('utf8');
         resolve(body ? JSON.parse(body) : {});
       } catch (err) {
         reject(err);
       }
     });
-    req.on('error', reject);
+    req.on('error', (err) => {
+      if (!overflowed) reject(err);
+    });
   });
 }
 
@@ -492,18 +543,17 @@ function startApiServer(client, port = 4000) {
         if (!jti || typeof jti !== 'string') {
           return sendJson(res, 400, { error: 'jti gerekli.' });
         }
-        pruneRevokedSessions();
         const expiresAt = typeof exp === 'number' && exp > Date.now()
           ? exp
           : Date.now() + 1000 * 60 * 60 * 24 * 7;
-        revokedSessions.set(jti, expiresAt);
+        await revokeSessionToken(jti, expiresAt);
         return sendJson(res, 200, { success: true });
       }
 
       if (req.method === 'GET' && pathname === '/api/auth/check-revoked') {
         const jti = parsedUrl.searchParams.get('jti');
-        pruneRevokedSessions();
-        return sendJson(res, 200, { revoked: Boolean(jti && revokedSessions.has(jti)) });
+        const revoked = await isSessionTokenRevoked(jti);
+        return sendJson(res, 200, { revoked: Boolean(revoked) });
       }
 
       // 2. Aktif Sunucular ve Oynatıcı Durumu
@@ -726,14 +776,13 @@ function startApiServer(client, port = 4000) {
           return sendJson(res, 400, { error: 'guildId ve channelId alanları zorunludur.' });
         }
 
-        const guild = client.guilds.cache.get(guildId) || (await client.guilds.fetch(guildId).catch(() => null));
-        if (!guild) {
-          return sendJson(res, 404, { error: 'Sunucu bulunamadı veya bot bu sunucuda değil.' });
-        }
+        const actorCtx = await verifyGuildActor(client, req, res, guildId);
+        if (!actorCtx) return;
+        const { guild, actorId } = actorCtx;
 
-        const channel = guild.channels.cache.get(channelId) || (await guild.channels.fetch(channelId).catch(() => null));
+        const channel = await resolveGuildChannel(guild, channelId);
         if (!channel || !channel.isTextBased()) {
-          return sendJson(res, 400, { error: 'Hedef metin kanalı bulunamadı veya mesaj gönderilemez.' });
+          return sendJson(res, 404, { error: 'Hedef metin kanalı bu sunucuda bulunamadı veya mesaj gönderilemez.' });
         }
 
         try {
@@ -745,12 +794,10 @@ function startApiServer(client, port = 4000) {
             channelId: channel.id,
             guildId: guild.id,
           });
+          logger.api(`AUDIT custom-messages/send: actor=${actorId} guild=${guild.id} channel=${channel.id}`);
           return sendJson(res, 200, { success: true, messageId: sent.id, message: saved });
         } catch (sendErr) {
-          console.error('Mesaj gönderme hatası:', sendErr);
-          return sendJson(res, 500, {
-            error: `Discord mesajı gönderilemedi: ${sendErr.message || 'Bilinmeyen hata'}`,
-          });
+          return sendSafeError(res, 'Mesaj gönderme hatası', sendErr, 'Discord mesajı gönderilemedi.', 500);
         }
       }
 
@@ -762,9 +809,13 @@ function startApiServer(client, port = 4000) {
           return sendJson(res, 400, { error: 'guildId, channelId ve messageId zorunludur.' });
         }
 
-        const channel = client.channels.cache.get(channelId) || (await client.channels.fetch(channelId).catch(() => null));
+        const actorCtx = await verifyGuildActor(client, req, res, guildId);
+        if (!actorCtx) return;
+        const { guild, actorId } = actorCtx;
+
+        const channel = await resolveGuildChannel(guild, channelId);
         if (!channel || !channel.isTextBased()) {
-          return sendJson(res, 404, { error: 'Kanal bulunamadı veya botun erişimi yok.' });
+          return sendJson(res, 404, { error: 'Kanal bu sunucuda bulunamadı veya botun erişimi yok.' });
         }
 
         let discordMsg = null;
@@ -786,12 +837,10 @@ function startApiServer(client, port = 4000) {
           const payload = buildCustomMessagePayload(body);
           await discordMsg.edit(payload);
           const saved = await saveCustomMessage(body);
+          logger.api(`AUDIT custom-messages/edit: actor=${actorId} guild=${guild.id} msg=${discordMsg.id}`);
           return sendJson(res, 200, { success: true, messageId: discordMsg.id, message: saved });
         } catch (editErr) {
-          console.error('Mesaj düzenleme hatası:', editErr);
-          return sendJson(res, 500, {
-            error: `Mesaj düzenlenemedi: ${editErr.message || 'Bilinmeyen hata'}`,
-          });
+          return sendSafeError(res, 'Mesaj düzenleme hatası', editErr, 'Mesaj düzenlenemedi.', 500);
         }
       }
 
@@ -803,9 +852,13 @@ function startApiServer(client, port = 4000) {
           return sendJson(res, 400, { error: 'guildId zorunludur.' });
         }
 
+        const actorCtx = await verifyGuildActor(client, req, res, guildId);
+        if (!actorCtx) return;
+        const { guild, actorId } = actorCtx;
+
         if (channelId && messageId) {
           try {
-            const channel = client.channels.cache.get(channelId) || (await client.channels.fetch(channelId).catch(() => null));
+            const channel = await resolveGuildChannel(guild, channelId);
             if (channel && channel.isTextBased()) {
               const discordMsg = await channel.messages.fetch(messageId).catch(() => null);
               if (discordMsg && discordMsg.author.id === client.user.id) {
@@ -818,6 +871,7 @@ function startApiServer(client, port = 4000) {
         }
 
         await deleteCustomMessage(guildId, id || messageId);
+        logger.api(`AUDIT custom-messages/delete: actor=${actorId} guild=${guild.id}`);
         return sendJson(res, 200, { success: true });
       }
 
@@ -912,7 +966,10 @@ function startApiServer(client, port = 4000) {
         if (!guildId || !panelId) {
           return sendJson(res, 400, { error: 'guildId ve panelId gerekli.' });
         }
+        const actorCtx = await verifyGuildActor(client, req, res, guildId);
+        if (!actorCtx) return;
         const ok = await deleteButtonRolePanel(guildId, panelId);
+        logger.api(`AUDIT buttonroles/delete: actor=${actorCtx.actorId} guild=${guildId} panel=${panelId}`);
         return sendJson(res, 200, { success: ok });
       }
 
@@ -923,14 +980,21 @@ function startApiServer(client, port = 4000) {
         if (!guildId || !panelId || !channelId) {
           return sendJson(res, 400, { error: 'guildId, panelId ve channelId gerekli.' });
         }
+        const actorCtx = await verifyGuildActor(client, req, res, guildId);
+        if (!actorCtx) return;
+        const channel = await resolveGuildChannel(actorCtx.guild, channelId);
+        if (!channel || !channel.isTextBased()) {
+          return sendJson(res, 404, { error: 'Hedef kanal bu sunucuda bulunamadı.' });
+        }
         const panel = await getButtonRolePanel(panelId);
-        if (!panel) {
-          return sendJson(res, 404, { error: 'Panel bulunamadı.' });
+        if (!panel || (panel.guildId && panel.guildId !== guildId)) {
+          return sendJson(res, 404, { error: 'Panel bu sunucuda bulunamadı.' });
         }
         const result = await sendOrUpdateButtonRoleMessage(client, guildId, panel, channelId);
         if (!result.success) {
           return sendJson(res, 400, { error: result.error || 'Mesaj gönderilemedi.' });
         }
+        logger.api(`AUDIT buttonroles/send: actor=${actorCtx.actorId} guild=${guildId} channel=${channelId}`);
         return sendJson(res, 200, { success: true, messageId: result.messageId, channelId: result.channelId });
       }
 
@@ -962,10 +1026,17 @@ function startApiServer(client, port = 4000) {
         if (!guildId || !channelId) {
           return sendJson(res, 400, { error: 'guildId ve channelId gerekli.' });
         }
+        const actorCtx = await verifyGuildActor(client, req, res, guildId);
+        if (!actorCtx) return;
+        const channel = await resolveGuildChannel(actorCtx.guild, channelId);
+        if (!channel || !channel.isTextBased()) {
+          return sendJson(res, 404, { error: 'Hedef kanal bu sunucuda bulunamadı.' });
+        }
         const result = await sendOrUpdateTicketPanel(client, guildId, channelId);
         if (!result.success) {
           return sendJson(res, 400, { error: result.error || 'Mesaj gönderilemedi.' });
         }
+        logger.api(`AUDIT tickets/send: actor=${actorCtx.actorId} guild=${guildId} channel=${channelId}`);
         return sendJson(res, 200, { success: true, messageId: result.messageId, channelId: result.channelId });
       }
 
@@ -986,7 +1057,10 @@ function startApiServer(client, port = 4000) {
         if (!guildId || !settings) {
           return sendJson(res, 400, { error: 'guildId ve settings gerekli.' });
         }
+        const actorCtx = await verifyGuildActor(client, req, res, guildId);
+        if (!actorCtx) return;
         const saved = await saveGuardSettings(guildId, settings);
+        logger.api(`AUDIT guard/save: actor=${actorCtx.actorId} guild=${guildId} enabled=${Boolean(settings.enabled)}`);
         return sendJson(res, 200, { success: true, settings: saved });
       }
 
@@ -1008,7 +1082,10 @@ function startApiServer(client, port = 4000) {
         if (!guildId || !settings) {
           return sendJson(res, 400, { error: 'guildId ve settings gerekli.' });
         }
+        const actorCtx = await verifyGuildActor(client, req, res, guildId);
+        if (!actorCtx) return;
         const saved = await saveEconomySettings(guildId, settings);
+        logger.api(`AUDIT economy/save: actor=${actorCtx.actorId} guild=${guildId}`);
         return sendJson(res, 200, { success: true, settings: saved });
       }
 
@@ -1019,11 +1096,15 @@ function startApiServer(client, port = 4000) {
         if (!guildId || !userId || amount === undefined) {
           return sendJson(res, 400, { error: 'guildId, userId ve amount gerekli.' });
         }
+        const actorCtx = await verifyGuildActor(client, req, res, guildId);
+        if (!actorCtx) return;
         if (action === 'SET') {
           const updated = await updateUserEconomy(guildId, userId, { wallet: Math.max(0, Number(amount)) });
+          logger.api(`AUDIT economy/balance SET: actor=${actorCtx.actorId} guild=${guildId} target=${userId}`);
           return sendJson(res, 200, { success: true, user: updated });
         } else {
           const newWallet = await addWallet(guildId, userId, Number(amount));
+          logger.api(`AUDIT economy/balance ADD: actor=${actorCtx.actorId} guild=${guildId} target=${userId}`);
           return sendJson(res, 200, { success: true, wallet: newWallet });
         }
       }
@@ -1242,7 +1323,13 @@ function startApiServer(client, port = 4000) {
       // 3.32h. Midnight AI POST (Canlı Test Playground)
       if (req.method === 'POST' && pathname === '/api/ai/test') {
         const body = await parseBody(req);
-        const { model, systemPrompt, prompt, maxTokens } = body;
+        const { guildId, model, systemPrompt, prompt, maxTokens } = body;
+        if (guildId) {
+          const actorCtx = await verifyGuildActor(client, req, res, guildId);
+          if (!actorCtx) return;
+        } else if (!req.headers['x-actor-id']) {
+          return sendJson(res, 403, { error: 'İşlem aktörü (x-actor-id) doğrulanamadı.' });
+        }
         const testResult = await testAiPrompt({
           model,
           systemPrompt,
@@ -1269,6 +1356,8 @@ function startApiServer(client, port = 4000) {
         if (!guildId || !userId) {
           return sendJson(res, 400, { error: 'guildId ve userId gerekli.' });
         }
+        const actorCtx = await verifyGuildActor(client, req, res, guildId);
+        if (!actorCtx) return;
         const saved = await saveUserAiMemory(guildId, userId, data || {});
         return sendJson(res, 200, { success: true, memory: saved });
       }
@@ -1280,6 +1369,8 @@ function startApiServer(client, port = 4000) {
         if (!guildId || !userId) {
           return sendJson(res, 400, { error: 'guildId ve userId gerekli.' });
         }
+        const actorCtx = await verifyGuildActor(client, req, res, guildId);
+        if (!actorCtx) return;
         const ok = await deleteUserAiMemory(guildId, userId);
         return sendJson(res, 200, { success: ok });
       }
@@ -1422,7 +1513,13 @@ function startApiServer(client, port = 4000) {
       // 3.32s. AI Sunucu Mimarı Şablon Üretimi / Revizyonu POST
       if (req.method === 'POST' && pathname === '/api/server-builder/generate') {
         const body = await parseBody(req);
-        const { prompt, theme, currentStructure, revisionPrompt } = body;
+        const { guildId, prompt, theme, currentStructure, revisionPrompt } = body;
+        if (guildId) {
+          const actorCtx = await verifyGuildActor(client, req, res, guildId);
+          if (!actorCtx) return;
+        } else if (!req.headers['x-actor-id']) {
+          return sendJson(res, 403, { error: 'İşlem aktörü (x-actor-id) doğrulanamadı.' });
+        }
         const result = await generateServerTemplate({ prompt, theme, currentStructure, revisionPrompt });
         if (!result.success) {
           return sendJson(res, 400, result);
@@ -1433,15 +1530,26 @@ function startApiServer(client, port = 4000) {
       // 3.32t. AI Sunucu Mimarı Şablonunu Sunucuya Canlı Kurulum POST
       if (req.method === 'POST' && pathname === '/api/server-builder/apply') {
         const body = await parseBody(req);
-        const { guildId, structure, mode, allowAdministrator } = body;
+        const { guildId, structure, mode, allowAdministrator, confirmCleanInstall, confirmGuildId } = body;
         if (!guildId || !structure) {
           return sendJson(res, 400, { error: 'guildId ve structure gerekli.' });
         }
+        const actorCtx = await verifyGuildActor(client, req, res, guildId);
+        if (!actorCtx) return;
+
+        const targetMode = mode || 'APPEND';
+        if (targetMode === 'CLEAN_INSTALL' && (confirmCleanInstall !== true || confirmGuildId !== guildId)) {
+          return sendJson(res, 400, {
+            error: 'CLEAN_INSTALL için iki aşamalı onay (confirmCleanInstall ve confirmGuildId) gereklidir.',
+          });
+        }
+
+        logger.api(`AUDIT server-builder/apply: actor=${actorCtx.actorId} guild=${guildId} mode=${targetMode}`);
         const result = await applyServerStructure({
           client,
           guildId,
           structure,
-          mode: mode || 'APPEND',
+          mode: targetMode,
           allowAdministrator: Boolean(allowAdministrator),
         });
         if (!result.success) {
@@ -1460,6 +1568,8 @@ function startApiServer(client, port = 4000) {
         if (!targetGuildId) {
           return sendJson(res, 400, { error: 'guildId gerekli.' });
         }
+        const actorCtx = await verifyGuildActor(client, req, res, targetGuildId);
+        if (!actorCtx) return;
         const result = await fetchCurrentServerStructure({ client, guildId: targetGuildId });
         if (!result.success) {
           return sendJson(res, 400, result);
@@ -1549,10 +1659,9 @@ function startApiServer(client, port = 4000) {
         if (!guildId) {
           return sendJson(res, 400, { error: 'guildId gerekli.' });
         }
-        const guild = client.guilds.cache.get(guildId) || await client.guilds.fetch(guildId).catch(() => null);
-        if (!guild) {
-          return sendJson(res, 404, { error: 'Sunucu bulunamadı.' });
-        }
+        const actorCtx = await verifyGuildActor(client, req, res, guildId);
+        if (!actorCtx) return;
+        const { guild, actorId } = actorCtx;
         const me = guild.members.me || await guild.members.fetchMe().catch(() => null);
         if (!me) {
           return sendJson(res, 404, { error: 'Bot sunucu üyesi bulunamadı.' });
@@ -1575,6 +1684,7 @@ function startApiServer(client, port = 4000) {
 
           if (Object.keys(editPayload).length > 0) {
             await guild.members.editMe(editPayload, 'Dashboard üzerinden bot profili güncellendi.');
+            logger.api(`AUDIT bot-profile/update: actor=${actorId} guild=${guildId}`);
           }
 
           const updatedMe = await guild.members.fetchMe({ force: true }).catch(() => me);
@@ -1850,8 +1960,10 @@ function startApiServer(client, port = 4000) {
 
       return sendJson(res, 404, { error: 'Endpoint bulunamadı.' });
     } catch (err) {
-      console.error('API Hatası:', err);
-      return sendJson(res, 500, { error: err.message || 'Sunucu hatası' });
+      if (err && err.statusCode === 413) {
+        return sendJson(res, 413, { error: 'İstek gövdesi izin verilen boyutu aşıyor.' });
+      }
+      return sendSafeError(res, 'API Hatası', err, 'Sunucu hatası oluştu.', 500);
     }
   });
 

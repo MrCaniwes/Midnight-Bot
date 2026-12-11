@@ -1,27 +1,19 @@
 import { NextResponse } from 'next/server';
-import { botApiHeaders } from '@/lib/botFetch';
-import { cookies } from 'next/headers';
+import { requireGuildManager, safeErrorResponse } from '@/lib/guildAuth';
 import prisma from '@/lib/prisma';
 
 const BOT_API_URL = process.env.BOT_API_URL || 'http://bot:4000';
 const fallbackScheduleStore = globalThis.__schedules_store || (globalThis.__schedules_store = new Map());
 
 export async function GET(request, { params }) {
-  const cookieStore = cookies();
-  const session = cookieStore.get('midnight_user');
-  if (!session?.value) {
-    return NextResponse.json({ error: 'Yetkisiz erişim. Lütfen Discord ile giriş yapın.' }, { status: 401 });
-  }
-
-  const guildId = params.id;
-  if (!guildId) {
-    return NextResponse.json({ error: 'guildId eksik' }, { status: 400 });
-  }
+  const guildId = params?.id;
+  const auth = await requireGuildManager(guildId);
+  if (!auth.ok) return auth.response;
 
   // 1. Bot API'den al
   try {
-    const botRes = await fetch(`${BOT_API_URL}/api/schedules?guildId=${guildId}`, {
-      headers: botApiHeaders(), cache: 'no-store',
+    const botRes = await fetch(`${BOT_API_URL}/api/schedules?guildId=${encodeURIComponent(guildId)}`, {
+      headers: auth.headers, cache: 'no-store',
     });
     if (botRes.ok) {
       const data = await botRes.json();
@@ -55,16 +47,9 @@ export async function GET(request, { params }) {
 }
 
 export async function POST(request, { params }) {
-  const cookieStore = cookies();
-  const session = cookieStore.get('midnight_user');
-  if (!session?.value) {
-    return NextResponse.json({ error: 'Yetkisiz erişim. Lütfen Discord ile giriş yapın.' }, { status: 401 });
-  }
-
-  const guildId = params.id;
-  if (!guildId) {
-    return NextResponse.json({ error: 'guildId eksik' }, { status: 400 });
-  }
+  const guildId = params?.id;
+  const auth = await requireGuildManager(guildId);
+  if (!auth.ok) return auth.response;
 
   try {
     const body = await request.json();
@@ -74,7 +59,7 @@ export async function POST(request, { params }) {
       try {
         const testRes = await fetch(`${BOT_API_URL}/api/schedules/test`, {
           method: 'POST',
-          headers: botApiHeaders({ 'Content-Type': 'application/json' }),
+          headers: { ...auth.headers, 'Content-Type': 'application/json' },
           body: JSON.stringify({ schedule: { ...body.schedule, guildId } }),
         });
         const testData = await testRes.json();
@@ -83,7 +68,7 @@ export async function POST(request, { params }) {
         }
         return NextResponse.json({ success: true, channelName: testData.channelName });
       } catch (err) {
-        return NextResponse.json({ error: 'Bot API bağlantı hatası: ' + err.message }, { status: 500 });
+        return safeErrorResponse('Web API Schedules Test', err, 'Bot API bağlantı hatası.', 500);
       }
     }
 
@@ -121,7 +106,7 @@ export async function POST(request, { params }) {
     try {
       const botRes = await fetch(`${BOT_API_URL}/api/schedules`, {
         method: 'POST',
-        headers: botApiHeaders({ 'Content-Type': 'application/json' }),
+        headers: { ...auth.headers, 'Content-Type': 'application/json' },
         body: JSON.stringify({ guildId, schedule: schedData }),
       });
       if (botRes.ok) botNotified = true;
@@ -138,33 +123,30 @@ export async function POST(request, { params }) {
 
     return NextResponse.json({ success: true, schedule: schedData, botNotified });
   } catch (err) {
-    return NextResponse.json({ error: err.message }, { status: 500 });
+    return safeErrorResponse('Web API Schedules POST', err, 'Zamanlanmış mesaj kaydedilemedi.', 500);
   }
 }
 
 export async function DELETE(request, { params }) {
-  const cookieStore = cookies();
-  const session = cookieStore.get('midnight_user');
-  if (!session?.value) {
-    return NextResponse.json({ error: 'Yetkisiz erişim. Lütfen Discord ile giriş yapın.' }, { status: 401 });
-  }
+  const guildId = params?.id;
+  const auth = await requireGuildManager(guildId);
+  if (!auth.ok) return auth.response;
 
-  const guildId = params.id;
   const { searchParams } = new URL(request.url);
   const id = searchParams.get('id');
 
-  if (!guildId || !id) {
-    return NextResponse.json({ error: 'guildId ve id zorunludur.' }, { status: 400 });
+  if (!id) {
+    return NextResponse.json({ error: 'id zorunludur.' }, { status: 400 });
   }
 
   try {
     try {
-      await prisma.scheduledMessage.delete({ where: { id } });
+      await prisma.scheduledMessage.deleteMany({ where: { id, guildId } });
     } catch (e) {}
 
     try {
-      await fetch(`${BOT_API_URL}/api/schedules?guildId=${guildId}&id=${id}`, {
-        method: 'DELETE', headers: botApiHeaders(),
+      await fetch(`${BOT_API_URL}/api/schedules?guildId=${encodeURIComponent(guildId)}&id=${encodeURIComponent(id)}`, {
+        method: 'DELETE', headers: auth.headers,
       });
     } catch (e) {}
 
@@ -173,6 +155,6 @@ export async function DELETE(request, { params }) {
 
     return NextResponse.json({ success: true });
   } catch (err) {
-    return NextResponse.json({ error: err.message }, { status: 500 });
+    return safeErrorResponse('Web API Schedules DELETE', err, 'Zamanlanmış mesaj silinemedi.', 500);
   }
 }

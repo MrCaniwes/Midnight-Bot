@@ -1,20 +1,19 @@
 import { NextResponse } from 'next/server';
-import { botApiHeaders } from '@/lib/botFetch';
+import { requireGuildManager, safeErrorResponse } from '@/lib/guildAuth';
 import prisma from '@/lib/prisma';
 
 const BOT_API_URL = process.env.BOT_API_URL || 'http://bot:4000';
 const fallbackStore = globalThis.__autoresponder_store || (globalThis.__autoresponder_store = new Map());
 
 export async function GET(request, { params }) {
-  const guildId = params.id;
-  if (!guildId) {
-    return NextResponse.json({ error: 'guildId eksik' }, { status: 400 });
-  }
+  const guildId = params?.id;
+  const auth = await requireGuildManager(guildId);
+  if (!auth.ok) return auth.response;
 
   // 1. Bot API'den çek
   try {
-    const botRes = await fetch(`${BOT_API_URL}/api/autoresponder?guildId=${guildId}`, {
-      headers: botApiHeaders(), cache: 'no-store',
+    const botRes = await fetch(`${BOT_API_URL}/api/autoresponder?guildId=${encodeURIComponent(guildId)}`, {
+      headers: auth.headers, cache: 'no-store',
     });
     if (botRes.ok) {
       const botData = await botRes.json();
@@ -45,15 +44,14 @@ export async function GET(request, { params }) {
 
     return NextResponse.json({ items: items || [] });
   } catch (err) {
-    return NextResponse.json({ error: 'Oto-Cevaplayıcı verisi getirilemedi', details: err.message }, { status: 500 });
+    return safeErrorResponse('Web API Autoresponder GET', err, 'Oto-Cevaplayıcı verisi getirilemedi.', 500);
   }
 }
 
 export async function POST(request, { params }) {
-  const guildId = params.id;
-  if (!guildId) {
-    return NextResponse.json({ error: 'guildId eksik' }, { status: 400 });
-  }
+  const guildId = params?.id;
+  const auth = await requireGuildManager(guildId);
+  if (!auth.ok) return auth.response;
 
   try {
     const body = await request.json();
@@ -69,7 +67,7 @@ export async function POST(request, { params }) {
     try {
       const botRes = await fetch(`${BOT_API_URL}/api/autoresponder`, {
         method: 'POST',
-        headers: botApiHeaders({ 'Content-Type': 'application/json' }),
+        headers: { ...auth.headers, 'Content-Type': 'application/json' },
         body: JSON.stringify({ guildId, items }),
       });
       if (botRes.ok) {
@@ -129,6 +127,6 @@ export async function POST(request, { params }) {
       items: savedItems || items,
     });
   } catch (err) {
-    return NextResponse.json({ error: 'Oto-Cevaplayıcı ayarları kaydedilemedi', details: err.message }, { status: 500 });
+    return safeErrorResponse('Web API Autoresponder POST', err, 'Oto-Cevaplayıcı ayarları kaydedilemedi.', 500);
   }
 }

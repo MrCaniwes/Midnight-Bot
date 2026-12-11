@@ -701,13 +701,17 @@ export default function SpotifyPlayer() {
                     {userVoice ? `🔊 #${userVoice.channelName}` : 'Discord Bağlı'}
                   </p>
                 </div>
-                <a
-                  href="/api/auth/logout"
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await fetch('/api/auth/logout', { method: 'POST' }).catch(() => {});
+                    window.location.href = '/login';
+                  }}
                   title="Oturumu Kapat"
                   className="ml-1 text-gray-400 hover:text-rose-400 p-1 text-xs transition-colors"
                 >
                   ✕
-                </a>
+                </button>
               </div>
             </div>
 

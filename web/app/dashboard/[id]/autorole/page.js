@@ -256,18 +256,35 @@ export default function AutoRoleConfigPage() {
         );
       }
 
-      // Format bold, spoilers, italics
-      let formatted = line
-        .replace(/\|\|(.*?)\|\|/g, '<span class="bg-[#1e1f22] text-transparent hover:text-white px-1.5 py-0.5 rounded cursor-pointer transition-colors">$1</span>')
-        .replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>')
-        .replace(/\*(.*?)\*/g, '<em>$1</em>');
+      // Safe React inline tokenizer (bold, spoiler, italic) without dangerouslySetInnerHTML
+      const tokens = line.split(/(\|\|.+?\|\||\*\*[^*]+?\*\*|\*[^*]+?\*)/g);
 
       return (
-        <span
-          key={idx}
-          className="block"
-          dangerouslySetInnerHTML={{ __html: formatted || '&nbsp;' }}
-        />
+        <span key={idx} className="block">
+          {line.length === 0 ? (
+            '\u00A0'
+          ) : (
+            tokens.map((part, tIdx) => {
+              if (part.startsWith('||') && part.endsWith('||') && part.length > 4) {
+                return (
+                  <span
+                    key={tIdx}
+                    className="bg-[#1e1f22] text-transparent hover:text-white px-1.5 py-0.5 rounded cursor-pointer transition-colors"
+                  >
+                    {part.slice(2, -2)}
+                  </span>
+                );
+              }
+              if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
+                return <strong key={tIdx}>{part.slice(2, -2)}</strong>;
+              }
+              if (part.startsWith('*') && part.endsWith('*') && part.length > 2) {
+                return <em key={tIdx}>{part.slice(1, -1)}</em>;
+              }
+              return <React.Fragment key={tIdx}>{part}</React.Fragment>;
+            })
+          )}
+        </span>
       );
     });
   };

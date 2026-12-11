@@ -247,18 +247,54 @@ function createQueue(voiceChannel, textChannel = null) {
   return queue;
 }
 
+const ALLOWED_MUSIC_HOSTS = new Set([
+  'youtube.com',
+  'www.youtube.com',
+  'm.youtube.com',
+  'music.youtube.com',
+  'youtu.be',
+]);
+const MAX_CONCURRENT_YTDLP_SEARCHES = 4;
+let activeYtDlpSearches = 0;
+
+function isAllowedMusicUrl(rawUrl) {
+  if (!rawUrl || typeof rawUrl !== 'string') return false;
+  try {
+    const parsed = new URL(rawUrl.trim());
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return false;
+    if (parsed.username || parsed.password) return false;
+    return ALLOWED_MUSIC_HOSTS.has(parsed.hostname.toLowerCase());
+  } catch {
+    return false;
+  }
+}
+
 function searchTrack(query) {
   return new Promise((resolve) => {
-    const isUrl = /^https?:\/\//i.test(query);
-    const searchArg = isUrl ? query : `ytsearch1:${query}`;
+    if (!query || typeof query !== 'string') return resolve(null);
+    const trimmed = query.trim();
+    const isUrl = /^(?:https?|file|ftp|rtmp):/i.test(trimmed) || trimmed.includes('://');
+    if (isUrl && !isAllowedMusicUrl(trimmed)) {
+      console.warn('Güvenlik: İzin verilmeyen müzik URL engellendi:', trimmed);
+      return resolve(null);
+    }
+    if (activeYtDlpSearches >= MAX_CONCURRENT_YTDLP_SEARCHES) {
+      return resolve(null);
+    }
+
+    const searchArg = isUrl ? trimmed : `ytsearch1:${trimmed}`;
+    activeYtDlpSearches += 1;
 
     execFile('yt-dlp', [
       '--print', '%(title)s\t%(id)s\t%(duration_string)s\t%(webpage_url)s\t%(uploader)s',
       '--no-playlist',
       '--no-warnings',
+      '--socket-timeout', '10',
       '--extractor-args', 'youtube:player_client=android,ios',
+      '--',
       searchArg
-    ], (err, stdout, stderr) => {
+    ], { timeout: 15000, maxBuffer: 1024 * 1024 }, (err, stdout, stderr) => {
+      activeYtDlpSearches = Math.max(0, activeYtDlpSearches - 1);
       if (err || !stdout.trim()) {
         console.error('yt-dlp arama hatası:', err, stderr);
         return resolve(null);
@@ -267,7 +303,7 @@ function searchTrack(query) {
       const title = parts[0] || 'Bilinmeyen Şarkı';
       const id = parts[1] || '';
       const duration = parts[2] || 'Bilinmiyor';
-      const url = parts[3] || (id ? `https://www.youtube.com/watch?v=${id}` : query);
+      const url = parts[3] || (id ? `https://www.youtube.com/watch?v=${id}` : trimmed);
       const uploader = parts[4] || 'YouTube';
       const thumbnail = id ? `https://i.ytimg.com/vi/${id}/hqdefault.jpg` : null;
 
@@ -285,16 +321,30 @@ function searchTrack(query) {
 
 function searchMultipleTracks(query, count = 5) {
   return new Promise((resolve) => {
-    const isUrl = /^https?:\/\//i.test(query);
-    const searchArg = isUrl ? query : `ytsearch${count}:${query}`;
+    if (!query || typeof query !== 'string') return resolve([]);
+    const trimmed = query.trim();
+    const isUrl = /^(?:https?|file|ftp|rtmp):/i.test(trimmed) || trimmed.includes('://');
+    if (isUrl && !isAllowedMusicUrl(trimmed)) {
+      console.warn('Güvenlik: İzin verilmeyen çoklu müzik URL engellendi:', trimmed);
+      return resolve([]);
+    }
+    if (activeYtDlpSearches >= MAX_CONCURRENT_YTDLP_SEARCHES) {
+      return resolve([]);
+    }
+
+    const searchArg = isUrl ? trimmed : `ytsearch${count}:${trimmed}`;
+    activeYtDlpSearches += 1;
 
     execFile('yt-dlp', [
       '--print', '%(title)s\t%(id)s\t%(duration_string)s\t%(webpage_url)s\t%(uploader)s',
       '--no-playlist',
       '--no-warnings',
+      '--socket-timeout', '10',
       '--extractor-args', 'youtube:player_client=android,ios',
+      '--',
       searchArg
-    ], (err, stdout, stderr) => {
+    ], { timeout: 15000, maxBuffer: 1024 * 1024 }, (err, stdout, stderr) => {
+      activeYtDlpSearches = Math.max(0, activeYtDlpSearches - 1);
       if (err || !stdout.trim()) {
         console.error('yt-dlp çoklu arama hatası:', err, stderr);
         return resolve([]);
@@ -306,7 +356,7 @@ function searchMultipleTracks(query, count = 5) {
         const title = parts[0] || 'Bilinmeyen Şarkı';
         const id = parts[1] || '';
         const duration = parts[2] || 'Bilinmiyor';
-        const url = parts[3] || (id ? `https://www.youtube.com/watch?v=${id}` : query);
+        const url = parts[3] || (id ? `https://www.youtube.com/watch?v=${id}` : trimmed);
         const uploader = parts[4] || 'YouTube';
         const thumbnail = id ? `https://i.ytimg.com/vi/${id}/hqdefault.jpg` : null;
 
@@ -328,6 +378,10 @@ function searchMultipleTracks(query, count = 5) {
 function startAudioStream(queue, track, seekSeconds = 0) {
   cleanProcesses(queue);
 
+  if (!isAllowedMusicUrl(track?.url)) {
+    throw new Error('İzin verilmeyen veya geçersiz ses akışı URL adresi.');
+  }
+
   const ffmpegArgs = [];
   if (seekSeconds > 0) {
     ffmpegArgs.push('-ss', String(Math.floor(seekSeconds)));
@@ -345,7 +399,10 @@ function startAudioStream(queue, track, seekSeconds = 0) {
     '-q',
     '-f', 'ba/b',
     '--no-playlist',
+    '--max-filesize', '150M',
+    '--socket-timeout', '15',
     '--extractor-args', 'youtube:player_client=android,ios',
+    '--',
     track.url
   ], { stdio: ['ignore', 'pipe', 'pipe'] });
 
@@ -796,6 +853,7 @@ function getAllActiveGuilds() {
 }
 
 module.exports = {
+  isAllowedMusicUrl,
   destroyQueue,
   enqueue,
   enqueueTrack,

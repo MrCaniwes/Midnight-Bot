@@ -1,20 +1,19 @@
 import { NextResponse } from 'next/server';
-import { botApiHeaders } from '@/lib/botFetch';
+import { requireGuildManager, safeErrorResponse } from '@/lib/guildAuth';
 import prisma from '@/lib/prisma';
 
 const BOT_API_URL = process.env.BOT_API_URL || 'http://bot:4000';
 const fallbackStore = globalThis.__custom_messages_store || (globalThis.__custom_messages_store = new Map());
 
 export async function GET(request, { params }) {
-  const guildId = params.id;
-  if (!guildId) {
-    return NextResponse.json({ error: 'guildId eksik' }, { status: 400 });
-  }
+  const guildId = params?.id;
+  const auth = await requireGuildManager(guildId, { bypassCache: true });
+  if (!auth.ok) return auth.response;
 
   // 1. Bot API'den çek
   try {
-    const botRes = await fetch(`${BOT_API_URL}/api/custom-messages?guildId=${guildId}`, {
-      headers: botApiHeaders(), cache: 'no-store',
+    const botRes = await fetch(`${BOT_API_URL}/api/custom-messages?guildId=${encodeURIComponent(guildId)}`, {
+      headers: auth.headers, cache: 'no-store',
     });
     if (botRes.ok) {
       const botData = await botRes.json();
@@ -45,15 +44,14 @@ export async function GET(request, { params }) {
 
     return NextResponse.json({ messages: messages || [] });
   } catch (err) {
-    return NextResponse.json({ error: 'Mesaj verisi getirilemedi', details: err.message }, { status: 500 });
+    return safeErrorResponse('Web API Messages GET', err, 'Mesaj verisi getirilemedi.', 500);
   }
 }
 
 export async function POST(request, { params }) {
-  const guildId = params.id;
-  if (!guildId) {
-    return NextResponse.json({ error: 'guildId eksik' }, { status: 400 });
-  }
+  const guildId = params?.id;
+  const auth = await requireGuildManager(guildId, { bypassCache: true });
+  if (!auth.ok) return auth.response;
 
   try {
     const body = await request.json();
@@ -63,11 +61,10 @@ export async function POST(request, { params }) {
     if (action === 'edit') targetEndpoint = `${BOT_API_URL}/api/custom-messages/edit`;
     if (action === 'delete') targetEndpoint = `${BOT_API_URL}/api/custom-messages/delete`;
 
-    // 1. Bot API'ye ilet
     try {
       const botRes = await fetch(targetEndpoint, {
         method: 'POST',
-        headers: botApiHeaders({ 'Content-Type': 'application/json' }),
+        headers: { ...auth.headers, 'Content-Type': 'application/json' },
         body: JSON.stringify({ ...body, guildId }),
       });
 
@@ -79,7 +76,6 @@ export async function POST(request, { params }) {
         );
       }
 
-      // Başarılıysa Prisma ve fallback'i senkronize et
       if (action === 'delete') {
         try {
           if (prisma.customMessage) {
@@ -102,18 +98,14 @@ export async function POST(request, { params }) {
 
       return NextResponse.json({ success: true, ...botData });
     } catch (botErr) {
-      console.error('[Web API] Bota bağlanılamadı:', botErr.message);
-      return NextResponse.json(
-        {
-          error:
-            'Discord botuna ulaşılamadı. Lütfen botun aktif olduğundan emin olun.',
-          details: botErr.message,
-        },
-        { status: 503 }
+      return safeErrorResponse(
+        'Web API Messages Bot',
+        botErr,
+        'Discord botuna ulaşılamadı. Lütfen botun aktif olduğundan emin olun.',
+        503
       );
     }
   } catch (err) {
-    console.error('Mesaj kaydetme/gönderme hatası:', err);
-    return NextResponse.json({ error: 'İşlem başarısız', details: err.message }, { status: 500 });
+    return safeErrorResponse('Web API Messages POST', err, 'İşlem başarısız oldu.', 500);
   }
 }

@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { cookies } from 'next/headers';
 import { verifySession } from '@/lib/session';
 import { botApiHeaders } from '@/lib/botFetch';
+import { safeErrorResponse } from '@/lib/guildAuth';
 
 const BOT_API_URL = process.env.BOT_API_URL || 'http://bot:4000';
 
@@ -30,9 +31,6 @@ export async function GET() {
       guilds: data.guilds || [],
     });
   } catch (err) {
-    return NextResponse.json(
-      { error: 'Bota ulaşılamadı', details: err.message },
-      { status: 502 }
-    );
+    return safeErrorResponse('Web API Guilds', err, 'Bota ulaşılamadı.', 502);
   }
 }

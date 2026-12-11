@@ -500,6 +500,9 @@ export default function ServerBuilderDashboardPage() {
           action: 'apply',
           structure: structure,
           mode: installMode,
+          ...(installMode === 'CLEAN_INSTALL'
+            ? { confirmCleanInstall: true, confirmGuildId: guildId }
+            : {}),
         }),
       });
 

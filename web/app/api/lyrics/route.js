@@ -1,4 +1,7 @@
 import { NextResponse } from 'next/server';
+import { cookies } from 'next/headers';
+import { verifySession } from '@/lib/session';
+import { checkRateLimit, getClientIp } from '@/lib/rateLimit';
 
 const SPICY_LYRICS_API_URL = 'https://api.spicylyrics.org/v1';
 
@@ -130,11 +133,33 @@ function enrichLinesWithWordTimings(lines) {
 }
 
 export async function GET(request) {
+  const cookieStore = cookies();
+  const session = cookieStore.get('midnight_user');
+  const user = await verifySession(session?.value);
+
+  if (!user || !user.id) {
+    return NextResponse.json(
+      { success: false, error: 'Şarkı sözlerini görüntülemek için Discord ile giriş yapmalısınız.' },
+      { status: 401 }
+    );
+  }
+
+  const clientIp = getClientIp(request);
+  const userLimit = checkRateLimit('lyrics_user', user.id, { windowMs: 60_000, max: 30 });
+  const ipLimit = checkRateLimit('lyrics_ip', clientIp, { windowMs: 60_000, max: 60 });
+  if (!userLimit.allowed || !ipLimit.allowed) {
+    const retryAfter = Math.max(userLimit.retryAfterSec, ipLimit.retryAfterSec);
+    return NextResponse.json(
+      { success: false, error: 'Çok fazla şarkı sözü isteği gönderildi. Lütfen biraz bekleyin.' },
+      { status: 429, headers: { 'Retry-After': String(retryAfter) } }
+    );
+  }
+
   const { searchParams } = new URL(request.url);
   let spotifyId = searchParams.get('spotifyId') || '';
   const title = searchParams.get('title') || '';
   const artist = searchParams.get('artist') || '';
-  const apiKey = searchParams.get('apiKey') || process.env.SPICY_LYRICS_API_KEY || '';
+  const apiKey = process.env.SPICY_LYRICS_API_KEY || '';
 
   // 1. SPICY LYRICS API (Spotify ID yoksa otomatik bul ve çağır)
   if (apiKey && !spotifyId && (title || artist)) {
@@ -282,7 +307,7 @@ export async function GET(request) {
     {
       success: false,
       error: 'Bu şarkı için eşzamanlı sözler bulunamadı.',
-      hint: 'Spicy Lyrics API anahtarınızı girerek veya Spotify bağlantısıyla aratarak deneyebilirsiniz.',
+      hint: 'Spotify şarkı bağlantısıyla veya farklı bir şarkı adıyla tekrar aramayı deneyebilirsiniz.',
     },
     { status: 404 }
   );

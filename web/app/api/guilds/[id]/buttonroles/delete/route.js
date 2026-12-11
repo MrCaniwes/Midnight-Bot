@@ -1,22 +1,14 @@
 import { NextResponse } from 'next/server';
-import { botApiHeaders } from '@/lib/botFetch';
-import { cookies } from 'next/headers';
+import { requireGuildManager, safeErrorResponse } from '@/lib/guildAuth';
 import prisma from '@/lib/prisma';
 
 const BOT_API_URL = process.env.BOT_API_URL || 'http://bot:4000';
 const fallbackPanelsStore = globalThis.__buttonrole_store || (globalThis.__buttonrole_store = new Map());
 
 export async function POST(request, { params }) {
-  const cookieStore = cookies();
-  const session = cookieStore.get('midnight_user');
-  if (!session?.value) {
-    return NextResponse.json({ error: 'Yetkisiz erişim.' }, { status: 401 });
-  }
-
-  const guildId = params.id;
-  if (!guildId) {
-    return NextResponse.json({ error: 'guildId eksik' }, { status: 400 });
-  }
+  const guildId = params?.id;
+  const auth = await requireGuildManager(guildId, { bypassCache: true });
+  if (!auth.ok) return auth.response;
 
   try {
     const body = await request.json();
@@ -31,10 +23,10 @@ export async function POST(request, { params }) {
       fallbackPanelsStore.set(guildId, list.filter((p) => p.id !== panelId));
     }
 
-    // Prisma'dan sil
+    // Prisma'dan sil (guildId sahipliği ile sınırlandırılmış)
     try {
-      await prisma.buttonRolePanel.delete({
-        where: { id: panelId },
+      await prisma.buttonRolePanel.deleteMany({
+        where: { id: panelId, guildId },
       });
     } catch (e) {}
 
@@ -42,13 +34,13 @@ export async function POST(request, { params }) {
     try {
       await fetch(`${BOT_API_URL}/api/buttonroles/delete`, {
         method: 'POST',
-        headers: botApiHeaders({ 'Content-Type': 'application/json' }),
+        headers: { ...auth.headers, 'Content-Type': 'application/json' },
         body: JSON.stringify({ guildId, panelId }),
       });
     } catch (e) {}
 
     return NextResponse.json({ success: true });
   } catch (err) {
-    return NextResponse.json({ error: err.message }, { status: 500 });
+    return safeErrorResponse('Web API ButtonRoles Delete', err, 'Panel silinemedi.', 500);
   }
 }

@@ -1,20 +1,12 @@
 import { NextResponse } from 'next/server';
-import { botApiHeaders } from '@/lib/botFetch';
-import { cookies } from 'next/headers';
+import { requireGuildManager, safeErrorResponse } from '@/lib/guildAuth';
 
 const BOT_API_URL = process.env.BOT_API_URL || 'http://bot:4000';
 
 export async function POST(request, { params }) {
-  const cookieStore = cookies();
-  const session = cookieStore.get('midnight_user');
-  if (!session?.value) {
-    return NextResponse.json({ error: 'Yetkisiz erişim.' }, { status: 401 });
-  }
-
-  const guildId = params.id;
-  if (!guildId) {
-    return NextResponse.json({ error: 'guildId eksik' }, { status: 400 });
-  }
+  const guildId = params?.id;
+  const auth = await requireGuildManager(guildId, { bypassCache: true });
+  if (!auth.ok) return auth.response;
 
   try {
     const body = await request.json();
@@ -25,7 +17,7 @@ export async function POST(request, { params }) {
 
     const botRes = await fetch(`${BOT_API_URL}/api/buttonroles/send`, {
       method: 'POST',
-      headers: botApiHeaders({ 'Content-Type': 'application/json' }),
+      headers: { ...auth.headers, 'Content-Type': 'application/json' },
       body: JSON.stringify({ guildId, panelId, channelId }),
     });
 
@@ -36,6 +28,6 @@ export async function POST(request, { params }) {
 
     return NextResponse.json({ success: true, messageId: data.messageId, channelId: data.channelId });
   } catch (err) {
-    return NextResponse.json({ error: 'Bota ulaşılamadı: ' + err.message }, { status: 500 });
+    return safeErrorResponse('Web API ButtonRoles Send', err, 'Bota ulaşılamadı.', 500);
   }
 }
