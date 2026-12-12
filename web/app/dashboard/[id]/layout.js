@@ -47,6 +47,8 @@ import {
   Radio,
   Cake,
   AlertTriangle,
+  Archive,
+  Store,
 } from 'lucide-react';
 
 export default function DashboardGuildLayout({ children }) {
@@ -594,6 +596,20 @@ export default function DashboardGuildLayout({ children }) {
           status: true,
         },
         {
+          id: 'backups',
+          name: 'Sunucu Yedekleri',
+          icon: Archive,
+          href: `/dashboard/${guildId}/backups`,
+          active: pathname.includes('/backups'),
+        },
+        {
+          id: 'marketplace',
+          name: 'Şablon Marketplace',
+          icon: Store,
+          href: `/dashboard/${guildId}/marketplace`,
+          active: pathname.includes('/marketplace'),
+        },
+        {
           id: 'ai',
           name: 'Yapay Zeka (AI Bot)',
           icon: Sparkles,
@@ -628,6 +644,8 @@ export default function DashboardGuildLayout({ children }) {
     { name: 'Güvenlik & Mod-Log', desc: 'Tüm yetkili işlemleri ve denetim kayıtları', href: `/dashboard/${guildId}/modlog`, icon: ShieldAlert, keywords: ['modlog', 'log', 'denetim', 'güvenlik günlüğü', 'ban log'] },
     { name: 'Doğum Günü Takvimi', desc: 'Otomatik kutlama mesajı, 24s rol ve hediye coin', href: `/dashboard/${guildId}/birthdays`, icon: Cake, keywords: ['doğum günü', 'birthday', 'takvim', 'kutlama', 'pasta'] },
     { name: 'Uyarı & Sicil Sistemi', desc: 'Üye uyarıları, sicil kaydı ve otomatik ceza kademeleri', href: `/dashboard/${guildId}/warnings`, icon: AlertTriangle, keywords: ['uyarı', 'warn', 'sicil', 'timeout', 'jail', 'ceza'] },
+    { name: 'Sunucu Yedekleri', desc: 'Canlı sunucu yedekleri alma ve tek tıkla geri yükleme', href: `/dashboard/${guildId}/backups`, icon: Archive, keywords: ['yedek', 'backup', 'snapshot', 'kopya', 'şablon'] },
+    { name: 'Şablon Marketplace', desc: 'Topluluk sunucu şablonlarını keşfetme ve kodla paylaşma', href: `/dashboard/${guildId}/marketplace`, icon: Store, keywords: ['marketplace', 'pazar', 'şablon', 'paylaş', 'kod'] },
     { name: 'Canlı Web Player', desc: 'Ses odası müzik çaları ve karaoke şarkı sözleri', href: `/player`, icon: Music, keywords: ['müzik', 'player', 'çalar', 'şarkı', 'karaoke', 'lyrics', 'spicy'] },
   ];
 
