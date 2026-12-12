@@ -14,6 +14,7 @@ const { getAutoResponders } = require('../db');
 const { checkMessageGuard } = require('../guard');
 const { handleMessageXp } = require('../levels');
 const { handleMediaChannelMessage } = require('../mediaChannels');
+const { handleMiniGameMessage } = require('../minigames');
 
 // Cooldown map to avoid rapid spam pings: guildId_responderId_userId -> timestamp
 const cooldowns = new Map();
@@ -89,6 +90,14 @@ module.exports = {
       await handleMessageXp(message);
     } catch (lvlErr) {
       console.error('[Level MessageCreate Hatası]:', lvlErr);
+    }
+
+    // Sohbet Oyunları (Kelime Oyunu & BOM)
+    try {
+      const handledByGame = await handleMiniGameMessage(message);
+      if (handledByGame) return;
+    } catch (gameErr) {
+      console.error('[MiniGames MessageCreate Hatası]:', gameErr);
     }
 
     if (!message.content) return;

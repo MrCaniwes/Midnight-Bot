@@ -839,7 +839,38 @@ async function ensureTable(db) {
           CREATE INDEX IF NOT EXISTS "idx_server_template_author" ON "ServerTemplate" ("authorId");
         `);
 
-        logger.db('PostgreSQL bağlantısı aktif • 28/28 Tablo şeması başarıyla senkronize edildi.');
+        // MiniGameSettings (Kelime Oyunu & BOM Oyunu Ayarları)
+        await db.query(`
+          CREATE TABLE IF NOT EXISTS "MiniGameSettings" (
+            "guildId" TEXT PRIMARY KEY,
+            "wordEnabled" BOOLEAN NOT NULL DEFAULT false,
+            "wordChannelId" TEXT DEFAULT '',
+            "wordAllowSelfPlay" BOOLEAN NOT NULL DEFAULT false,
+            "wordTdkCheck" BOOLEAN NOT NULL DEFAULT true,
+            "wordResetOnMistake" BOOLEAN NOT NULL DEFAULT false,
+            "wordRewardCoins" INTEGER NOT NULL DEFAULT 0,
+            "wordCurrentWord" TEXT DEFAULT '',
+            "wordCurrentLetter" TEXT DEFAULT '',
+            "wordLastUserId" TEXT DEFAULT '',
+            "wordStreak" INTEGER NOT NULL DEFAULT 0,
+            "wordHighScore" INTEGER NOT NULL DEFAULT 0,
+            "wordUsedWords" JSONB DEFAULT '[]'::jsonb,
+            "bomEnabled" BOOLEAN NOT NULL DEFAULT false,
+            "bomChannelId" TEXT DEFAULT '',
+            "bomNumber" INTEGER NOT NULL DEFAULT 5,
+            "bomIncludeDigit" BOOLEAN NOT NULL DEFAULT false,
+            "bomAllowSelfPlay" BOOLEAN NOT NULL DEFAULT false,
+            "bomResetOnMistake" BOOLEAN NOT NULL DEFAULT true,
+            "bomRewardCoins" INTEGER NOT NULL DEFAULT 0,
+            "bomCurrentNumber" INTEGER NOT NULL DEFAULT 0,
+            "bomLastUserId" TEXT DEFAULT '',
+            "bomHighScore" INTEGER NOT NULL DEFAULT 0,
+            "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+          );
+        `);
+
+        logger.db('PostgreSQL bağlantısı aktif • 29/29 Tablo şeması başarıyla senkronize edildi.');
       } catch (err) {
         console.warn('⚠️ [PostgreSQL] AutoRole tablosu oluşturulurken hata:', err.message);
         tableInitPromise = null; // Bir sonraki çağrıda yeniden denensin
@@ -6024,7 +6055,218 @@ async function deleteServerTemplate(id, authorId) {
   return { success: true };
 }
 
+// ==========================================
+// 3.39. SOHBET OYUNLARI (KELİME & BOM)
+// ==========================================
+const miniGameSettingsMemory = new Map();
+
+function defaultMiniGameSettings(guildId) {
+  return {
+    guildId: String(guildId || ''),
+    wordEnabled: false,
+    wordChannelId: '',
+    wordAllowSelfPlay: false,
+    wordTdkCheck: true,
+    wordResetOnMistake: false,
+    wordRewardCoins: 0,
+    wordCurrentWord: '',
+    wordCurrentLetter: '',
+    wordLastUserId: '',
+    wordStreak: 0,
+    wordHighScore: 0,
+    wordUsedWords: [],
+    bomEnabled: false,
+    bomChannelId: '',
+    bomNumber: 5,
+    bomIncludeDigit: false,
+    bomAllowSelfPlay: false,
+    bomResetOnMistake: true,
+    bomRewardCoins: 0,
+    bomCurrentNumber: 0,
+    bomLastUserId: '',
+    bomHighScore: 0,
+  };
+}
+
+function normalizeMiniGameRow(guildId, row = {}) {
+  const base = defaultMiniGameSettings(guildId);
+  let usedWords = [];
+  if (Array.isArray(row.wordUsedWords)) {
+    usedWords = row.wordUsedWords.map((w) => String(w));
+  } else if (typeof row.wordUsedWords === 'string') {
+    try {
+      const parsed = JSON.parse(row.wordUsedWords);
+      if (Array.isArray(parsed)) usedWords = parsed.map((w) => String(w));
+    } catch {}
+  }
+
+  return {
+    ...base,
+    ...row,
+    guildId: String(guildId),
+    wordEnabled: Boolean(row.wordEnabled ?? base.wordEnabled),
+    wordChannelId: String(row.wordChannelId ?? base.wordChannelId),
+    wordAllowSelfPlay: Boolean(row.wordAllowSelfPlay ?? base.wordAllowSelfPlay),
+    wordTdkCheck: Boolean(row.wordTdkCheck ?? base.wordTdkCheck),
+    wordResetOnMistake: Boolean(row.wordResetOnMistake ?? base.wordResetOnMistake),
+    wordRewardCoins: Math.max(0, Math.min(5000, Math.floor(Number(row.wordRewardCoins ?? base.wordRewardCoins) || 0))),
+    wordCurrentWord: String(row.wordCurrentWord ?? base.wordCurrentWord),
+    wordCurrentLetter: String(row.wordCurrentLetter ?? base.wordCurrentLetter),
+    wordLastUserId: String(row.wordLastUserId ?? base.wordLastUserId),
+    wordStreak: Math.max(0, Math.floor(Number(row.wordStreak ?? base.wordStreak) || 0)),
+    wordHighScore: Math.max(0, Math.floor(Number(row.wordHighScore ?? base.wordHighScore) || 0)),
+    wordUsedWords: usedWords.slice(-2000),
+    bomEnabled: Boolean(row.bomEnabled ?? base.bomEnabled),
+    bomChannelId: String(row.bomChannelId ?? base.bomChannelId),
+    bomNumber: Math.max(2, Math.min(20, Math.floor(Number(row.bomNumber ?? base.bomNumber) || 5))),
+    bomIncludeDigit: Boolean(row.bomIncludeDigit ?? base.bomIncludeDigit),
+    bomAllowSelfPlay: Boolean(row.bomAllowSelfPlay ?? base.bomAllowSelfPlay),
+    bomResetOnMistake: Boolean(row.bomResetOnMistake ?? base.bomResetOnMistake),
+    bomRewardCoins: Math.max(0, Math.min(5000, Math.floor(Number(row.bomRewardCoins ?? base.bomRewardCoins) || 0))),
+    bomCurrentNumber: Math.max(0, Math.floor(Number(row.bomCurrentNumber ?? base.bomCurrentNumber) || 0)),
+    bomLastUserId: String(row.bomLastUserId ?? base.bomLastUserId),
+    bomHighScore: Math.max(0, Math.floor(Number(row.bomHighScore ?? base.bomHighScore) || 0)),
+  };
+}
+
+async function getMiniGameSettings(guildId) {
+  if (!guildId) return defaultMiniGameSettings('');
+  const db = getPool();
+  if (!db) {
+    return miniGameSettingsMemory.get(guildId) || defaultMiniGameSettings(guildId);
+  }
+  await ensureTable(db);
+  try {
+    const res = await db.query(
+      'SELECT * FROM "MiniGameSettings" WHERE "guildId" = $1 LIMIT 1',
+      [guildId]
+    );
+    if (res.rows[0]) {
+      const normalized = normalizeMiniGameRow(guildId, res.rows[0]);
+      miniGameSettingsMemory.set(guildId, normalized);
+      return normalized;
+    }
+  } catch (err) {
+    console.warn('[DB] getMiniGameSettings hata:', err.message);
+  }
+  return miniGameSettingsMemory.get(guildId) || defaultMiniGameSettings(guildId);
+}
+
+async function saveMiniGameSettings(guildId, data = {}) {
+  const current = await getMiniGameSettings(guildId);
+  const merged = normalizeMiniGameRow(guildId, { ...current, ...data });
+  miniGameSettingsMemory.set(guildId, merged);
+
+  const db = getPool();
+  if (db) {
+    await ensureTable(db);
+    try {
+      await db.query(
+        `INSERT INTO "MiniGameSettings" (
+          "guildId", "wordEnabled", "wordChannelId", "wordAllowSelfPlay", "wordTdkCheck",
+          "wordResetOnMistake", "wordRewardCoins", "wordCurrentWord", "wordCurrentLetter",
+          "wordLastUserId", "wordStreak", "wordHighScore", "wordUsedWords",
+          "bomEnabled", "bomChannelId", "bomNumber", "bomIncludeDigit",
+          "bomAllowSelfPlay", "bomResetOnMistake", "bomRewardCoins",
+          "bomCurrentNumber", "bomLastUserId", "bomHighScore", "updatedAt"
+        ) VALUES (
+          $1, $2, $3, $4, $5,
+          $6, $7, $8, $9,
+          $10, $11, $12, $13::jsonb,
+          $14, $15, $16, $17,
+          $18, $19, $20,
+          $21, $22, $23, CURRENT_TIMESTAMP
+        )
+        ON CONFLICT ("guildId") DO UPDATE SET
+          "wordEnabled" = EXCLUDED."wordEnabled",
+          "wordChannelId" = EXCLUDED."wordChannelId",
+          "wordAllowSelfPlay" = EXCLUDED."wordAllowSelfPlay",
+          "wordTdkCheck" = EXCLUDED."wordTdkCheck",
+          "wordResetOnMistake" = EXCLUDED."wordResetOnMistake",
+          "wordRewardCoins" = EXCLUDED."wordRewardCoins",
+          "wordCurrentWord" = EXCLUDED."wordCurrentWord",
+          "wordCurrentLetter" = EXCLUDED."wordCurrentLetter",
+          "wordLastUserId" = EXCLUDED."wordLastUserId",
+          "wordStreak" = EXCLUDED."wordStreak",
+          "wordHighScore" = EXCLUDED."wordHighScore",
+          "wordUsedWords" = EXCLUDED."wordUsedWords",
+          "bomEnabled" = EXCLUDED."bomEnabled",
+          "bomChannelId" = EXCLUDED."bomChannelId",
+          "bomNumber" = EXCLUDED."bomNumber",
+          "bomIncludeDigit" = EXCLUDED."bomIncludeDigit",
+          "bomAllowSelfPlay" = EXCLUDED."bomAllowSelfPlay",
+          "bomResetOnMistake" = EXCLUDED."bomResetOnMistake",
+          "bomRewardCoins" = EXCLUDED."bomRewardCoins",
+          "bomCurrentNumber" = EXCLUDED."bomCurrentNumber",
+          "bomLastUserId" = EXCLUDED."bomLastUserId",
+          "bomHighScore" = EXCLUDED."bomHighScore",
+          "updatedAt" = CURRENT_TIMESTAMP`,
+        [
+          merged.guildId,
+          merged.wordEnabled,
+          merged.wordChannelId,
+          merged.wordAllowSelfPlay,
+          merged.wordTdkCheck,
+          merged.wordResetOnMistake,
+          merged.wordRewardCoins,
+          merged.wordCurrentWord,
+          merged.wordCurrentLetter,
+          merged.wordLastUserId,
+          merged.wordStreak,
+          merged.wordHighScore,
+          JSON.stringify(merged.wordUsedWords),
+          merged.bomEnabled,
+          merged.bomChannelId,
+          merged.bomNumber,
+          merged.bomIncludeDigit,
+          merged.bomAllowSelfPlay,
+          merged.bomResetOnMistake,
+          merged.bomRewardCoins,
+          merged.bomCurrentNumber,
+          merged.bomLastUserId,
+          merged.bomHighScore,
+        ]
+      );
+    } catch (err) {
+      console.warn('[DB] saveMiniGameSettings hata:', err.message);
+    }
+  }
+  return merged;
+}
+
+async function resetWordGame(guildId, startWord = '') {
+  const current = await getMiniGameSettings(guildId);
+  const raw = String(startWord || '').trim().toLocaleLowerCase('tr-TR');
+  const isValidStart =
+    raw.length >= 2 &&
+    raw.length <= 32 &&
+    /^[a-zçğıöşü]+$/.test(raw) &&
+    !raw.endsWith('ğ');
+
+  return saveMiniGameSettings(guildId, {
+    ...current,
+    wordStreak: 0,
+    wordLastUserId: '',
+    wordCurrentWord: isValidStart ? raw : '',
+    wordCurrentLetter: isValidStart ? raw[raw.length - 1] : '',
+    wordUsedWords: isValidStart ? [raw] : [],
+  });
+}
+
+async function resetBomGame(guildId) {
+  const current = await getMiniGameSettings(guildId);
+  return saveMiniGameSettings(guildId, {
+    ...current,
+    bomCurrentNumber: 0,
+    bomLastUserId: '',
+  });
+}
+
 module.exports = {
+  getMiniGameSettings,
+  saveMiniGameSettings,
+  resetWordGame,
+  resetBomGame,
   createServerBackup,
   listServerBackups,
   getServerBackup,

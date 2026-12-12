@@ -49,6 +49,7 @@ import {
   AlertTriangle,
   Archive,
   Store,
+  Gamepad2,
 } from 'lucide-react';
 
 export default function DashboardGuildLayout({ children }) {
@@ -80,6 +81,7 @@ export default function DashboardGuildLayout({ children }) {
   const [streamsStatus, setStreamsStatus] = useState(false);
   const [birthdaysStatus, setBirthdaysStatus] = useState(false);
   const [warningsStatus, setWarningsStatus] = useState(false);
+  const [minigamesStatus, setMinigamesStatus] = useState(false);
   const [loading, setLoading] = useState(true);
   const [searchModule, setSearchModule] = useState('');
   const [searchFocused, setSearchFocused] = useState(false);
@@ -310,6 +312,15 @@ export default function DashboardGuildLayout({ children }) {
             }
           })
           .catch(() => {});
+
+        fetch(`/api/guilds/${guildId}/minigames`)
+          .then((r) => r.json())
+          .then((d) => {
+            if (d?.settings?.wordEnabled || d?.settings?.bomEnabled) {
+              setMinigamesStatus(true);
+            }
+          })
+          .catch(() => {});
       } catch (err) {
         console.error('Layout yükleme hatası:', err);
       } finally {
@@ -343,6 +354,7 @@ export default function DashboardGuildLayout({ children }) {
       streams: setStreamsStatus,
       birthdays: setBirthdaysStatus,
       warnings: setWarningsStatus,
+      minigames: setMinigamesStatus,
     };
 
     const handleModuleStatus = (e) => {
@@ -565,6 +577,14 @@ export default function DashboardGuildLayout({ children }) {
           status: giveawaysStatus,
         },
         {
+          id: 'minigames',
+          name: 'Sohbet Oyunları',
+          icon: Gamepad2,
+          href: `/dashboard/${guildId}/minigames`,
+          active: pathname.includes('/minigames'),
+          status: minigamesStatus,
+        },
+        {
           id: 'levels',
           name: 'Seviye & XP Sistemi',
           icon: Zap,
@@ -644,6 +664,7 @@ export default function DashboardGuildLayout({ children }) {
     { name: 'Güvenlik & Mod-Log', desc: 'Tüm yetkili işlemleri ve denetim kayıtları', href: `/dashboard/${guildId}/modlog`, icon: ShieldAlert, keywords: ['modlog', 'log', 'denetim', 'güvenlik günlüğü', 'ban log'] },
     { name: 'Doğum Günü Takvimi', desc: 'Otomatik kutlama mesajı, 24s rol ve hediye coin', href: `/dashboard/${guildId}/birthdays`, icon: Cake, keywords: ['doğum günü', 'birthday', 'takvim', 'kutlama', 'pasta'] },
     { name: 'Uyarı & Sicil Sistemi', desc: 'Üye uyarıları, sicil kaydı ve otomatik ceza kademeleri', href: `/dashboard/${guildId}/warnings`, icon: AlertTriangle, keywords: ['uyarı', 'warn', 'sicil', 'timeout', 'jail', 'ceza'] },
+    { name: 'Sohbet Oyunları (Kelime & BOM)', desc: 'Kanal tabanlı Kelime Oyunu (TDK) ve BOM sayma oyunu', href: `/dashboard/${guildId}/minigames`, icon: Gamepad2, keywords: ['oyun', 'kelime', 'bom', 'sayma', 'tdk', 'minigame', 'eğlence'] },
     { name: 'Sunucu Yedekleri', desc: 'Canlı sunucu yedekleri alma ve tek tıkla geri yükleme', href: `/dashboard/${guildId}/backups`, icon: Archive, keywords: ['yedek', 'backup', 'snapshot', 'kopya', 'şablon'] },
     { name: 'Şablon Marketplace', desc: 'Topluluk sunucu şablonlarını keşfetme ve kodla paylaşma', href: `/dashboard/${guildId}/marketplace`, icon: Store, keywords: ['marketplace', 'pazar', 'şablon', 'paylaş', 'kod'] },
     { name: 'Canlı Web Player', desc: 'Ses odası müzik çaları ve karaoke şarkı sözleri', href: `/player`, icon: Music, keywords: ['müzik', 'player', 'çalar', 'şarkı', 'karaoke', 'lyrics', 'spicy'] },

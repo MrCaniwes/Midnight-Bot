@@ -96,7 +96,12 @@ const {
   incrementServerTemplateUses,
   toggleServerTemplateLike,
   deleteServerTemplate,
+  getMiniGameSettings,
+  saveMiniGameSettings,
+  resetWordGame,
+  resetBomGame,
 } = require('./db');
+const { isValidTurkishWordFormat, trLower } = require('./minigames');
 const {
   isValidCalendarDate,
   sendTestBirthdayAnnouncement,
@@ -2154,6 +2159,97 @@ function startApiServer(client, port = 4000) {
         const ok = await deleteUserWarning(guildId, id);
         logger.api(`AUDIT warnings/delete: actor=${actorCtx.actorId} guild=${guildId} id=${id}`);
         return sendJson(res, 200, { success: ok });
+      }
+
+      // 3.38b. Sohbet Oyunları (Kelime Oyunu & BOM) Endpoints
+      if (req.method === 'GET' && pathname === '/api/minigames') {
+        const guildId = parsedUrl.searchParams.get('guildId');
+        if (!guildId) return sendJson(res, 400, { error: 'guildId gerekli.' });
+        const settings = await getMiniGameSettings(guildId);
+        const guild = client.guilds.cache.get(guildId);
+        const textChannels = guild
+          ? guild.channels.cache
+              .filter((c) => c.type === 0 || c.type === Discord.ChannelType.GuildText)
+              .map((c) => ({ id: c.id, name: c.name }))
+          : [];
+        return sendJson(res, 200, { settings, textChannels });
+      }
+
+      if (req.method === 'POST' && pathname === '/api/minigames') {
+        const body = await parseBody(req);
+        const { action = 'save-settings', guildId } = body || {};
+        if (!guildId) return sendJson(res, 400, { error: 'guildId gerekli.' });
+
+        const actorCtx = await verifyGuildActor(client, req, res, guildId);
+        if (!actorCtx) return;
+
+        if (action === 'reset-word') {
+          const rawStart = trLower(String(body.startWord || '').trim());
+          if (rawStart && (!isValidTurkishWordFormat(rawStart) || rawStart.endsWith('ğ'))) {
+            return sendJson(res, 400, {
+              error: 'Başlangıç kelimesi yalnızca Türkçe harflerden oluşan, en az 2 harfli ve Ğ ile bitmeyen tek bir kelime olmalıdır.',
+            });
+          }
+          const updated = await resetWordGame(guildId, rawStart);
+          logger.api(`AUDIT minigames/reset-word: actor=${actorCtx.actorId} guild=${guildId}`);
+          return sendJson(res, 200, { success: true, settings: updated });
+        }
+
+        if (action === 'reset-bom') {
+          const updated = await resetBomGame(guildId);
+          logger.api(`AUDIT minigames/reset-bom: actor=${actorCtx.actorId} guild=${guildId}`);
+          return sendJson(res, 200, { success: true, settings: updated });
+        }
+
+        const incoming = body.settings || body || {};
+        const nextWordChannelId = String(incoming.wordChannelId || '').trim();
+        const nextBomChannelId = String(incoming.bomChannelId || '').trim();
+        const nextWordEnabled = Boolean(incoming.wordEnabled);
+        const nextBomEnabled = Boolean(incoming.bomEnabled);
+
+        if (nextWordChannelId) {
+          const wCh = await resolveGuildChannel(actorCtx.guild, nextWordChannelId);
+          if (!wCh || !wCh.isTextBased()) {
+            return sendJson(res, 404, { error: 'Seçilen Kelime Oyunu kanalı bu sunucuda bulunamadı.' });
+          }
+        }
+        if (nextBomChannelId) {
+          const bCh = await resolveGuildChannel(actorCtx.guild, nextBomChannelId);
+          if (!bCh || !bCh.isTextBased()) {
+            return sendJson(res, 404, { error: 'Seçilen BOM Oyunu kanalı bu sunucuda bulunamadı.' });
+          }
+        }
+        if (
+          nextWordEnabled &&
+          nextBomEnabled &&
+          nextWordChannelId &&
+          nextBomChannelId &&
+          nextWordChannelId === nextBomChannelId
+        ) {
+          return sendJson(res, 400, {
+            error: 'Kelime Oyunu ve BOM Oyunu aynı metin kanalında aktif edilemez. Farklı kanallar seçin.',
+          });
+        }
+
+        const saved = await saveMiniGameSettings(guildId, {
+          wordEnabled: nextWordEnabled,
+          wordChannelId: nextWordChannelId,
+          wordAllowSelfPlay: Boolean(incoming.wordAllowSelfPlay),
+          wordTdkCheck: incoming.wordTdkCheck !== undefined ? Boolean(incoming.wordTdkCheck) : true,
+          wordResetOnMistake: Boolean(incoming.wordResetOnMistake),
+          wordRewardCoins: incoming.wordRewardCoins,
+          bomEnabled: nextBomEnabled,
+          bomChannelId: nextBomChannelId,
+          bomNumber: incoming.bomNumber,
+          bomIncludeDigit: Boolean(incoming.bomIncludeDigit),
+          bomAllowSelfPlay: Boolean(incoming.bomAllowSelfPlay),
+          bomResetOnMistake:
+            incoming.bomResetOnMistake !== undefined ? Boolean(incoming.bomResetOnMistake) : true,
+          bomRewardCoins: incoming.bomRewardCoins,
+        });
+
+        logger.api(`AUDIT minigames/save-settings: actor=${actorCtx.actorId} guild=${guildId}`);
+        return sendJson(res, 200, { success: true, settings: saved });
       }
 
       // 3.39. AI Sunucu Mimarı — Sunucu Yedekleme (Backups)
