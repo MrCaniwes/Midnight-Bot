@@ -480,7 +480,6 @@ async function playNext(queue, isAutoAdvance = false) {
         queue.seekOffset = 0;
         startAudioStream(queue, track, 0);
 
-        console.log(`🔊 Şarkı canlı olarak çalınıyor: ${track.title}`);
 
         // Ses kanalı durumunu güncelle (▶️ müzik ismi - kanal)
         setVoiceChannelStatus(queue.guild, queue.channelId, formatVoiceStatus(track));
@@ -548,7 +547,6 @@ function seek(guildId, seconds) {
   if (!queue || !queue.current) return false;
 
   const targetSec = Math.max(0, Math.floor(seconds));
-  console.log(`⏩ Konuma sarılıyor (${targetSec}s): ${queue.current.title}`);
   startAudioStream(queue, queue.current, targetSec);
   return true;
 }

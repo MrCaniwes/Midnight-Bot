@@ -76,7 +76,6 @@ async function checkClanTag(member, client, forcedUser = null) {
       await member.roles.add(targetRole).catch((err) => {
         console.warn(`⚠️ [Klan Tag] Rol verme hatası (${user.username}):`, err.message);
       });
-      console.log(`✅ [Klan Tag] ${user.username} etiketi aldı ve @${targetRole.name} rolü eklendi (${guild.name}).`);
 
       if (logChannel && logChannel.isTextBased()) {
         const title = settings.addMessageTitle || '🎗️ Sunucu Etiketi Alındı!';
@@ -135,7 +134,6 @@ async function checkClanTag(member, client, forcedUser = null) {
       await member.roles.remove(targetRole).catch((err) => {
         console.warn(`⚠️ [Klan Tag] Rol alma hatası (${user.username}):`, err.message);
       });
-      console.log(`✅ [Klan Tag] ${user.username} etiketini çıkardı, @${targetRole.name} rolü alındı (${guild.name}).`);
 
       if (logChannel && logChannel.isTextBased()) {
         const title = settings.removeMessageTitle || '🎗️ Sunucu Etiketi Çıkarıldı';

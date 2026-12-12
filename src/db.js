@@ -1519,7 +1519,6 @@ async function saveCustomMessage(record) {
         item.containerTitle ?? '', item.containerText ?? '', item.containerSubText ?? '', item.containerColor || '#5865F2',
         Boolean(item.hasButton), item.buttonType || 'LINK', item.buttonText ?? '', item.buttonEmoji ?? '', item.buttonStyle || 'PRIMARY', item.buttonUrl ?? ''
       ]);
-      console.log(`✅ [DB] CustomMessage (${id}) kaydedildi.`);
     } catch (err) {
       console.warn(`⚠️ [DB] saveCustomMessage hata:`, err.message);
     }
@@ -2119,7 +2118,6 @@ async function deleteButtonRolePanel(guildId, panelId) {
     try {
       await ensureTable(db);
       await db.query('DELETE FROM "ButtonRolePanel" WHERE "id" = $1 AND "guildId" = $2', [panelId, guildId]);
-      console.log(`✅ [DB] Panel ${panelId} silindi.`);
       return true;
     } catch (err) {
       console.warn(`⚠️ [DB] deleteButtonRolePanel hata (${panelId}):`, err.message);
@@ -2195,7 +2193,6 @@ async function saveUserCustomRole({ guildId, userId, panelId, roleId, roleName, 
           "secondaryColor" = EXCLUDED."secondaryColor",
           "updatedAt" = NOW()
       `, [id, guildId, userId, panelId, roleId, roleName, primaryColor, secondaryColor]);
-      console.log(`✅ [DB] UserCustomRole kaydedildi (${userId} -> ${roleId})`);
     } catch (err) {
       console.warn(`⚠️ [DB] saveUserCustomRole hata:`, err.message);
     }
