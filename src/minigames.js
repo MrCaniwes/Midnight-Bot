@@ -1,4 +1,12 @@
-const { EmbedBuilder } = require('discord.js');
+const Discord = require('discord.js');
+const {
+  EmbedBuilder,
+  ContainerBuilder,
+  TextDisplayBuilder,
+  SeparatorBuilder,
+  SeparatorSpacingSize,
+  MessageFlags,
+} = Discord;
 const {
   getMiniGameSettings,
   saveMiniGameSettings,
@@ -6,6 +14,17 @@ const {
   resetBomGame,
   addWallet,
 } = require('./db');
+
+const TURKISH_START_LETTERS = [
+  'a', 'b', 'c', 'ç', 'd', 'e', 'f', 'g', 'h',
+  'ı', 'i', 'k', 'l', 'm', 'n', 'o', 'ö', 'p',
+  'r', 's', 'ş', 't', 'u', 'ü', 'v', 'y', 'z',
+];
+
+function pickRandomTurkishLetter() {
+  const idx = Math.floor(Math.random() * TURKISH_START_LETTERS.length);
+  return TURKISH_START_LETTERS[idx] || 'a';
+}
 
 const channelQueues = new Map();
 const tdkCache = new Map(); // word -> boolean
@@ -120,7 +139,8 @@ async function handleWordGameMessage(message, settings) {
     if (settings.wordResetOnMistake) {
       const prevStreak = settings.wordStreak || 0;
       const highScore = Math.max(settings.wordHighScore || 0, prevStreak);
-      await resetWordGame(guildId);
+      const nextLetter = pickRandomTurkishLetter();
+      await resetWordGame(guildId, '', nextLetter);
       await message.react('💥').catch(() => {});
 
       const resetEmbed = new EmbedBuilder()
@@ -131,7 +151,7 @@ async function handleWordGameMessage(message, settings) {
             `**Sebep:** ${errorReason}\n` +
             `**Bozulan Seri:** ${prevStreak} kelime\n` +
             `**Sunucu Rekoru:** ${highScore} kelime\n\n` +
-            `Yeni kelime yazarak turu tekrar başlatabilirsiniz!`
+            `🎯 **Yeni harfimiz:** ${trUpper(nextLetter)}`
         )
         .setTimestamp();
 
@@ -260,10 +280,155 @@ async function handleMiniGameMessage(message) {
   return true;
 }
 
+function buildStartContainerPayload(titleText, rulesLines, targetLine, footerText, accentHex = 0xF59E0B) {
+  const rulesBlock = `**Kurallar:**\n${rulesLines.join('\n')}`;
+  const bottomBlock = `${targetLine}\n\n-# ${footerText}`;
+
+  if (
+    typeof ContainerBuilder !== 'undefined' &&
+    typeof TextDisplayBuilder !== 'undefined' &&
+    typeof SeparatorBuilder !== 'undefined'
+  ) {
+    try {
+      const container = new ContainerBuilder()
+        .setAccentColor(accentHex)
+        .addTextDisplayComponents(new TextDisplayBuilder().setContent(titleText))
+        .addSeparatorComponents(
+          new SeparatorBuilder({ divider: true, spacing: SeparatorSpacingSize?.Small ?? 1 })
+        )
+        .addTextDisplayComponents(new TextDisplayBuilder().setContent(rulesBlock))
+        .addSeparatorComponents(
+          new SeparatorBuilder({ divider: true, spacing: SeparatorSpacingSize?.Small ?? 1 })
+        )
+        .addTextDisplayComponents(new TextDisplayBuilder().setContent(bottomBlock));
+
+      return {
+        components: [container],
+        flags: MessageFlags?.IsComponentsV2 ?? 32768,
+      };
+    } catch {}
+  }
+
+  const embed = new EmbedBuilder()
+    .setColor(accentHex)
+    .setTitle(titleText.replace(/^#+\s*/, ''))
+    .setDescription(`${rulesBlock}\n\n${targetLine}`)
+    .setFooter({ text: footerText })
+    .setTimestamp();
+
+  return { embeds: [embed] };
+}
+
+function buildWordGameStartPayload(settings = {}) {
+  const rules = [
+    `1️⃣ Her kelime, bir önceki kelimenin son harfi ile başlamalıdır. ${
+      settings.wordAllowSelfPlay
+        ? 'Aynı kişi üst üste kelime yazabilir.'
+        : 'Aynı kişi üst üste kelime yazamaz.'
+    }`,
+    settings.wordTdkCheck !== false
+      ? '2️⃣ Kelimeler **TDK** onaylı Türkçe kelimeler olmalıdır.'
+      : '2️⃣ Yalnızca Türkçe harflerden oluşan tek kelimeler kabul edilir (TDK doğrulaması kapalı).',
+    '3️⃣ Aynı kelime aynı tur içinde iki defa kullanılamaz.',
+    '4️⃣ Son harfi **Ğ** ile biten kelimeler yazılamaz.',
+    settings.wordResetOnMistake
+      ? '5️⃣ Hatalı hamlede kelime zinciri bozulur ve tur sıfırlanır!'
+      : '5️⃣ Hatalı mesajlar 4 saniye içinde otomatik silinir, oyun kaldığı yerden devam eder.',
+  ];
+
+  if (Number(settings.wordRewardCoins) > 0) {
+    rules.push(`6️⃣ **Ödül:** Her doğru kelime için **+${Number(settings.wordRewardCoins)} Coin** kazanırsınız!`);
+  }
+
+  const activeLetter = trUpper(settings.wordCurrentLetter || 'A');
+  const targetLine = settings.wordCurrentWord
+    ? `🎯 **Başlangıç kelimesi:** ${settings.wordCurrentWord} • **Sıradaki harf: ${activeLetter}**`
+    : `🎯 **İlk harfimiz: ${activeLetter}**`;
+
+  return buildStartContainerPayload(
+    '### 🎮 Kelime Oyunu Başladı!',
+    rules,
+    targetLine,
+    'Oyunu sıfırlamak veya durumu görmek için /oyun komutlarını kullanabilirsiniz.',
+    0xF59E0B
+  );
+}
+
+function buildBomGameStartPayload(settings = {}) {
+  const bomNum = Math.max(2, Math.min(20, Number(settings.bomNumber) || 5));
+  const rules = [
+    `1️⃣ Saymaya **1**'den başlayın ve sırayla +1 artırarak devam edin. ${
+      settings.bomAllowSelfPlay
+        ? 'Aynı kişi üst üste sayı yazabilir.'
+        : 'Aynı kişi üst üste sayı yazamaz.'
+    }`,
+    `2️⃣ **${bomNum}** ve **${bomNum}** sayısının tam katlarında sayı yerine **BOM** yazın.`,
+    settings.bomIncludeDigit
+      ? `3️⃣ İçinde **${bomNum}** rakamı geçen sayılarda da **BOM** yazmalısınız (örn: ${bomNum}1, 1${bomNum}).`
+      : `3️⃣ Yalnızca **${bomNum}**'in tam katlarında **BOM** yazılır.`,
+    settings.bomResetOnMistake !== false
+      ? '4️⃣ Hatalı hamlede **BOM patlar** ve sayaç **1**\'den yeniden başlar!'
+      : '4️⃣ Hatalı mesajlar 4 saniye içinde otomatik silinir, sayaç kaldığı yerden devam eder.',
+  ];
+
+  if (Number(settings.bomRewardCoins) > 0) {
+    rules.push(`5️⃣ **Ödül:** Her doğru **BOM** hamlesinde **+${Number(settings.bomRewardCoins)} Coin** kazanırsınız!`);
+  }
+
+  return buildStartContainerPayload(
+    '### 💣 BOM Oyunu Başladı!',
+    rules,
+    '🎯 **İlk sayımız: 1**',
+    'Oyunu sıfırlamak veya durumu görmek için /oyun komutlarını kullanabilirsiniz.',
+    0xF59E0B
+  );
+}
+
+async function sendGameChannelAnnouncement(client, guildId, channelId, payload) {
+  if (!client || !guildId || !channelId || !payload) return false;
+  try {
+    const guild =
+      client.guilds.cache.get(guildId) ||
+      (await client.guilds.fetch(guildId).catch(() => null));
+    if (!guild) return false;
+
+    const channel =
+      guild.channels.cache.get(channelId) ||
+      (await guild.channels.fetch(channelId).catch(() => null));
+    if (!channel || channel.guildId !== guild.id || !channel.isTextBased()) {
+      return false;
+    }
+
+    await channel.send(payload);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function sendWordGameAnnouncement(client, guildId, settingsOverride = null) {
+  const settings = settingsOverride || (await getMiniGameSettings(guildId));
+  if (!settings?.wordEnabled || !settings?.wordChannelId) return false;
+  const payload = buildWordGameStartPayload(settings);
+  return sendGameChannelAnnouncement(client, guildId, settings.wordChannelId, payload);
+}
+
+async function sendBomGameAnnouncement(client, guildId, settingsOverride = null) {
+  const settings = settingsOverride || (await getMiniGameSettings(guildId));
+  if (!settings?.bomEnabled || !settings?.bomChannelId) return false;
+  const payload = buildBomGameStartPayload(settings);
+  return sendGameChannelAnnouncement(client, guildId, settings.bomChannelId, payload);
+}
+
 module.exports = {
   handleMiniGameMessage,
   trLower,
   trUpper,
   isValidTurkishWordFormat,
   isBomTarget,
+  pickRandomTurkishLetter,
+  buildWordGameStartPayload,
+  buildBomGameStartPayload,
+  sendWordGameAnnouncement,
+  sendBomGameAnnouncement,
 };

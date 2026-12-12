@@ -101,7 +101,13 @@ const {
   resetWordGame,
   resetBomGame,
 } = require('./db');
-const { isValidTurkishWordFormat, trLower } = require('./minigames');
+const {
+  isValidTurkishWordFormat,
+  trLower,
+  pickRandomTurkishLetter,
+  sendWordGameAnnouncement,
+  sendBomGameAnnouncement,
+} = require('./minigames');
 const {
   isValidCalendarDate,
   sendTestBirthdayAnnouncement,
@@ -2190,17 +2196,25 @@ function startApiServer(client, port = 4000) {
               error: 'Başlangıç kelimesi yalnızca Türkçe harflerden oluşan, en az 2 harfli ve Ğ ile bitmeyen tek bir kelime olmalıdır.',
             });
           }
-          const updated = await resetWordGame(guildId, rawStart);
+          const nextLetter = rawStart ? '' : pickRandomTurkishLetter();
+          const updated = await resetWordGame(guildId, rawStart, nextLetter);
+          if (updated.wordEnabled && updated.wordChannelId) {
+            await sendWordGameAnnouncement(client, guildId, updated);
+          }
           logger.api(`AUDIT minigames/reset-word: actor=${actorCtx.actorId} guild=${guildId}`);
           return sendJson(res, 200, { success: true, settings: updated });
         }
 
         if (action === 'reset-bom') {
           const updated = await resetBomGame(guildId);
+          if (updated.bomEnabled && updated.bomChannelId) {
+            await sendBomGameAnnouncement(client, guildId, updated);
+          }
           logger.api(`AUDIT minigames/reset-bom: actor=${actorCtx.actorId} guild=${guildId}`);
           return sendJson(res, 200, { success: true, settings: updated });
         }
 
+        const prev = await getMiniGameSettings(guildId);
         const incoming = body.settings || body || {};
         const nextWordChannelId = String(incoming.wordChannelId || '').trim();
         const nextBomChannelId = String(incoming.bomChannelId || '').trim();
@@ -2231,7 +2245,17 @@ function startApiServer(client, port = 4000) {
           });
         }
 
-        const saved = await saveMiniGameSettings(guildId, {
+        const wordChannelChanged = prev.wordChannelId !== nextWordChannelId;
+        const wordJustActivated =
+          nextWordEnabled &&
+          Boolean(nextWordChannelId) &&
+          (!prev.wordEnabled || wordChannelChanged);
+        const bomJustActivated =
+          nextBomEnabled &&
+          Boolean(nextBomChannelId) &&
+          (!prev.bomEnabled || prev.bomChannelId !== nextBomChannelId);
+
+        const savePayload = {
           wordEnabled: nextWordEnabled,
           wordChannelId: nextWordChannelId,
           wordAllowSelfPlay: Boolean(incoming.wordAllowSelfPlay),
@@ -2246,7 +2270,31 @@ function startApiServer(client, port = 4000) {
           bomResetOnMistake:
             incoming.bomResetOnMistake !== undefined ? Boolean(incoming.bomResetOnMistake) : true,
           bomRewardCoins: incoming.bomRewardCoins,
-        });
+        };
+
+        if (wordChannelChanged) {
+          savePayload.wordCurrentWord = '';
+          savePayload.wordStreak = 0;
+          savePayload.wordLastUserId = '';
+          savePayload.wordUsedWords = [];
+        }
+
+        if (
+          nextWordEnabled &&
+          nextWordChannelId &&
+          ((!prev.wordCurrentLetter || wordJustActivated) && (!prev.wordCurrentWord || wordChannelChanged))
+        ) {
+          savePayload.wordCurrentLetter = pickRandomTurkishLetter();
+        }
+
+        const saved = await saveMiniGameSettings(guildId, savePayload);
+
+        if (wordJustActivated) {
+          await sendWordGameAnnouncement(client, guildId, saved);
+        }
+        if (bomJustActivated) {
+          await sendBomGameAnnouncement(client, guildId, saved);
+        }
 
         logger.api(`AUDIT minigames/save-settings: actor=${actorCtx.actorId} guild=${guildId}`);
         return sendJson(res, 200, { success: true, settings: saved });

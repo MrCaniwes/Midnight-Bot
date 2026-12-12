@@ -6234,7 +6234,7 @@ async function saveMiniGameSettings(guildId, data = {}) {
   return merged;
 }
 
-async function resetWordGame(guildId, startWord = '') {
+async function resetWordGame(guildId, startWord = '', startLetter = '') {
   const current = await getMiniGameSettings(guildId);
   const raw = String(startWord || '').trim().toLocaleLowerCase('tr-TR');
   const isValidStart =
@@ -6243,12 +6243,18 @@ async function resetWordGame(guildId, startWord = '') {
     /^[a-zçğıöşü]+$/.test(raw) &&
     !raw.endsWith('ğ');
 
+  const rawLetter = String(startLetter || '').trim().toLocaleLowerCase('tr-TR');
+  const isValidLetter =
+    rawLetter.length === 1 &&
+    /^[a-zçğıöşü]$/.test(rawLetter) &&
+    rawLetter !== 'ğ';
+
   return saveMiniGameSettings(guildId, {
     ...current,
     wordStreak: 0,
     wordLastUserId: '',
     wordCurrentWord: isValidStart ? raw : '',
-    wordCurrentLetter: isValidStart ? raw[raw.length - 1] : '',
+    wordCurrentLetter: isValidStart ? raw[raw.length - 1] : isValidLetter ? rawLetter : '',
     wordUsedWords: isValidStart ? [raw] : [],
   });
 }

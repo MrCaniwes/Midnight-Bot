@@ -9,7 +9,14 @@ const {
   resetWordGame,
   resetBomGame,
 } = require('../db');
-const { trUpper, isValidTurkishWordFormat, trLower } = require('../minigames');
+const {
+  trUpper,
+  isValidTurkishWordFormat,
+  trLower,
+  pickRandomTurkishLetter,
+  sendWordGameAnnouncement,
+  sendBomGameAnnouncement,
+} = require('../minigames');
 
 module.exports = {
   data: new SlashCommandBuilder()
@@ -119,19 +126,27 @@ module.exports = {
         });
       }
 
+      let chosenLetter = '';
       if (gameType === 'kelime' || gameType === 'hepsi') {
-        await resetWordGame(guildId, normalizedStart);
+        chosenLetter = normalizedStart ? '' : pickRandomTurkishLetter();
+        const updatedWord = await resetWordGame(guildId, normalizedStart, chosenLetter);
+        if (updatedWord.wordEnabled && updatedWord.wordChannelId) {
+          await sendWordGameAnnouncement(interaction.client, guildId, updatedWord);
+        }
       }
       if (gameType === 'bom' || gameType === 'hepsi') {
-        await resetBomGame(guildId);
+        const updatedBom = await resetBomGame(guildId);
+        if (updatedBom.bomEnabled && updatedBom.bomChannelId) {
+          await sendBomGameAnnouncement(interaction.client, guildId, updatedBom);
+        }
       }
 
       const labelMap = {
         kelime: normalizedStart
           ? `📝 **Kelime Oyunu** sıfırlandı ve başlangıç kelimesi **${normalizedStart}** olarak ayarlandı!`
-          : '📝 **Kelime Oyunu** sıfırlandı! Herhangi bir kelime ile yeniden başlatılabilir.',
+          : `📝 **Kelime Oyunu** sıfırlandı! Yeni ilk harf: **${trUpper(chosenLetter)}**`,
         bom: '💣 **BOM Oyunu** sıfırlandı! Sayaç **1** ile yeniden başlayabilir.',
-        hepsi: '🎮 **Kelime Oyunu** ve **BOM Oyunu** sıfırlandı!',
+        hepsi: '🎮 **Kelime Oyunu** ve **BOM Oyunu** sıfırlandı ve kanallara yeni başlangıç duyurusu gönderildi!',
       };
 
       return interaction.reply({
