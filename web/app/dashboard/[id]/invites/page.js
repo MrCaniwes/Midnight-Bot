@@ -3,6 +3,7 @@
 import { notifyModuleStatus } from '@/lib/moduleStatus';
 import React, { useState, useEffect } from 'react';
 import { useParams } from 'next/navigation';
+import DiscordMarkdown from '@/components/DiscordMarkdown';
 import {
   Save,
   RefreshCw,
@@ -74,6 +75,7 @@ export default function InvitesDashboardPage() {
   const params = useParams();
   const guildId = params?.id;
 
+  const [user, setUser] = useState(null);
   const [guildDetails, setGuildDetails] = useState(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -234,20 +236,31 @@ export default function InvitesDashboardPage() {
     }
   };
 
+  useEffect(() => {
+    fetch('/api/auth/me')
+      .then((r) => r.json())
+      .then((d) => {
+        if (d?.user) setUser(d.user);
+      })
+      .catch(() => {});
+  }, []);
+
+  const viewerName = user?.global_name || user?.username || 'Kullanıcı';
+
   const renderPreviewDescription = (raw) => {
     if (!raw) return '';
     return raw
-      .replace(/\{user\}|<kullanıcı>|<kullanıcıetiket>/g, '@Ahmet')
-      .replace(/\{username\}|<kullanıcıadı>/g, 'Ahmet')
-      .replace(/\{inviter\}|<daveteden>/g, '@Can')
-      .replace(/\{invitername\}|<davetedenadı>/g, 'Can')
+      .replace(/\{user\}|<kullanıcı>|<kullanıcıetiket>/g, `@${viewerName}`)
+      .replace(/\{username\}|<kullanıcıadı>/g, viewerName)
+      .replace(/\{inviter\}|<daveteden>/g, `@${viewerName}`)
+      .replace(/\{invitername\}|<davetedenadı>/g, viewerName)
       .replace(/\{total\}|<toplam>|<davetsayısı>/g, '14')
       .replace(/\{regular\}|<normal>/g, '12')
       .replace(/\{fake\}|<sahte>/g, '0')
       .replace(/\{left\}|<ayrılan>/g, '1')
       .replace(/\{bonus\}|<bonus>/g, '3')
-      .replace(/\{memberCount\}|<üyesayısı>/g, '342')
-      .replace(/\{guildName\}|<sunucuadı>/g, guild?.name || 'Vexora');
+      .replace(/\{memberCount\}|<üyesayısı>/g, String(guild?.memberCount || 342))
+      .replace(/\{guildName\}|<sunucuadı>/g, guild?.name || 'Sunucumuz');
   };
 
   const activePreviewMessage =
@@ -701,16 +714,16 @@ export default function InvitesDashboardPage() {
                       </div>
                     )}
                     <div className="text-xs text-zinc-300 leading-relaxed break-words whitespace-pre-wrap">
-                      {renderPreviewDescription(activePreviewMessage)}
+                      <DiscordMarkdown text={renderPreviewDescription(activePreviewMessage)} />
                     </div>
                     <div className="pt-2 border-t border-white/[0.06] flex items-center justify-between text-[10px] text-zinc-500">
-                      <span>{guild?.name || 'Sunucu Adı'} • Toplam 342 Üye</span>
+                      <span>{guild?.name || 'Sunucu Adı'} • Toplam {guild?.memberCount || 342} Üye</span>
                       <span>Bugün 20:45</span>
                     </div>
                   </div>
                 ) : (
                   <div className="text-xs text-zinc-200 leading-relaxed break-words whitespace-pre-wrap">
-                    {renderPreviewDescription(activePreviewMessage)}
+                    <DiscordMarkdown text={renderPreviewDescription(activePreviewMessage)} />
                   </div>
                 )}
               </div>

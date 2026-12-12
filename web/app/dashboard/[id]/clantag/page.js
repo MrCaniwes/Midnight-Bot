@@ -3,6 +3,7 @@
 import { notifyModuleStatus } from '@/lib/moduleStatus';
 import React, { useState, useEffect } from 'react';
 import { useParams } from 'next/navigation';
+import DiscordMarkdown from '@/components/DiscordMarkdown';
 import {
   RefreshCw,
   CheckCircle2,
@@ -48,6 +49,7 @@ export default function ClanTagSystemPage() {
   const params = useParams();
   const guildId = params?.id;
 
+  const [user, setUser] = useState(null);
   const [guildDetails, setGuildDetails] = useState(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -75,6 +77,10 @@ export default function ClanTagSystemPage() {
       if (!guildId) return;
       setLoading(true);
       try {
+        const authRes = await fetch('/api/auth/me');
+        const authData = await authRes.json().catch(() => ({}));
+        if (authData?.user) setUser(authData.user);
+
         const detailsRes = await fetch(`/api/guilds/${guildId}/details`);
         const detailsData = await detailsRes.json();
         setGuildDetails(detailsData);
@@ -131,13 +137,16 @@ export default function ClanTagSystemPage() {
   const selectedRole = guildDetails?.roles?.find((r) => r.id === settings.roleId);
   const selectedLogChannel = guildDetails?.textChannels?.find((c) => c.id === settings.logChannelId);
 
+  const viewerName = user?.global_name || user?.username || 'Kullanıcı';
+  const viewerId = user?.id || '100000000000000000';
+
   const parsePreview = (text) => {
     if (!text) return '';
-    const gName = guildDetails?.guild?.name || 'Midnight Club';
+    const gName = guildDetails?.guild?.name || 'Sunucumuz';
     return text
-      .replace(/<kullanıcı>/gi, '@mexluq')
-      .replace(/{kullanıcı}/gi, '@mexluq')
-      .replace(/{kullanıcıadı}/gi, 'mexluq')
+      .replace(/<kullanıcı>/gi, `@${viewerName}`)
+      .replace(/{kullanıcı}/gi, `@${viewerName}`)
+      .replace(/{kullanıcıadı}/gi, viewerName)
       .replace(/{sunucuadı}/gi, gName)
       .replace(/<sunucuadı>/gi, gName);
   };
@@ -539,7 +548,7 @@ export default function ClanTagSystemPage() {
                         {parsePreview(activeTitle)}
                       </div>
                       <div className="text-xs text-zinc-300 leading-relaxed pt-0.5 whitespace-pre-wrap">
-                        {parsePreview(activeDesc)}
+                        <DiscordMarkdown text={parsePreview(activeDesc)} />
                       </div>
                     </div>
 
@@ -549,9 +558,9 @@ export default function ClanTagSystemPage() {
                       <div>
                         • <strong className="text-zinc-200">Kullanıcı:</strong>{' '}
                         <span className="text-[#8ea1e1] bg-[#5865F2]/15 px-1.5 py-0.5 rounded font-mono text-[10px]">
-                          @mexluq
+                          @{viewerName}
                         </span>{' '}
-                        <span className="text-zinc-500 font-mono text-[10px]">(1545815143990960140)</span>
+                        <span className="text-zinc-500 font-mono text-[10px]">({viewerId})</span>
                       </div>
                       <div>
                         •{' '}
@@ -565,7 +574,7 @@ export default function ClanTagSystemPage() {
                     </div>
 
                     <div className="pt-2 border-t border-white/[0.06] text-[10px] text-zinc-500">
-                      Kullanıcı ID: 1545815143990960140
+                      Kullanıcı ID: {viewerId}
                     </div>
                   </div>
                 ) : (
@@ -578,7 +587,7 @@ export default function ClanTagSystemPage() {
                       {parsePreview(activeTitle)}
                     </div>
                     <div className="text-xs text-zinc-300 leading-relaxed whitespace-pre-wrap">
-                      {parsePreview(activeDesc)}
+                      <DiscordMarkdown text={parsePreview(activeDesc)} />
                     </div>
                     <div className="border-t border-white/[0.06] pt-2 text-[11px] text-zinc-300">
                       <strong className="text-zinc-200">
@@ -589,7 +598,7 @@ export default function ClanTagSystemPage() {
                       </span>
                     </div>
                     <div className="text-[10px] text-zinc-500 pt-1">
-                      Kullanıcı ID: 1545815143990960140
+                      Kullanıcı ID: {viewerId}
                     </div>
                   </div>
                 )}

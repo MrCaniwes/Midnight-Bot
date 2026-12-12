@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect } from 'react';
 import { useParams } from 'next/navigation';
+import DiscordMarkdown from '@/components/DiscordMarkdown';
 import {
   Cake,
   Save,
@@ -27,6 +28,7 @@ export default function BirthdaysPage() {
   const params = useParams();
   const guildId = params?.id;
 
+  const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [testing, setTesting] = useState(false);
@@ -185,8 +187,19 @@ export default function BirthdaysPage() {
     );
   });
 
+  useEffect(() => {
+    fetch('/api/auth/me')
+      .then((r) => r.json())
+      .then((d) => {
+        if (d?.user) setUser(d.user);
+      })
+      .catch(() => {});
+  }, []);
+
+  const viewerName = user?.global_name || user?.username || 'Kullanıcı';
+
   const previewText = String(settings.messageTemplate || '')
-    .replace(/\{user\}|<kullanıcıetiket>/gi, '@Ahmet')
+    .replace(/\{user\}|<kullanıcıetiket>/gi, `@${viewerName}`)
     .replace(/\{server\}|<sunucuadı>/gi, 'Sunucumuz')
     .replace(/\{age\}|\{yas\}/gi, '21')
     .replace(/\{coins\}|\{odul\}/gi, String(settings.rewardCoins || 0));
@@ -407,7 +420,9 @@ export default function BirthdaysPage() {
               style={{ borderLeftColor: settings.embedColor || '#EC4899' }}
             >
               <div className="text-xs font-bold text-white mb-1">🎂 Mutlu Yıllar!</div>
-              <p className="text-xs text-zinc-300 leading-relaxed whitespace-pre-wrap">{previewText}</p>
+              <p className="text-xs text-zinc-300 leading-relaxed whitespace-pre-wrap">
+                <DiscordMarkdown text={previewText} />
+              </p>
               <div className="flex flex-wrap gap-4 mt-3 pt-2.5 border-t border-white/[0.06] text-[11px]">
                 <div>
                   <span className="text-zinc-500 block">🎈 Yeni Yaş</span>

@@ -49,9 +49,9 @@ const ALL_EVENT_KEYS = EVENT_GROUPS.flatMap((g) => g.items.map((item) => item.ke
 const PREVIEW_TABS = [
   { id: 'msg_delete', label: 'Silindi', color: '#E67E22', title: '🗑️ Mesaj Silindi!', subtitle: '>> Bir mesaj silindi!' },
   { id: 'msg_edit', label: 'Düzenlendi', color: '#F1C40F', title: '✏️ Mesaj Düzenlendi!', subtitle: '>> Bir mesaj düzenlendi!' },
-  { id: 'role_update', label: 'Rol', color: '#3498DB', title: '🛡️ Roller Güncellendi!', subtitle: '>> MrCaniwes rolleri güncellendi!' },
-  { id: 'voice_join', label: 'Ses', color: '#2ECC71', title: '🔊 Sese Katıldı!', subtitle: '>> MrCaniwes ses kanalına katıldı!' },
-  { id: 'ban_add', label: 'Yasak', color: '#E74C3C', title: '🔨 Üye Yasaklandı!', subtitle: '>> ZararlıHesap sunucudan yasaklandı!' },
+  { id: 'role_update', label: 'Rol', color: '#3498DB', title: '🛡️ Roller Güncellendi!', subtitle: '>> Üye rolleri güncellendi!' },
+  { id: 'voice_join', label: 'Ses', color: '#2ECC71', title: '🔊 Sese Katıldı!', subtitle: '>> Üye ses kanalına katıldı!' },
+  { id: 'ban_add', label: 'Yasak', color: '#E74C3C', title: '🔨 Üye Yasaklandı!', subtitle: '>> Bir üye sunucudan yasaklandı!' },
 ];
 
 function ToggleSwitch({ enabled, onClick }) {
@@ -78,6 +78,7 @@ export default function ModLogPage() {
   const params = useParams();
   const guildId = params?.id;
 
+  const [user, setUser] = useState(null);
   const [guildDetails, setGuildDetails] = useState(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -111,6 +112,12 @@ export default function ModLogPage() {
       if (!guildId) return;
       setLoading(true);
       try {
+        const authRes = await fetch('/api/auth/me');
+        if (authRes.ok) {
+          const authData = await authRes.json().catch(() => ({}));
+          if (authData?.user) setUser(authData.user);
+        }
+
         const gRes = await fetch(`/api/guilds/${guildId}/details`);
         if (gRes.ok) {
           const gData = await gRes.json();
@@ -529,14 +536,14 @@ export default function ModLogPage() {
                         <div>
                           <strong className="text-zinc-200">Yazan:</strong>{' '}
                           <span className="bg-[#5865F2]/15 text-[#8ea1e1] px-1.5 py-0.5 rounded font-mono text-[10px]">
-                            @Onix
+                            @{user?.global_name || user?.username || 'Kullanıcı'}
                           </span>{' '}
-                          <span className="text-zinc-500 font-mono text-[10px]">(784354219749802024)</span>
+                          <span className="text-zinc-500 font-mono text-[10px]">({user?.id || '100000000000000000'})</span>
                         </div>
                         <div>
                           <strong className="text-zinc-200">Silen Yetkili:</strong>{' '}
                           <span className="bg-[#5865F2]/15 text-[#8ea1e1] px-1.5 py-0.5 rounded font-mono text-[10px]">
-                            @MrCaniwes
+                            @{user?.global_name || user?.username || 'Yetkili'}
                           </span>
                         </div>
                         <div>
@@ -545,7 +552,7 @@ export default function ModLogPage() {
                         </div>
                         <div className="pt-1">
                           <div className="pl-2.5 border-l-2 border-zinc-600 text-zinc-300 bg-[#111113] py-1.5 pr-2 rounded-r text-[11px]">
-                            O küfürde duydum bu arada
+                            Örnek silinen mesaj içeriği burada görünür.
                           </div>
                         </div>
                       </>
@@ -556,7 +563,7 @@ export default function ModLogPage() {
                         <div>
                           <strong className="text-zinc-200">Yazan:</strong>{' '}
                           <span className="bg-[#5865F2]/15 text-[#8ea1e1] px-1.5 py-0.5 rounded font-mono text-[10px]">
-                            @MrCaniwes
+                            @{user?.global_name || user?.username || 'Kullanıcı'}
                           </span>{' '}
                           <span className="text-zinc-500 font-mono text-[10px]">• #sohbet</span>
                         </div>
@@ -576,7 +583,7 @@ export default function ModLogPage() {
                         <div>
                           <strong className="text-zinc-200">Kullanıcı:</strong>{' '}
                           <span className="bg-[#5865F2]/15 text-[#8ea1e1] px-1.5 py-0.5 rounded font-mono text-[10px]">
-                            @MrCaniwes
+                            @{user?.global_name || user?.username || 'Kullanıcı'}
                           </span>
                         </div>
                         <div>
@@ -593,7 +600,7 @@ export default function ModLogPage() {
                         <div>
                           <strong className="text-zinc-200">Kullanıcı:</strong>{' '}
                           <span className="bg-[#5865F2]/15 text-[#8ea1e1] px-1.5 py-0.5 rounded font-mono text-[10px]">
-                            @MrCaniwes
+                            @{user?.global_name || user?.username || 'Kullanıcı'}
                           </span>
                         </div>
                         <div>
@@ -614,7 +621,7 @@ export default function ModLogPage() {
                         <div>
                           <strong className="text-zinc-200">Yasaklayan:</strong>{' '}
                           <span className="bg-[#5865F2]/15 text-[#8ea1e1] px-1.5 py-0.5 rounded font-mono text-[10px]">
-                            @MrCaniwes
+                            @{user?.global_name || user?.username || 'Yetkili'}
                           </span>
                         </div>
                         <div>

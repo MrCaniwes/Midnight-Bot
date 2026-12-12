@@ -3,6 +3,7 @@
 import { notifyModuleStatus } from '@/lib/moduleStatus';
 import React, { useState, useEffect } from 'react';
 import { useParams } from 'next/navigation';
+import DiscordMarkdown from '@/components/DiscordMarkdown';
 import {
   Save,
   CheckCircle2,
@@ -85,6 +86,7 @@ export default function RegisterSystemPage() {
   const params = useParams();
   const guildId = params?.id;
 
+  const [user, setUser] = useState(null);
   const [guildDetails, setGuildDetails] = useState(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -202,23 +204,36 @@ export default function RegisterSystemPage() {
     (r) => r.id === settings.registeredRoleId
   );
 
+  useEffect(() => {
+    fetch('/api/auth/me')
+      .then((r) => r.json())
+      .then((d) => {
+        if (d?.user) setUser(d.user);
+      })
+      .catch(() => {});
+  }, []);
+
+  const viewerName = user?.global_name || user?.username || 'Kullanıcı';
+  const viewerId = user?.id || '100000000000000000';
+
   const parsePreviewText = (text) => {
     if (!text) return '';
-    const gName = guildDetails?.guild?.name || 'ODA 707';
-    const staffName = selectedStaffRole?.name || 'GÖZCÜ';
-    const roleName = selectedMaleRole?.name || selectedRegisteredRole?.name || 'Anomali XY';
+    const gName = guildDetails?.guild?.name || 'Sunucumuz';
+    const staffName = selectedStaffRole?.name || 'Yetkili';
+    const roleName = selectedMaleRole?.name || selectedRegisteredRole?.name || 'Üye';
+    const memberCount = guildDetails?.guild?.memberCount || 40;
     return text
       .replace(/{sunucuadı}/gi, gName)
       .replace(/{sunucuadi}/gi, gName)
-      .replace(/{kullanıcıadı}/gi, 'mexluq')
-      .replace(/{kullaniciadi}/gi, 'mexluq')
-      .replace(/{kullanıcı}/gi, '@mexluq')
-      .replace(/{kullanici}/gi, '@mexluq')
+      .replace(/{kullanıcıadı}/gi, viewerName)
+      .replace(/{kullaniciadi}/gi, viewerName)
+      .replace(/{kullanıcı}/gi, `@${viewerName}`)
+      .replace(/{kullanici}/gi, `@${viewerName}`)
       .replace(/{yetkilirol}/gi, `@${staffName}`)
-      .replace(/{yetkili}/gi, '@MrCaniwes')
+      .replace(/{yetkili}/gi, `@${viewerName}`)
       .replace(/{roller}/gi, `@${roleName}`)
-      .replace(/{üyesayısı}/gi, '40')
-      .replace(/{uyesayisi}/gi, '40')
+      .replace(/{üyesayısı}/gi, String(memberCount))
+      .replace(/{uyesayisi}/gi, String(memberCount))
       .replace(/<sunucuadı>/gi, gName)
       .replace(/<sunucuadi>/gi, gName);
   };
@@ -834,10 +849,12 @@ export default function RegisterSystemPage() {
                             {parsePreviewText(settings.welcomeSubtitle || '{sunucuadı}')}
                           </div>
                           <div className="text-xs text-zinc-300 leading-relaxed pt-1 whitespace-pre-wrap">
-                            {parsePreviewText(
-                              settings.welcomeDescription ||
-                                '**{sunucuadı}** sunucumuza hoş geldin **{kullanıcıadı}**!\nSeninle birlikte **{üyesayısı}** kişiyiz. Kayıt olmak için {yetkilirol} rolündeki yetkililerimizi beklemen yeterlidir.'
-                            )}
+                            <DiscordMarkdown
+                              text={parsePreviewText(
+                                settings.welcomeDescription ||
+                                  '**{sunucuadı}** sunucumuza hoş geldin **{kullanıcıadı}**!\nSeninle birlikte **{üyesayısı}** kişiyiz. Kayıt olmak için {yetkilirol} rolündeki yetkililerimizi beklemen yeterlidir.'
+                              )}
+                            />
                           </div>
                         </div>
 
@@ -852,7 +869,7 @@ export default function RegisterSystemPage() {
                         <div>
                           • <strong className="text-zinc-200">Kullanıcı ID:</strong>{' '}
                           <span className="font-mono bg-[#111113] border border-white/[0.06] px-1.5 py-0.5 rounded text-[10px]">
-                            1545815143990960140
+                            {viewerId}
                           </span>
                         </div>
                         <div>
@@ -934,13 +951,13 @@ export default function RegisterSystemPage() {
                             <div>
                               • <strong className="text-zinc-200">Kayıt Edilen:</strong>{' '}
                               <span className="text-[#8ea1e1] bg-[#5865F2]/15 px-1.5 py-0.5 rounded font-mono text-[10px]">
-                                @Hmm?
+                                @{viewerName}
                               </span>
                             </div>
                             <div>
                               • <strong className="text-zinc-200">Kayıt Eden:</strong>{' '}
                               <span className="text-[#8ea1e1] bg-[#5865F2]/15 px-1.5 py-0.5 rounded font-mono text-[10px]">
-                                @MrCaniwes
+                                @{viewerName}
                               </span>
                             </div>
                             <div>
@@ -989,7 +1006,7 @@ export default function RegisterSystemPage() {
                       </div>
 
                       <div className="pt-2 border-t border-white/[0.06] text-[10px] text-zinc-500">
-                        mrcaniwes • Erkek kayıt sayın: 16
+                        {viewerName} • Erkek kayıt sayın: 16
                       </div>
                     </div>
                   </div>
@@ -1015,10 +1032,12 @@ export default function RegisterSystemPage() {
                           </div>
 
                           <div className="text-xs text-zinc-300 leading-relaxed whitespace-pre-wrap">
-                            {parsePreviewText(
-                              settings.chatWelcomeText ||
-                                '{kullanıcı} aramıza {roller} rolleriyle katıldı.\n\n• **Kaydı Gerçekleştiren Yetkili:** {yetkili}\n• **Aramıza Hoş Geldin:** {kullanıcı}'
-                            )}
+                            <DiscordMarkdown
+                              text={parsePreviewText(
+                                settings.chatWelcomeText ||
+                                  '{kullanıcı} aramıza {roller} rolleriyle katıldı.\n\n• **Kaydı Gerçekleştiren Yetkili:** {yetkili}\n• **Aramıza Hoş Geldin:** {kullanıcı}'
+                              )}
+                            />
                           </div>
                         </div>
 
