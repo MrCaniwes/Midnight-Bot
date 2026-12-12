@@ -423,6 +423,139 @@ const AI_BASE_URL = process.env.AI_BASE_URL || 'https://9router.mrcaniwes.store/
 const AI_API_KEY = process.env.AI_API_KEY || '';
 
 /**
+ * AI yanıtından JSON bloğunu ayıklar; ilk parse başarısız olursa string içi ham satır sonları,
+ * string dışı tek satır yorumlar, görünmez karakterler ve trailing comma sorunlarını temizleyip yeniden dener.
+ */
+function extractAndParseAiJson(rawContent) {
+  let jsonStr = String(rawContent || '').trim();
+  if (!jsonStr) {
+    return { ok: false, error: 'Boş AI yanıtı.', jsonStr: '' };
+  }
+
+  const codeBlockMatch = jsonStr.match(/```(?:json)?\s*([\s\S]*?)\s*```/i);
+  if (codeBlockMatch) {
+    jsonStr = codeBlockMatch[1].trim();
+  } else {
+    const startIdx = jsonStr.indexOf('{');
+    const endIdx = jsonStr.lastIndexOf('}');
+    if (startIdx !== -1 && endIdx !== -1 && endIdx > startIdx) {
+      jsonStr = jsonStr.substring(startIdx, endIdx + 1);
+    }
+  }
+
+  try {
+    return { ok: true, data: JSON.parse(jsonStr) };
+  } catch (firstErr) {
+    // Deterministik JSON temizliği: BOM/sıfır genişlikli karakterler, string dışı // yorumlar,
+    // string içi ham \r/\n/\t karakterleri ve trailing comma'lar.
+    const sanitized = jsonStr.replace(/[\uFEFF\u200B-\u200D]/g, '');
+    let out = '';
+    let inString = false;
+    let escaped = false;
+
+    for (let i = 0; i < sanitized.length; i++) {
+      const ch = sanitized[i];
+      const next = sanitized[i + 1];
+
+      if (inString) {
+        if (escaped) {
+          out += ch;
+          escaped = false;
+        } else if (ch === '\\') {
+          out += ch;
+          escaped = true;
+        } else if (ch === '"') {
+          out += ch;
+          inString = false;
+        } else if (ch === '\n') {
+          out += '\\n';
+        } else if (ch === '\r') {
+          out += '\\r';
+        } else if (ch === '\t') {
+          out += '\\t';
+        } else {
+          out += ch;
+        }
+      } else {
+        if (ch === '/' && next === '/') {
+          while (i < sanitized.length && sanitized[i] !== '\n') {
+            i++;
+          }
+          out += '\n';
+        } else {
+          if (ch === '"') inString = true;
+          out += ch;
+        }
+      }
+    }
+
+    out = out.replace(/,\s*([}\]])/g, '$1');
+
+    try {
+      return { ok: true, data: JSON.parse(out) };
+    } catch {
+      return { ok: false, error: firstErr.message, jsonStr };
+    }
+  }
+}
+
+async function callServerBuilderAi({ systemInstruction, userMessage, temperature = 0.3, maxTokens = 8192 }) {
+  const response = await fetch(`${AI_BASE_URL}/chat/completions`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'Accept': 'application/json',
+      Authorization: `Bearer ${AI_API_KEY}`,
+    },
+    body: JSON.stringify({
+      model: 'gemini/gemini-3.5-flash-lite',
+      messages: [
+        { role: 'system', content: systemInstruction },
+        { role: 'user', content: userMessage },
+      ],
+      temperature,
+      max_tokens: maxTokens,
+      stream: false,
+    }),
+  });
+
+  if (!response.ok) {
+    const errText = await response.text();
+    return { ok: false, error: `AI Servis Hatası: ${response.status} - ${errText}` };
+  }
+
+  const rawText = await response.text();
+  let rawContent = '';
+  let finishReason = null;
+
+  try {
+    const data = JSON.parse(rawText);
+    rawContent = data?.choices?.[0]?.message?.content || '';
+    finishReason = data?.choices?.[0]?.finish_reason || null;
+  } catch {
+    // 9Router SSE streaming yanıtı dönerse güvenli birleştirme
+    const lines = rawText.split('\n');
+    let combined = '';
+    for (const l of lines) {
+      const trimmed = l.trim();
+      if (trimmed.startsWith('data:') && !trimmed.includes('[DONE]')) {
+        try {
+          const jsonPart = trimmed.replace(/^data:\s*/, '');
+          const chunk = JSON.parse(jsonPart);
+          combined += chunk.choices?.[0]?.delta?.content || chunk.choices?.[0]?.message?.content || '';
+          if (chunk.choices?.[0]?.finish_reason) {
+            finishReason = chunk.choices[0].finish_reason;
+          }
+        } catch {}
+      }
+    }
+    rawContent = combined;
+  }
+
+  return { ok: true, rawContent, finishReason };
+}
+
+/**
  * Yapay zeka ile profesyonel bir Discord sunucu mimarisi şablonu (JSON) üretir veya revize eder.
  */
 async function generateServerTemplate({ prompt, theme = '', currentStructure = null, revisionPrompt = null }) {
@@ -434,7 +567,7 @@ async function generateServerTemplate({ prompt, theme = '', currentStructure = n
 Görevin, kullanıcının isteklerine göre modern, estetik, organize ve Türkçe emoji/simgelerle zenginleştirilmiş eksiksiz bir Discord sunucu şablonu oluşturmaktır.
 
 ÇIKTI KURALI:
-1. SADECE VE SADECE GEÇERLİ JSON FORMATINDA CEVAP VER. Markdown açıklama, selamlaşma, backtick veya fazladan hiçbir metin yazma.
+1. SADECE VE SADECE GEÇERLİ VE COMPACT (TEK SATIR VEYA MİNİMAL) JSON FORMATINDA CEVAP VER. Markdown açıklama, yorum satırı (//), trailing comma (son virgül), backtick veya fazladan hiçbir metin yazma.
 2. JSON şeman şu yapıda olmalıdır:
 {
   "serverName": "Örn: VALORANT TURKEY • TOPLULUK",
@@ -495,78 +628,59 @@ Kurallar:
 
   let userMessage = '';
   if (currentStructure && revisionPrompt) {
-    userMessage = `MEVCUT SUNUCU ŞABLONU:\n${JSON.stringify(currentStructure, null, 2)}\n\nYAPILACAK REVİZYON İSTEĞİ:\n${revisionPrompt}\n\nLütfen mevcut şablonu koruyarak istenen revizyonları eksiksiz yap ve GÜNCELLENMİŞ JSON'ı döndür.`;
+    userMessage = `MEVCUT SUNUCU ŞABLONU:\n${JSON.stringify(currentStructure)}\n\nYAPILACAK REVİZYON İSTEĞİ:\n${revisionPrompt}\n\nLütfen mevcut şablonu koruyarak istenen revizyonları eksiksiz yap ve GÜNCELLENMİŞ, strictly valid, girintisiz COMPACT JSON'ı döndür (yorum veya son virgül ekleme).`;
   } else {
-    userMessage = `Kullanıcı İsteği / Sunucu Konsepti: ${prompt || theme}\nTema: ${theme || 'Genel Topluluk'}\n\nBu konsept için zengin, profesyonel ve eksiksiz bir Discord sunucu şablonu üret.`;
+    userMessage = `Kullanıcı İsteği / Sunucu Konsepti: ${prompt || theme}\nTema: ${theme || 'Genel Topluluk'}\n\nBu konsept için zengin, profesyonel ve eksiksiz bir Discord sunucu şablonu üret. Yalnızca strictly valid, girintisiz COMPACT JSON döndür.`;
   }
 
   try {
-    const response = await fetch(`${AI_BASE_URL}/chat/completions`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Accept': 'application/json',
-        Authorization: `Bearer ${AI_API_KEY}`,
-      },
-      body: JSON.stringify({
-        model: 'gemini/gemini-3.5-flash-lite',
-        messages: [
-          { role: 'system', content: systemInstruction },
-          { role: 'user', content: userMessage },
-        ],
-        temperature: 0.6,
-        max_tokens: 3000,
-        stream: false,
-      }),
+    const firstCall = await callServerBuilderAi({
+      systemInstruction,
+      userMessage,
+      temperature: 0.3,
+      maxTokens: 8192,
     });
 
-    if (!response.ok) {
-      const errText = await response.text();
-      return { success: false, error: `AI Servis Hatası: ${response.status} - ${errText}` };
+    if (!firstCall.ok) {
+      return { success: false, error: firstCall.error };
     }
 
-    const rawText = await response.text();
-    let rawContent = '';
-
-    try {
-      const data = JSON.parse(rawText);
-      rawContent = data?.choices?.[0]?.message?.content || '';
-    } catch {
-      // 9Router SSE streaming yanıtı dönerse güvenli birleştirme
-      const lines = rawText.split('\n');
-      let combined = '';
-      for (const l of lines) {
-        const trimmed = l.trim();
-        if (trimmed.startsWith('data:') && !trimmed.includes('[DONE]')) {
-          try {
-            const jsonPart = trimmed.replace(/^data:\s*/, '');
-            const chunk = JSON.parse(jsonPart);
-            combined += chunk.choices?.[0]?.delta?.content || chunk.choices?.[0]?.message?.content || '';
-          } catch {}
-        }
-      }
-      rawContent = combined;
-    }
-
-    if (!rawContent || !rawContent.trim()) {
+    if (!firstCall.rawContent || !firstCall.rawContent.trim()) {
       return { success: false, error: 'Yapay zeka motorundan boş yanıt alındı. Lütfen tekrar deneyin.' };
     }
 
-    // JSON çıkarma ve temizleme
-    let jsonStr = rawContent.trim();
-    const codeBlockMatch = jsonStr.match(/```(?:json)?\s*([\s\S]*?)\s*```/);
-    if (codeBlockMatch) {
-      jsonStr = codeBlockMatch[1].trim();
-    } else {
-      const startIdx = jsonStr.indexOf('{');
-      const endIdx = jsonStr.lastIndexOf('}');
-      if (startIdx !== -1 && endIdx !== -1 && endIdx > startIdx) {
-        jsonStr = jsonStr.substring(startIdx, endIdx + 1);
+    let parsed = extractAndParseAiJson(firstCall.rawContent);
+
+    // İlk parse başarısız olursa (ör. kesilme veya sözdizimi hatası), tek seferlik onarım/yeniden üretim dene
+    if (!parsed.ok) {
+      logger.warn('SERVER_BUILDER', `AI JSON ilk ayrıştırma başarısız (${parsed.error}), finishReason=${firstCall.finishReason}. Tekrar deneniyor...`);
+
+      const retryMessage =
+        firstCall.finishReason === 'length'
+          ? `${userMessage}\n\nÖNEMLİ: Önceki yanıt token sınırında kesildi. Çıktıyı tamamen boşluksuz, girintisiz tek satır (minified) JSON olarak ver ve gereksiz uzun açıklamaları kısalt.`
+          : `Aşağıdaki JSON çıktısında sözdizimi hatası oluştu (${parsed.error}). Lütfen bu JSON'ı düzelterek yalnızca eksiksiz, geçerli ve tek satır (compact) JSON olarak döndür:\n\n${(parsed.jsonStr || firstCall.rawContent).slice(0, 12000)}`;
+
+      const retryCall = await callServerBuilderAi({
+        systemInstruction,
+        userMessage: retryMessage,
+        temperature: firstCall.finishReason === 'length' ? 0.2 : 0.1,
+        maxTokens: 8192,
+      });
+
+      if (retryCall.ok && retryCall.rawContent && retryCall.rawContent.trim()) {
+        parsed = extractAndParseAiJson(retryCall.rawContent);
       }
     }
 
-    const rawStructure = JSON.parse(jsonStr);
-    const validation = validateAndSanitizeServerStructure(rawStructure, {
+    if (!parsed.ok) {
+      logger.error('SERVER_BUILDER', `AI JSON ayrıştırma kurtarılamadı: ${parsed.error}`);
+      return {
+        success: false,
+        error: 'Yapay zeka geçerli bir JSON şablonu üretemedi. Lütfen isteğinizi biraz daha sadeleştirip tekrar deneyin.',
+      };
+    }
+
+    const validation = validateAndSanitizeServerStructure(parsed.data, {
       allowAdministrator: false,
       stripDisallowedAdmin: true,
     });
@@ -577,7 +691,7 @@ Kurallar:
     return { success: true, structure: validation.structure };
   } catch (err) {
     logger.error('SERVER_BUILDER', `AI Şablon Üretim Hatası: ${err.message}`);
-    return { success: false, error: 'Yapay zeka şablon oluştururken bir hata oluştu: ' + err.message };
+    return { success: false, error: 'Yapay zeka şablon oluştururken bir hata oluştu.' };
   }
 }
 
@@ -1305,4 +1419,5 @@ module.exports = {
   fetchCurrentServerStructure,
   validateAndSanitizeServerStructure,
   stripDiscordIdsFromStructure,
+  extractAndParseAiJson,
 };
