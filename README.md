@@ -24,7 +24,7 @@
 
 **Midnight Bot**; Discord sunucularınızı karmaşık komutlarla değil, tek bir **Carbon Dark** temalı modern web panelinden yönetmenizi sağlayan tam kapsamlı, açık kaynaklı bir Discord bot ve dashboard altyapısıdır.
 
-Yapay zeka destekli sunucu mimarından (AI Server Builder) özelleştirilebilir bahis oyunlu ekonomiye, canlı yayın bildirimlerinden (Kick, Twitch, YouTube) çekilişlere ve gerçek zamanlı Web Music Player'a kadar 18'den fazla modülü tek bir çatı altında sunar.
+Yapay zeka destekli sunucu mimarından (AI Server Builder), sunucu yedekleme ve şablon marketplace'inden özelleştirilebilir bahis oyunlu ekonomiye, canlı yayın bildirimlerinden (Kick, Twitch, YouTube) çekilişlere ve gerçek zamanlı Web Music Player'a kadar 20'den fazla modülü tek bir çatı altında sunar.
 
 ---
 
@@ -55,8 +55,10 @@ Yapay zeka destekli sunucu mimarından (AI Server Builder) özelleştirilebilir 
 - **Seviye & XP + Canlı Liderlik Tablosu:** Ses ve mesaj XP sistemi, rol ödülleri ve herkese açık paylaşılabilir liderlik sayfası.
 - **Canlı Web Music Player:** Tarayıcıdan şarkı arama, kuyruk yönetimi ve anlık oynatıcı kontrolü.
 
-### Yapay Zeka (AI)
+### Yapay Zeka & Mimari
 - **AI Sunucu Mimarı:** Prompt ile sıfırdan sunucu tasarlama, mevcut sunucuyu çekip AI ile düzenleme, `.json` şablon yükleme ve detaylı rol/kanal izin editörü.
+- **Sunucu Yedekleri (Backups):** Canlı sunucunun rol, kategori, kanal ve izin yapısını tek tıkla yedekleme (sunucu başı 15 yedek), `.json` olarak dışa aktarma ve tek tıkla editörde açıp geri yükleme.
+- **Şablon Marketplace & Paylaşım:** Topluluğun paylaştığı sunucu tasarımlarını keşfetme, kategori/arama/sıralama filtreleri, beğeni, önizleme, `MN-XXXXXX` paylaşım kodu ile yükleme ve kendi şablonlarını yayınlama.
 - **Yapay Zeka Asistanı (AI Bot):** Sunucuya özel kişilik, hafıza (memory) yönetimi ve sohbet asistanı.
 
 ---
