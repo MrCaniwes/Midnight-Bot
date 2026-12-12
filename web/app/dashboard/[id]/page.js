@@ -47,6 +47,7 @@ import {
   Radio,
   Cake,
   AlertTriangle,
+  Gamepad2,
 } from 'lucide-react';
 
 export default function GuildExecutiveOverviewPage() {
@@ -81,6 +82,7 @@ export default function GuildExecutiveOverviewPage() {
     giveaways: false,
     birthdays: false,
     warnings: false,
+    minigames: false,
   });
 
   const [loading, setLoading] = useState(true);
@@ -142,6 +144,7 @@ export default function GuildExecutiveOverviewPage() {
         checkModule('giveaways', 'giveaways', (d) => Array.isArray(d?.giveaways) && d.giveaways.some((g) => g.status === 'ACTIVE')),
         checkModule('birthdays', 'birthdays', (d) => Boolean(d?.settings?.enabled)),
         checkModule('warnings', 'warnings', (d) => Boolean(d?.settings?.enabled)),
+        checkModule('minigames', 'minigames', (d) => Boolean(d?.settings?.wordEnabled || d?.settings?.bomEnabled)),
       ]);
     } catch (err) {
       console.error('Genel bakış verileri yüklenirken hata:', err);
@@ -223,6 +226,7 @@ export default function GuildExecutiveOverviewPage() {
     { id: 'giveaways', name: 'Çekiliş Sistemi', icon: Gift, href: `/dashboard/${guildId}/giveaways`, active: moduleStatuses.giveaways },
     { id: 'birthdays', name: 'Doğum Günü Takvimi', icon: Cake, href: `/dashboard/${guildId}/birthdays`, active: moduleStatuses.birthdays },
     { id: 'warnings', name: 'Uyarı & Sicil Sistemi', icon: AlertTriangle, href: `/dashboard/${guildId}/warnings`, active: moduleStatuses.warnings },
+    { id: 'minigames', name: 'Sohbet Oyunları', icon: Gamepad2, href: `/dashboard/${guildId}/minigames`, active: moduleStatuses.minigames },
   ];
 
   if (loading) {

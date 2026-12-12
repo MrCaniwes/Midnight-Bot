@@ -36,9 +36,11 @@ Yapay zeka destekli sunucu mimarından (AI Server Builder), sunucu yedekleme ve 
 - **Otorol & Kayıt Sistemi:** Yeni üyelere otomatik rol, cinsiyet/yaş tabanlı kayıt ve karşılama akışı.
 - **Buton Rol & Klan Tag Sistemi:** Tek tıkla rol alma panelleri ve kullanıcı adına göre otomatik klan rolü.
 - **Davet Takip (Invite Tracker):** Sahte hesap filtreli davet sayacı ve liderlik tablosu.
+- **Doğum Günü & Özel Gün Takvimi:** `/dogumgunu` komutu ve web paneliyle otomatik kutlama duyurusu, 24 saatlik doğum günü rolü ve hediye coin.
 
 ### Güvenlik & Moderasyon
 - **Anti-Raid & Koruma:** Kanal/rol silme koruması, spam ve toplu giriş engelleme.
+- **Uyarı & Sicil Sistemi + Toplu Silme:** `/uyar`, `/sicil` ile eşik bazlı otomatik ceza kademeleri (Timeout/Jail) ve `/sil` ile filtreli toplu mesaj silme (1–100).
 - **Güvenlik & Mod-Log:** Mesaj silme/düzenleme, rol, kanal, yasaklama ve ses hareketlerini detaylı loglama.
 - **Destek (Ticket) Sistemi:** Çoklu kategori, özel karşılama mesajı ve transcript destekli talep sistemi.
 
@@ -52,6 +54,7 @@ Yapay zeka destekli sunucu mimarından (AI Server Builder), sunucu yedekleme ve 
 - **Dinamik Ekonomi & Mağaza:** Özelleştirilebilir meslekler, evlilik yüzükleri, yatırımlar, rol marketi ve büyülü tılsımlar.
 - **Özel Bahis Oyunları:** Yazı Tura, Blackjack, Mayın Tarlası düzenleyici + panelden sınırsız özel bahis oyunu (`/bahis`) ekleme.
 - **Çekiliş (Giveaway) Sistemi:** `/cekilis` komutu ve web paneli üzerinden zamanlı çekilişler, yeniden çekim (reroll) ve bitirme.
+- **Sohbet Oyunları (Kelime Oyunu & BOM):** TDK sözlük doğrulamalı Kelime Türetme Oyunu, özelleştirilebilir kat/rakam kurallı BOM Sayma Oyunu, otomatik Components V2 başlangıç kuralları duyurusu ve `/oyun` yönetimi.
 - **Seviye & XP + Canlı Liderlik Tablosu:** Ses ve mesaj XP sistemi, rol ödülleri ve herkese açık paylaşılabilir liderlik sayfası.
 - **Canlı Web Music Player:** Tarayıcıdan şarkı arama, kuyruk yönetimi ve anlık oynatıcı kontrolü.
 

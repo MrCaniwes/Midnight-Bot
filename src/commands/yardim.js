@@ -103,12 +103,16 @@ module.exports = {
           `• </transfer:0> \`kullanici: miktar:\` — Başka bir kullanıcıya güvenli para aktarır.`,
           `• </magaza:0> — Sunucu pazarındaki rolleri ve evlilik yüzüklerini listeler.`,
           ``,
-          `### 🎲 Şans & Kumar Oyunları`,
+          `### 🎲 Şans, Bahis & Sohbet Oyunları`,
           `• </blackjack:0> \`bahis:\` — Krupiyeye karşı klasik 21 (Blackjack) kart oyunu.`,
           `• </mayintarlasi:0> \`bahis:\` — 5x5 mayın tarlasında adımları seçerek parayı katlama.`,
           `• </yazitura:0> \`bahis: secim:\` — Yazı veya tura atarak paranızı 2'ye katlama.`,
+          `• </bahis:0> — Panelden eklenen özel bahis oyunlarını oynar.`,
+          `• </oyun durum:0> & </oyun sifirla:0> — Kanal tabanlı **Kelime Oyunu (TDK)** ve **BOM** oyunu durumu/sıfırlama.`,
           ``,
-          `### 💍 Sosyal & İlişki`,
+          `### 🎉 Çekiliş, Doğum Günü & Sosyal`,
+          `• </cekilis:0> — Zamanlı çekiliş başlatma, bitirme ve yeniden çekim (reroll).`,
+          `• </dogumgunu:0> — Doğum günü kaydetme, yaklaşan kutlamaları ve üyeleri görüntüleme.`,
           `• </evlen:0> \`kullanici:\` — Başka bir üyeye evlenme teklifi eder *(Yüzükler gelir bonusu sağlar)*.`,
           `• </bosan:0> — Mevcut evliliği resmi olarak sonlandırır.`,
         ].join('\n');
@@ -164,20 +168,23 @@ module.exports = {
         container.addSeparatorComponents(new SeparatorBuilder().setDivider(true));
 
         const modContent = [
-          `### 🎫 Destek (Ticket) Sistemi`,
+          `### 🛡️ Moderasyon, Uyarı & Temizlik`,
+          `• </sil:0> \`miktar: [kullanici] [botlar]\` — Kanaldaki mesajları filtreli olarak toplu siler (1–100).`,
+          `• </uyar:0> \`kullanici: sebep:\` — Üyeye uyarı verir ve eşik aşımında otomatik ceza uygular.`,
+          `• </sicil:0> \`kullanici:\` — Üyenin aktif uyarı geçmişini ve sicil kaydını görüntüler.`,
+          ``,
+          `### 🎫 Destek, Roller & Kanal Araçları`,
           `• </ticket panel-gonder:0> \`kanal:\` — Belirtilen kanala butonlu bilet açma paneli kurar.`,
           `• </ticket kapat:0> — Bulunulan bilet kanalını transkript alarak arşivleyip kapatır.`,
-          ``,
-          `### 🔘 Buton Rol & Menüler`,
           `• </butonrol:0> — Üyelerin tek tıkla rol alıp bırakabileceği interaktif panel kurar.`,
+          `• </medyakanali:0> — Sadece resim/video kabul eden medya kanallarını yönetir.`,
+          `• </ozeloda:0> — Join-to-Create geçici ses odasını yönetir.`,
+          `• </davet:0> — Üyelerin davet istatistiklerini ve liderliğini gösterir.`,
           ``,
           `### 🌐 Dashboard Üzerinden Yönetilen Sistemler`,
           `• **Bot Profil Yönetimi:** Sunucunuza özel bot takma adı (nickname) ve avatar ayarlama.`,
-          `• **Otorol (Otomatik Rol):** Sunucuya katılan yeni üyelere anında rol verme.`,
-          `• **Kayıt Sistemi:** Butonlu veya yetkili onaylı erkek/kadın kayıt altyapısı.`,
-          `• **Klan Tag Sistemi:** Belirlediğiniz tagı ismine alanlara özel rol verme.`,
-          `• **Anti-Raid & Koruma:** Bot ekleme, kanal silme, rol kurcalama ve spam koruması.`,
-          `• **Zamanlanmış Mesajlar:** Otomatik duyurular, havuz döngülü periyodik mesajlar.`,
+          `• **Otorol, Kayıt & Klan Tag:** Yeni üyelere otomatik rol, kayıt akışı ve tag ödülü.`,
+          `• **Anti-Raid, Mod-Log & Zamanlanmış Mesajlar:** Sunucu koruması, denetim kayıtları ve periyodik duyurular.`,
         ].join('\n');
 
         container.addTextDisplayComponents(new TextDisplayBuilder().setContent(modContent));
@@ -207,9 +214,9 @@ module.exports = {
           `• **🎯 Tek Tıkla Klip İntrosu Eşitleme:** YouTube müzik videolarındaki konuşma veya intro gecikmelerini tek tıkla anında sıfırlama.`,
           ``,
           `### ⚙️ Yönetim Paneli (Web Dashboard)`,
-          `• Sunucuya özel bot avatarı ve ismi değiştirme.`,
-          `• Otorol, kayıt kuralları, log kanalları ve zamanlanmış duyuru oluşturucu.`,
-          `• Ekonomi mağazası ürünleri ve meslek maaşlarını tek tıkla özelleştirme.`,
+          `• **AI Sunucu Mimarı, Yedekler & Şablon Marketplace:** Prompt ile sunucu kurma, anlık yedek alma ve \`MN-XXXXXX\` koduyla şablon paylaşma.`,
+          `• **Sohbet Oyunları, Çekiliş & Canlı Yayın:** Kelime/BOM oyunları, çekiliş yönetimi ve Kick/Twitch/YouTube yayın bildirimleri.`,
+          `• **Moderasyon & Topluluk:** Uyarı/Sicil kademeleri, Doğum Günü takvimi, Otorol, Kayıt, Mod-Log ve Ekonomi mağazası.`,
         ].join('\n');
 
         container.addTextDisplayComponents(new TextDisplayBuilder().setContent(webContent));
@@ -247,7 +254,7 @@ module.exports = {
 
         container.addTextDisplayComponents(
           new TextDisplayBuilder().setContent(
-            `⚡ **Hızlı Komutlar:** \`/ai\` • \`/ciz\` • \`/oynat\` • \`/kuyruk\` • \`/rank\` • \`/liderlik\` • \`/bakiye\` • \`/calis\` • \`/ticket\``
+            `⚡ **Hızlı Komutlar:** \`/ai\` • \`/ciz\` • \`/sil\` • \`/oyun\` • \`/uyar\` • \`/dogumgunu\` • \`/cekilis\` • \`/oynat\` • \`/rank\` • \`/bakiye\``
           )
         );
       }
