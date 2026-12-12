@@ -698,7 +698,7 @@ Kurallar:
 /**
  * Hazırlanan veya düzenlenen sunucu şemasını Discord sunucusuna canlı uygular.
  */
-async function applyServerStructure({ client, guildId, structure, mode = 'APPEND', allowAdministrator = false }) {
+async function applyServerStructure({ client, guildId, structure, mode = 'APPEND', allowAdministrator = false, deleteMissingChannels = false }) {
   if (!client || !guildId || !structure) {
     return { success: false, error: 'Eksik parametreler.' };
   }
@@ -885,6 +885,8 @@ async function applyServerStructure({ client, guildId, structure, mode = 'APPEND
 
     // 3. Kategorileri ve Kanalları Oluştur / Senkronize Et
     const categoriesList = Array.isArray(structure.categories) ? structure.categories : [];
+    const keptChannelIds = new Set();
+    let channelsDeleted = 0;
 
     for (const cat of categoriesList) {
       let targetCategory = null;
@@ -923,6 +925,10 @@ async function applyServerStructure({ client, guildId, structure, mode = 'APPEND
         } catch (catErr) {
           logger.warn('SERVER_BUILDER', `Kategori oluşturulamadı (${cat.name}): ${catErr.message}`);
         }
+      }
+
+      if (targetCategory?.id) {
+        keptChannelIds.add(targetCategory.id);
       }
 
       const channelsList = Array.isArray(cat.channels) ? cat.channels : [];
@@ -1125,6 +1131,7 @@ async function applyServerStructure({ client, guildId, structure, mode = 'APPEND
 
             // Kanal izinlerini yeni şablondaki ayarlarla senkronize et
             await existingCh.permissionOverwrites.set(overwrites, 'AI Sunucu Mimarı: İzin Senkronizasyonu');
+            keptChannelIds.add(existingCh.id);
             channelsUpdated++;
           } else {
             // Var Olmayan Kanalı Sıfırdan Oluştur
@@ -1146,7 +1153,8 @@ async function applyServerStructure({ client, guildId, structure, mode = 'APPEND
               channelOptions.permissionOverwrites = overwrites;
             }
 
-            await guild.channels.create(channelOptions);
+            const createdCh = await guild.channels.create(channelOptions);
+            if (createdCh?.id) keptChannelIds.add(createdCh.id);
             channelsCreated++;
           }
         } catch (chErr) {
@@ -1155,9 +1163,32 @@ async function applyServerStructure({ client, guildId, structure, mode = 'APPEND
       }
     }
 
+    // 4. İsteğe bağlı: Şablondan çıkarılan / şablonda olmayan kanalları ve kategorileri sil
+    if (mode !== 'CLEAN_INSTALL' && deleteMissingChannels === true) {
+      const latestChannels = await guild.channels.fetch().catch(() => guild.channels.cache);
+      const allList = Array.from(latestChannels.values()).filter(
+        (c) => c && !c.isThread?.() && !keptChannelIds.has(c.id) && c.deletable !== false
+      );
+      const nonCategories = allList.filter(
+        (c) => c.type !== ChannelType.GuildCategory && c.type !== 4
+      );
+      const categoriesToDelete = allList.filter(
+        (c) => c.type === ChannelType.GuildCategory || c.type === 4
+      );
+
+      for (const ch of [...nonCategories, ...categoriesToDelete]) {
+        try {
+          await ch.delete('AI Sunucu Mimarı: Şablondan çıkarılan kanal temizlendi');
+          channelsDeleted++;
+        } catch (delErr) {
+          logger.warn('SERVER_BUILDER', `Fazla kanal silinemedi (${ch.name}): ${delErr.message}`);
+        }
+      }
+    }
+
     logger.success(
       'SERVER_BUILDER',
-      `${guild.name} sunucusunda kurulum tamamlandı: ${rolesCreated} yeni rol, ${rolesUpdated} güncellenen rol, ${categoriesCreated} yeni kategori, ${channelsCreated} yeni kanal, ${channelsUpdated} güncellenen kanal.`
+      `${guild.name} sunucusunda kurulum tamamlandı: ${rolesCreated} yeni rol, ${rolesUpdated} güncellenen rol, ${categoriesCreated} yeni kategori, ${channelsCreated} yeni kanal, ${channelsUpdated} güncellenen kanal, ${channelsDeleted} silinen kanal.`
     );
 
     return {
@@ -1170,6 +1201,7 @@ async function applyServerStructure({ client, guildId, structure, mode = 'APPEND
       categoriesReused,
       channelsCreated,
       channelsUpdated,
+      channelsDeleted,
     };
   } catch (err) {
     logger.error('SERVER_BUILDER', `Sunucu kurulum hatası: ${err.message}`);

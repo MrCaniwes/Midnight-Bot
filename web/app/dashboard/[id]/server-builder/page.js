@@ -377,6 +377,7 @@ export default function ServerBuilderDashboardPage() {
 
   // Kurulum Durumu
   const [installMode, setInstallMode] = useState('APPEND'); // 'APPEND' | 'CLEAN_INSTALL'
+  const [deleteMissingChannels, setDeleteMissingChannels] = useState(false);
   const [applying, setApplying] = useState(false);
   const [applyResult, setApplyResult] = useState(null);
   const [errorMsg, setErrorMsg] = useState(null);
@@ -614,6 +615,8 @@ export default function ServerBuilderDashboardPage() {
     const confirmText =
       installMode === 'CLEAN_INSTALL'
         ? 'DİKKAT: Temiz Kurulum modu seçili!\nMevcut tüm kanallar ve yönetilebilir eski roller silinecek, ardından şablon sıfırdan kurulacaktır.\n\nBu işlem geri alınamaz. Devam etmek istiyor musunuz?'
+        : deleteMissingChannels
+        ? 'DİKKAT: Şablonda olmayan kanallar ve kategoriler Discord sunucundan SİLİNECEK, şablonda kalan kanallar ve mesajlar korunacaktır.\n\nDevam etmek istiyor musunuz?'
         : 'Mevcut kanalların ve rollerin üzerine şablon eklenecektir. Kurulum başlatılsın mı?';
 
     if (!confirm(confirmText)) return;
@@ -632,7 +635,7 @@ export default function ServerBuilderDashboardPage() {
           mode: installMode,
           ...(installMode === 'CLEAN_INSTALL'
             ? { confirmCleanInstall: true, confirmGuildId: guildId }
-            : {}),
+            : { deleteMissingChannels }),
         }),
       });
 
@@ -1954,6 +1957,25 @@ export default function ServerBuilderDashboardPage() {
                       </div>
                     </button>
                   </div>
+
+                  {installMode === 'APPEND' && (
+                    <label className="flex items-start gap-2.5 p-2.5 rounded-lg bg-[#161618] border border-white/[0.06] cursor-pointer hover:border-white/[0.12] transition-colors">
+                      <input
+                        type="checkbox"
+                        checked={deleteMissingChannels}
+                        onChange={(e) => setDeleteMissingChannels(e.target.checked)}
+                        className="mt-0.5 rounded border-zinc-600 bg-zinc-900 accent-rose-500 cursor-pointer"
+                      />
+                      <span className="text-[11px] leading-snug text-zinc-300">
+                        <strong className="text-zinc-100 block">
+                          Şablondan çıkarılan kanalları ve kategorileri de sil
+                        </strong>
+                        <span className="text-zinc-500">
+                          Şablonda kalan kanallar ve mesajlar korunur; yalnızca editörden kaldırdığın kanallar temizlenir.
+                        </span>
+                      </span>
+                    </label>
+                  )}
 
                   {installMode === 'CLEAN_INSTALL' && (
                     <p className="text-[11px] text-amber-300/90 leading-snug pt-1">

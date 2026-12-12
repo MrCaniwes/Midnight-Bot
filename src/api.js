@@ -1578,7 +1578,7 @@ function startApiServer(client, port = 4000) {
       // 3.32t. AI Sunucu Mimarı Şablonunu Sunucuya Canlı Kurulum POST
       if (req.method === 'POST' && pathname === '/api/server-builder/apply') {
         const body = await parseBody(req);
-        const { guildId, structure, mode, allowAdministrator, confirmCleanInstall, confirmGuildId } = body;
+        const { guildId, structure, mode, allowAdministrator, confirmCleanInstall, confirmGuildId, deleteMissingChannels } = body;
         if (!guildId || !structure) {
           return sendJson(res, 400, { error: 'guildId ve structure gerekli.' });
         }
@@ -1599,6 +1599,7 @@ function startApiServer(client, port = 4000) {
           structure,
           mode: targetMode,
           allowAdministrator: Boolean(allowAdministrator),
+          deleteMissingChannels: Boolean(deleteMissingChannels),
         });
         if (!result.success) {
           return sendJson(res, 400, result);
