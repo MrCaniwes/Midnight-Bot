@@ -38,6 +38,11 @@ const PLATFORM_META = {
     badgeClass: 'bg-rose-500/10 text-rose-300 border-rose-500/20',
     placeholder: 'Örn: @BarisOzcan veya UC... kanal ID',
   },
+  TIKTOK: {
+    label: 'TikTok',
+    badgeClass: 'bg-cyan-500/10 text-cyan-300 border-cyan-500/20',
+    placeholder: 'Örn: @kullaniciadi',
+  },
 };
 
 function ToggleSwitch({ enabled, onClick }) {
@@ -283,6 +288,7 @@ export default function StreamsDashboardPage() {
               { id: 'KICK', label: 'Kick' },
               { id: 'TWITCH', label: 'Twitch' },
               { id: 'YOUTUBE', label: 'YouTube' },
+              { id: 'TIKTOK', label: 'TikTok' },
             ].map((tab) => (
               <button
                 key={tab.id}
@@ -349,7 +355,7 @@ export default function StreamsDashboardPage() {
               <span>Takip Edilen Yayıncılar &amp; Kanallar</span>
             </h2>
             <p className="text-[11px] text-zinc-500 mt-0.5">
-              Bot her 2 dakikada bir Kick, Twitch ve YouTube kanallarını otomatik kontrol eder.
+              Bot her 2 dakikada bir Kick, Twitch, YouTube ve TikTok kanallarını otomatik kontrol eder.
             </p>
           </div>
         </div>
@@ -367,7 +373,7 @@ export default function StreamsDashboardPage() {
               Henüz eklenmiş bir yayıncı veya kanal takibi yok.
             </p>
             <p className="text-[11px] text-zinc-500 max-w-md mx-auto">
-              Kick, Twitch yayınlarını veya yeni yüklenen YouTube videolarını seçili Discord kanalınıza anında bildirebilirsiniz.
+              Kick, Twitch, TikTok yayınlarını veya yeni yüklenen YouTube videolarını seçili Discord kanalınıza anında bildirebilirsiniz.
             </p>
             <button
               type="button"
@@ -512,6 +518,7 @@ export default function StreamsDashboardPage() {
                         <option value="KICK">Kick (Canlı Yayın)</option>
                         <option value="TWITCH">Twitch (Canlı Yayın)</option>
                         <option value="YOUTUBE">YouTube (Yeni Video)</option>
+                        <option value="TIKTOK">TikTok (Canlı Yayın)</option>
                       </select>
                     </div>
 

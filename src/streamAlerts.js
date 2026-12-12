@@ -2,6 +2,8 @@ const {
   ContainerBuilder,
   TextDisplayBuilder,
   SeparatorBuilder,
+  MediaGalleryBuilder,
+  MediaGalleryItemBuilder,
   ActionRowBuilder,
   ButtonBuilder,
   ButtonStyle,
@@ -21,6 +23,7 @@ const PLATFORM_META = {
   KICK: { name: 'Kick', emoji: '🟢', color: 0x53fc18 },
   TWITCH: { name: 'Twitch', emoji: '🟣', color: 0x9146ff },
   YOUTUBE: { name: 'YouTube', emoji: '🔴', color: 0xff0000 },
+  TIKTOK: { name: 'TikTok', emoji: '🎵', color: 0x00f2ea },
 };
 
 function decodeXmlEntities(str) {
@@ -36,6 +39,7 @@ function getDefaultChannelUrl(platform, username) {
   const clean = String(username || '').trim();
   if (platform === 'KICK') return `https://kick.com/${clean}`;
   if (platform === 'TWITCH') return `https://twitch.tv/${clean}`;
+  if (platform === 'TIKTOK') return `https://www.tiktok.com/@${clean.replace(/^@/, '')}/live`;
   if (clean.startsWith('UC') && clean.length >= 20) {
     return `https://www.youtube.com/channel/${clean}`;
   }
@@ -70,6 +74,11 @@ async function checkKick(username) {
     category: live.categories?.[0]?.name || 'Canlı Yayın',
     url: `https://kick.com/${clean}`,
     displayName: data?.user?.username || clean,
+    thumbnail:
+      live.thumbnail?.url ||
+      data?.banner_image?.url ||
+      data?.user?.profile_pic ||
+      '',
   };
 }
 
@@ -124,6 +133,9 @@ async function checkTwitch(username) {
     category,
     url: `https://twitch.tv/${clean}`,
     displayName: clean,
+    thumbnail: `https://static-cdn.jtvnw.net/previews-ttv/live_user_${encodeURIComponent(
+      clean.toLowerCase()
+    )}-1280x720.jpg?t=${Math.floor(Date.now() / 60000)}`,
   };
 }
 
@@ -184,6 +196,91 @@ async function checkYouTube(username) {
     category: 'YouTube Video',
     url: `https://www.youtube.com/watch?v=${vidMatch[1]}`,
     displayName: decodeXmlEntities(authorMatch?.[1] || username),
+    thumbnail: `https://i.ytimg.com/vi/${vidMatch[1]}/hqdefault.jpg`,
+  };
+}
+
+async function checkTikTok(username) {
+  const clean = String(username || '').trim().replace(/^@/, '');
+  if (!clean) return { isLive: false };
+
+  const liveUrl = `https://www.tiktok.com/@${encodeURIComponent(clean)}/live`;
+  const res = await fetch(liveUrl, {
+    headers: {
+      'User-Agent':
+        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+      'Accept-Language': 'tr-TR,tr;q=0.9,en-US;q=0.8',
+      Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+    },
+    signal: AbortSignal.timeout(8000),
+  });
+  if (!res.ok) return { isLive: false };
+
+  const html = await res.text();
+  let roomId = '';
+  let status = 0;
+  let title = '';
+  let displayName = clean;
+  let thumbnail = '';
+
+  const sigiMatch =
+    html.match(/<script id="SIGI_STATE"[^>]*>([\s\S]*?)<\/script>/) ||
+    html.match(/<script id="__UNIVERSAL_DATA_FOR_REHYDRATION__"[^>]*>([\s\S]*?)<\/script>/);
+
+  if (sigiMatch?.[1]) {
+    try {
+      const parsed = JSON.parse(sigiMatch[1]);
+      const liveRoom =
+        parsed?.LiveRoom?.liveRoomUserInfo?.liveRoom ||
+        parsed?.__DEFAULT_SCOPE__?.['webapp.live-detail']?.liveRoomUserInfo?.liveRoom ||
+        null;
+      const userObj =
+        parsed?.LiveRoom?.liveRoomUserInfo?.user ||
+        parsed?.__DEFAULT_SCOPE__?.['webapp.live-detail']?.liveRoomUserInfo?.user ||
+        null;
+
+      if (liveRoom) {
+        status = Number(liveRoom.status || 0);
+        roomId = String(liveRoom.roomId || userObj?.roomId || '');
+        title = String(liveRoom.title || '');
+        thumbnail =
+          liveRoom.coverUrl ||
+          liveRoom.cover?.url_list?.[0] ||
+          userObj?.avatarLarger ||
+          '';
+      }
+      if (userObj?.nickname) {
+        displayName = String(userObj.nickname);
+      }
+    } catch {}
+  }
+
+  if (status !== 2) {
+    const statusMatch = html.match(/"liveRoom":\{[\s\S]*?"status":(\d+)/);
+    if (statusMatch?.[1]) status = Number(statusMatch[1]);
+  }
+  if (!roomId) {
+    const ridMatch = html.match(/"roomId":"(\d{10,})"/);
+    if (ridMatch?.[1]) roomId = ridMatch[1];
+  }
+
+  if (status !== 2 || !roomId) {
+    return { isLive: false };
+  }
+
+  if (!thumbnail) {
+    const ogImg = html.match(/<meta property="og:image" content="([^"]+)"/i);
+    if (ogImg?.[1]) thumbnail = decodeXmlEntities(ogImg[1]);
+  }
+
+  return {
+    isLive: true,
+    contentId: roomId,
+    title: title || `${displayName} TikTok'ta canlı yayında!`,
+    category: 'TikTok Canlı Yayın',
+    url: liveUrl,
+    displayName,
+    thumbnail,
   };
 }
 
@@ -192,6 +289,7 @@ async function checkPlatformStatus(alert) {
   if (platform === 'KICK') return checkKick(alert.username);
   if (platform === 'TWITCH') return checkTwitch(alert.username);
   if (platform === 'YOUTUBE') return checkYouTube(alert.username);
+  if (platform === 'TIKTOK') return checkTikTok(alert.username);
   return { isLive: false };
 }
 
@@ -268,6 +366,22 @@ async function sendStreamNotification(client, alert, info = {}, isTest = false) 
         (info.category ? `\n🎮 **Kategori:** \`${info.category}\`` : '')
     )
   );
+
+  if (
+    info.thumbnail &&
+    typeof info.thumbnail === 'string' &&
+    /^https?:\/\//i.test(info.thumbnail) &&
+    typeof MediaGalleryBuilder !== 'undefined' &&
+    typeof MediaGalleryItemBuilder !== 'undefined'
+  ) {
+    try {
+      container.addMediaGalleryComponents(
+        new MediaGalleryBuilder().addItems(
+          new MediaGalleryItemBuilder().setURL(info.thumbnail)
+        )
+      );
+    } catch {}
+  }
 
   const btnRow = new ActionRowBuilder().addComponents(
     new ButtonBuilder()
