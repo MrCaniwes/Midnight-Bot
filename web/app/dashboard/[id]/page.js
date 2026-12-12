@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
+import AnalyticsCharts from '@/components/AnalyticsCharts';
 import {
   Shield,
   ArrowLeft,
@@ -645,6 +646,9 @@ export default function GuildExecutiveOverviewPage() {
           </div>
         </div>
       </div>
+
+      {/* ================= SATIR 4: AKTİVİTE & BÜYÜME ANALİTİĞİ ================= */}
+      <AnalyticsCharts guildId={guildId} />
     </div>
   );
 }

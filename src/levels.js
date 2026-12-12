@@ -10,6 +10,7 @@ const {
   getUserLevel,
   addUserXp,
   updateUserLevel,
+  incrementGuildDailyStat,
 } = require('./db');
 
 let emojis = {};
@@ -271,6 +272,8 @@ async function handleVoiceXp(client) {
 
           const updated = await addUserXp(guild.id, member.id, award, true);
           if (!updated) continue;
+
+          incrementGuildDailyStat(guild.id, 'voiceMinutes', 1).catch(() => {});
 
           const newCalc = calculateLevel(updated.xp);
           if (newCalc.level > oldCalc.level) {

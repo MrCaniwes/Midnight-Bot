@@ -870,7 +870,22 @@ async function ensureTable(db) {
           );
         `);
 
-        logger.db('PostgreSQL bağlantısı aktif • 29/29 Tablo şeması başarıyla senkronize edildi.');
+        // GuildDailyStat (Günlük Aktivite & Büyüme Analitiği)
+        await db.query(`
+          CREATE TABLE IF NOT EXISTS "GuildDailyStat" (
+            "guildId" TEXT NOT NULL,
+            "date" TEXT NOT NULL,
+            "messages" INTEGER NOT NULL DEFAULT 0,
+            "voiceMinutes" INTEGER NOT NULL DEFAULT 0,
+            "joins" INTEGER NOT NULL DEFAULT 0,
+            "leaves" INTEGER NOT NULL DEFAULT 0,
+            "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            PRIMARY KEY ("guildId", "date")
+          );
+          CREATE INDEX IF NOT EXISTS "idx_guild_daily_stat_guild_date" ON "GuildDailyStat" ("guildId", "date" DESC);
+        `);
+
+        logger.db('PostgreSQL bağlantısı aktif • 30/30 Tablo şeması başarıyla senkronize edildi.');
       } catch (err) {
         console.warn('⚠️ [PostgreSQL] AutoRole tablosu oluşturulurken hata:', err.message);
         tableInitPromise = null; // Bir sonraki çağrıda yeniden denensin
@@ -6268,7 +6283,126 @@ async function resetBomGame(guildId) {
   });
 }
 
+// ==========================================
+// 3.40. GÜNLÜK AKTİVİTE & BÜYÜME ANALİTİĞİ
+// ==========================================
+const guildDailyStatMemory = new Map(); // `${guildId}_${date}` -> { messages, voiceMinutes, joins, leaves }
+const ALLOWED_ANALYTICS_FIELDS = new Set(['messages', 'voiceMinutes', 'joins', 'leaves']);
+
+function getIstanbulDateKey(date = new Date()) {
+  const fmt = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Europe/Istanbul',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  });
+  return fmt.format(date); // YYYY-MM-DD
+}
+
+async function incrementGuildDailyStat(guildId, field, amount = 1) {
+  if (!guildId || !ALLOWED_ANALYTICS_FIELDS.has(field)) return false;
+  const delta = Math.max(1, Math.floor(Number(amount) || 1));
+  const dateKey = getIstanbulDateKey();
+  const memKey = `${guildId}_${dateKey}`;
+
+  const existing = guildDailyStatMemory.get(memKey) || {
+    guildId: String(guildId),
+    date: dateKey,
+    messages: 0,
+    voiceMinutes: 0,
+    joins: 0,
+    leaves: 0,
+  };
+  existing[field] = (existing[field] || 0) + delta;
+  guildDailyStatMemory.set(memKey, existing);
+
+  const db = getPool();
+  if (db) {
+    await ensureTable(db);
+    try {
+      await db.query(
+        `INSERT INTO "GuildDailyStat" ("guildId", "date", "${field}", "updatedAt")
+         VALUES ($1, $2, $3, CURRENT_TIMESTAMP)
+         ON CONFLICT ("guildId", "date") DO UPDATE SET
+           "${field}" = "GuildDailyStat"."${field}" + $3,
+           "updatedAt" = CURRENT_TIMESTAMP`,
+        [String(guildId), dateKey, delta]
+      );
+    } catch (err) {
+      console.warn('[DB] incrementGuildDailyStat hata:', err.message);
+    }
+  }
+  return true;
+}
+
+async function getGuildAnalytics(guildId, days = 14) {
+  const safeDays = Math.max(7, Math.min(90, Math.floor(Number(days) || 14)));
+  const dateKeys = [];
+  const now = new Date();
+  for (let i = safeDays - 1; i >= 0; i--) {
+    const d = new Date(now.getTime() - i * 24 * 60 * 60 * 1000);
+    dateKeys.push(getIstanbulDateKey(d));
+  }
+
+  const rowMap = new Map();
+  const db = getPool();
+  if (db && guildId) {
+    await ensureTable(db);
+    try {
+      const res = await db.query(
+        `SELECT "date", "messages", "voiceMinutes", "joins", "leaves"
+         FROM "GuildDailyStat"
+         WHERE "guildId" = $1 AND "date" >= $2
+         ORDER BY "date" ASC`,
+        [String(guildId), dateKeys[0]]
+      );
+      for (const r of res.rows) {
+        rowMap.set(r.date, {
+          messages: Number(r.messages) || 0,
+          voiceMinutes: Number(r.voiceMinutes) || 0,
+          joins: Number(r.joins) || 0,
+          leaves: Number(r.leaves) || 0,
+        });
+      }
+    } catch (err) {
+      console.warn('[DB] getGuildAnalytics hata:', err.message);
+    }
+  } else if (guildId) {
+    for (const dk of dateKeys) {
+      const mem = guildDailyStatMemory.get(`${guildId}_${dk}`);
+      if (mem) {
+        rowMap.set(dk, {
+          messages: Number(mem.messages) || 0,
+          voiceMinutes: Number(mem.voiceMinutes) || 0,
+          joins: Number(mem.joins) || 0,
+          leaves: Number(mem.leaves) || 0,
+        });
+      }
+    }
+  }
+
+  const totals = { messages: 0, voiceMinutes: 0, joins: 0, leaves: 0, netGrowth: 0 };
+  const series = dateKeys.map((dk) => {
+    const row = rowMap.get(dk) || { messages: 0, voiceMinutes: 0, joins: 0, leaves: 0 };
+    totals.messages += row.messages;
+    totals.voiceMinutes += row.voiceMinutes;
+    totals.joins += row.joins;
+    totals.leaves += row.leaves;
+    const [, m, d] = dk.split('-');
+    return {
+      date: dk,
+      label: `${d}.${m}`,
+      ...row,
+    };
+  });
+  totals.netGrowth = totals.joins - totals.leaves;
+
+  return { days: safeDays, series, totals };
+}
+
 module.exports = {
+  incrementGuildDailyStat,
+  getGuildAnalytics,
   getMiniGameSettings,
   saveMiniGameSettings,
   resetWordGame,

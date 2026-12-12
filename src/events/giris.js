@@ -10,7 +10,7 @@ const {
   SeparatorBuilder,
   SeparatorSpacingSize,
 } = Discord;
-const { getWelcomeSettings, getRegisterSettings } = require('../db');
+const { getWelcomeSettings, getRegisterSettings, incrementGuildDailyStat } = require('../db');
 const { sendModLog } = require('../modlog');
 const { checkClanTag } = require('../clantag');
 const { checkMemberJoinGuard } = require('../guard');
@@ -70,6 +70,10 @@ module.exports = {
     }
 
     if (!member.guild) return;
+
+    if (!member.user?.bot) {
+      incrementGuildDailyStat(member.guild.id, 'joins', 1).catch(() => {});
+    }
 
     // Fake / Yeni Hesap Koruması (Anti-Raid)
     try {

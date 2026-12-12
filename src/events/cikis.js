@@ -10,7 +10,7 @@ const {
   SeparatorBuilder,
   SeparatorSpacingSize,
 } = Discord;
-const { getWelcomeSettings } = require('../db');
+const { getWelcomeSettings, incrementGuildDailyStat } = require('../db');
 const { sendModLog } = require('../modlog');
 
 function replacePlaceholders(text, member) {
@@ -59,6 +59,10 @@ module.exports = {
   once: false,
   async execute(member, client) {
     if (!member || !member.guild) return;
+
+    if (!member.user?.bot) {
+      incrementGuildDailyStat(member.guild.id, 'leaves', 1).catch(() => {});
+    }
 
     // Mod-Log Gönderimi
     try {

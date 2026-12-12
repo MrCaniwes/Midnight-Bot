@@ -10,7 +10,7 @@ const {
   SeparatorBuilder,
   SeparatorSpacingSize,
 } = Discord;
-const { getAutoResponders } = require('../db');
+const { getAutoResponders, incrementGuildDailyStat } = require('../db');
 const { checkMessageGuard } = require('../guard');
 const { handleMessageXp } = require('../levels');
 const { handleMediaChannelMessage } = require('../mediaChannels');
@@ -68,6 +68,8 @@ module.exports = {
     if (!message || message.author?.bot || !message.guild) {
       return;
     }
+
+    incrementGuildDailyStat(message.guild.id, 'messages', 1).catch(() => {});
 
     // Anti-Raid & Koruma Kontrolleri (Tuzak, Spam, Küfür, Caps, Link)
     try {

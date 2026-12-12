@@ -100,6 +100,7 @@ const {
   saveMiniGameSettings,
   resetWordGame,
   resetBomGame,
+  getGuildAnalytics,
 } = require('./db');
 const {
   isValidTurkishWordFormat,
@@ -2298,6 +2299,15 @@ function startApiServer(client, port = 4000) {
 
         logger.api(`AUDIT minigames/save-settings: actor=${actorCtx.actorId} guild=${guildId}`);
         return sendJson(res, 200, { success: true, settings: saved });
+      }
+
+      // 3.38c. Günlük Aktivite & Büyüme Analitiği
+      if (req.method === 'GET' && pathname === '/api/analytics') {
+        const guildId = parsedUrl.searchParams.get('guildId');
+        const days = parsedUrl.searchParams.get('days') || '14';
+        if (!guildId) return sendJson(res, 400, { error: 'guildId gerekli.' });
+        const analytics = await getGuildAnalytics(guildId, Number(days) || 14);
+        return sendJson(res, 200, analytics);
       }
 
       // 3.39. AI Sunucu Mimarı — Sunucu Yedekleme (Backups)
