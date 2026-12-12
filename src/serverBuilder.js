@@ -1240,9 +1240,69 @@ async function fetchCurrentServerStructure({ client, guildId }) {
   }
 }
 
+/**
+ * Paylaşım veya taşınabilir şablonlar için canlı sunucu ID'lerini temizler.
+ */
+function stripDiscordIdsFromStructure(structure) {
+  const roles = (Array.isArray(structure?.roles) ? structure.roles : []).map((r) => {
+    const cleanRole = {
+      name: r.name,
+      color: r.color || '#99AAB5',
+      hoist: Boolean(r.hoist),
+      mentionable: Boolean(r.mentionable),
+      permissions: Array.isArray(r.permissions) ? [...r.permissions] : [],
+    };
+    return cleanRole;
+  });
+
+  let channelCount = 0;
+  const categories = (Array.isArray(structure?.categories) ? structure.categories : []).map((cat) => {
+    const channels = (Array.isArray(cat?.channels) ? cat.channels : []).map((ch) => {
+      channelCount++;
+      const cleanCh = {
+        name: ch.name,
+        type: ch.type || 'GUILD_TEXT',
+        topic: ch.topic || '',
+      };
+      if (ch.userLimit !== undefined) cleanCh.userLimit = ch.userLimit;
+      if (ch.slowmode !== undefined) cleanCh.slowmode = ch.slowmode;
+      if (ch.isPrivate !== undefined) cleanCh.isPrivate = Boolean(ch.isPrivate);
+      if (ch.readOnly !== undefined) cleanCh.readOnly = Boolean(ch.readOnly);
+      if (ch.allowStream !== undefined) cleanCh.allowStream = Boolean(ch.allowStream);
+      if (Array.isArray(ch.allowedRoles) && ch.allowedRoles.length > 0) cleanCh.allowedRoles = [...ch.allowedRoles];
+      if (Array.isArray(ch.deniedRoles) && ch.deniedRoles.length > 0) cleanCh.deniedRoles = [...ch.deniedRoles];
+      if (ch.roleOverrides && typeof ch.roleOverrides === 'object') {
+        cleanCh.roleOverrides = JSON.parse(JSON.stringify(ch.roleOverrides));
+      }
+      return cleanCh;
+    });
+
+    const cleanCat = {
+      name: cat.name,
+      channels,
+    };
+    if (Array.isArray(cat.allowedRoles) && cat.allowedRoles.length > 0) cleanCat.allowedRoles = [...cat.allowedRoles];
+    if (Array.isArray(cat.deniedRoles) && cat.deniedRoles.length > 0) cleanCat.deniedRoles = [...cat.deniedRoles];
+    return cleanCat;
+  });
+
+  return {
+    structure: {
+      serverName: structure?.serverName || 'Sunucu Şablonu',
+      description: structure?.description || '',
+      roles,
+      categories,
+    },
+    roleCount: roles.length,
+    categoryCount: categories.length,
+    channelCount,
+  };
+}
+
 module.exports = {
   generateServerTemplate,
   applyServerStructure,
   fetchCurrentServerStructure,
   validateAndSanitizeServerStructure,
+  stripDiscordIdsFromStructure,
 };

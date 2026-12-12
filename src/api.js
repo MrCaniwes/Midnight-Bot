@@ -86,6 +86,16 @@ const {
   listGuildWarnings,
   deleteUserWarning,
   clearUserWarnings,
+  createServerBackup,
+  listServerBackups,
+  deleteServerBackup,
+  createServerTemplate,
+  listServerTemplates,
+  getServerTemplateById,
+  getServerTemplateByShareCode,
+  incrementServerTemplateUses,
+  toggleServerTemplateLike,
+  deleteServerTemplate,
 } = require('./db');
 const {
   isValidCalendarDate,
@@ -103,7 +113,13 @@ const { AVAILABLE_MODELS, testAiPrompt } = require('./ai');
 const { triggerScheduledMessage } = require('./scheduler');
 const { sendOrUpdateButtonRoleMessage } = require('./buttonroles');
 const { sendOrUpdateTicketPanel } = require('./tickets');
-const { generateServerTemplate, applyServerStructure, fetchCurrentServerStructure } = require('./serverBuilder');
+const {
+  generateServerTemplate,
+  applyServerStructure,
+  fetchCurrentServerStructure,
+  validateAndSanitizeServerStructure,
+  stripDiscordIdsFromStructure,
+} = require('./serverBuilder');
 const Discord = require('discord.js');
 const {
   EmbedBuilder,
@@ -330,7 +346,7 @@ function sendJson(res, statusCode, data) {
     'Content-Type': 'application/json',
     'Access-Control-Allow-Origin': ALLOWED_ORIGIN,
     'Access-Control-Allow-Methods': 'GET, POST, DELETE, OPTIONS',
-    'Access-Control-Allow-Headers': 'Content-Type, Authorization, x-api-key, x-actor-id',
+    'Access-Control-Allow-Headers': 'Content-Type, Authorization, x-api-key, x-actor-id, x-actor-name',
   });
   res.end(payload);
 }
@@ -340,7 +356,12 @@ function getBodyLimitForPath(rawUrl) {
   if (pathOnly === '/api/ai/test' || pathOnly === '/api/ai/memories') {
     return 20 * 1024;
   }
-  if (pathOnly === '/api/server-builder/generate' || pathOnly === '/api/server-builder/apply') {
+  if (
+    pathOnly === '/api/server-builder/generate' ||
+    pathOnly === '/api/server-builder/apply' ||
+    pathOnly === '/api/server-builder/backups' ||
+    pathOnly === '/api/server-builder/marketplace'
+  ) {
     return 500 * 1024;
   }
   return 100 * 1024;
@@ -2133,6 +2154,231 @@ function startApiServer(client, port = 4000) {
         const ok = await deleteUserWarning(guildId, id);
         logger.api(`AUDIT warnings/delete: actor=${actorCtx.actorId} guild=${guildId} id=${id}`);
         return sendJson(res, 200, { success: ok });
+      }
+
+      // 3.39. AI Sunucu Mimarı — Sunucu Yedekleme (Backups)
+      if (req.method === 'GET' && pathname === '/api/server-builder/backups') {
+        const guildId = parsedUrl.searchParams.get('guildId');
+        if (!guildId) return sendJson(res, 400, { error: 'guildId gerekli.' });
+        const actorCtx = await verifyGuildActor(client, req, res, guildId);
+        if (!actorCtx) return;
+
+        const backups = await listServerBackups(guildId);
+        return sendJson(res, 200, { success: true, backups });
+      }
+
+      if (req.method === 'POST' && pathname === '/api/server-builder/backups') {
+        const body = await parseBody(req);
+        const { guildId, action = 'save-draft', name, description, structure } = body || {};
+        if (!guildId) return sendJson(res, 400, { error: 'guildId gerekli.' });
+
+        const actorCtx = await verifyGuildActor(client, req, res, guildId);
+        if (!actorCtx) return;
+
+        const rawActorName = Array.isArray(req.headers['x-actor-name'])
+          ? req.headers['x-actor-name'][0]
+          : req.headers['x-actor-name'] || '';
+        let actorName = '';
+        try {
+          actorName = rawActorName ? decodeURIComponent(rawActorName) : '';
+        } catch {
+          actorName = rawActorName;
+        }
+
+        let targetStructure = null;
+        if (action === 'snapshot-live') {
+          const snapRes = await fetchCurrentServerStructure({ client, guildId });
+          if (!snapRes.success) {
+            return sendJson(res, 400, snapRes);
+          }
+          targetStructure = snapRes.structure;
+        } else {
+          const validation = validateAndSanitizeServerStructure(structure, { allowAdministrator: true });
+          if (!validation.valid) {
+            return sendJson(res, 400, { error: `Geçersiz yedek şeması: ${validation.error}` });
+          }
+          targetStructure = validation.structure;
+        }
+
+        const backup = await createServerBackup(guildId, {
+          name: name || `${targetStructure.serverName || actorCtx.guild.name} Yedeği`,
+          description: description || (action === 'snapshot-live' ? 'Canlı sunucu anlık yedeği' : 'Editör taslak yedeği'),
+          createdById: actorCtx.actorId,
+          createdByName: actorName || 'Yetkili',
+          structure: targetStructure,
+        });
+
+        logger.api(`AUDIT server-builder/backup-create: actor=${actorCtx.actorId} guild=${guildId} id=${backup.id}`);
+        return sendJson(res, 200, { success: true, backup });
+      }
+
+      if (req.method === 'DELETE' && pathname === '/api/server-builder/backups') {
+        const guildId = parsedUrl.searchParams.get('guildId');
+        const id = parsedUrl.searchParams.get('id');
+        if (!guildId || !id) {
+          return sendJson(res, 400, { error: 'guildId ve id gerekli.' });
+        }
+        const actorCtx = await verifyGuildActor(client, req, res, guildId);
+        if (!actorCtx) return;
+
+        const deleted = await deleteServerBackup(guildId, id);
+        if (!deleted) {
+          return sendJson(res, 404, { error: 'Yedek bulunamadı.' });
+        }
+        logger.api(`AUDIT server-builder/backup-delete: actor=${actorCtx.actorId} guild=${guildId} id=${id}`);
+        return sendJson(res, 200, { success: true });
+      }
+
+      // 3.40. AI Sunucu Mimarı — Şablon Marketplace & Paylaşım
+      const formatPublicTemplate = (tpl, actorId) => ({
+        id: tpl.id,
+        shareCode: tpl.shareCode,
+        authorName: tpl.authorName || 'Topluluk Mimarı',
+        isOwner: tpl.authorId === actorId,
+        name: tpl.name,
+        description: tpl.description || '',
+        category: tpl.category || 'Topluluk',
+        tags: Array.isArray(tpl.tags) ? tpl.tags : [],
+        isPublic: Boolean(tpl.isPublic),
+        roleCount: tpl.roleCount || 0,
+        categoryCount: tpl.categoryCount || 0,
+        channelCount: tpl.channelCount || 0,
+        usesCount: tpl.usesCount || 0,
+        likesCount: tpl.likesCount || 0,
+        likedByMe: Array.isArray(tpl.likedBy) && tpl.likedBy.includes(actorId),
+        structure: tpl.structure,
+        createdAt: tpl.createdAt,
+      });
+
+      if (req.method === 'GET' && pathname === '/api/server-builder/marketplace') {
+        const rawActor = req.headers['x-actor-id'];
+        const actorId = Array.isArray(rawActor) ? rawActor[0] : rawActor;
+        if (!actorId || typeof actorId !== 'string') {
+          return sendJson(res, 403, { error: 'İşlem aktörü (x-actor-id) doğrulanamadı.' });
+        }
+
+        const shareCode = parsedUrl.searchParams.get('shareCode');
+        if (shareCode) {
+          const tpl = await getServerTemplateByShareCode(shareCode);
+          if (!tpl) {
+            return sendJson(res, 404, { error: 'Bu paylaşım koduna ait bir şablon bulunamadı.' });
+          }
+          return sendJson(res, 200, { success: true, template: formatPublicTemplate(tpl, actorId) });
+        }
+
+        const mine = parsedUrl.searchParams.get('mine') === '1';
+        const category = parsedUrl.searchParams.get('category') || '';
+        const search = parsedUrl.searchParams.get('search') || '';
+        const sort = parsedUrl.searchParams.get('sort') || 'popular';
+
+        const list = await listServerTemplates({
+          category,
+          search,
+          sort,
+          authorId: mine ? actorId : '',
+          publicOnly: !mine,
+        });
+
+        return sendJson(res, 200, {
+          success: true,
+          templates: list.map((t) => formatPublicTemplate(t, actorId)),
+        });
+      }
+
+      if (req.method === 'POST' && pathname === '/api/server-builder/marketplace') {
+        const rawActor = req.headers['x-actor-id'];
+        const actorId = Array.isArray(rawActor) ? rawActor[0] : rawActor;
+        if (!actorId || typeof actorId !== 'string') {
+          return sendJson(res, 403, { error: 'İşlem aktörü (x-actor-id) doğrulanamadı.' });
+        }
+
+        const body = await parseBody(req);
+        const { action = 'publish' } = body || {};
+
+        if (action === 'like') {
+          if (!body.templateId) return sendJson(res, 400, { error: 'templateId gerekli.' });
+          const likeRes = await toggleServerTemplateLike(body.templateId, actorId);
+          if (likeRes.notFound) return sendJson(res, 404, { error: 'Şablon bulunamadı.' });
+          return sendJson(res, 200, likeRes);
+        }
+
+        if (action === 'import') {
+          let tpl = null;
+          if (body.templateId) tpl = await getServerTemplateById(body.templateId);
+          else if (body.shareCode) tpl = await getServerTemplateByShareCode(body.shareCode);
+          if (!tpl) return sendJson(res, 404, { error: 'Şablon bulunamadı.' });
+          const updated = await incrementServerTemplateUses(tpl.id);
+          return sendJson(res, 200, {
+            success: true,
+            template: formatPublicTemplate(updated || tpl, actorId),
+          });
+        }
+
+        if (action === 'publish') {
+          const { guildId, name, description, category, tags, isPublic = true, structure } = body;
+          if (guildId) {
+            const actorCtx = await verifyGuildActor(client, req, res, guildId);
+            if (!actorCtx) return;
+          }
+
+          const validation = validateAndSanitizeServerStructure(structure, {
+            allowAdministrator: false,
+            stripDisallowedAdmin: true,
+          });
+          if (!validation.valid) {
+            return sendJson(res, 400, { error: `Şablon yayınlanamadı: ${validation.error}` });
+          }
+
+          const portable = stripDiscordIdsFromStructure(validation.structure);
+
+          const rawActorName = Array.isArray(req.headers['x-actor-name'])
+            ? req.headers['x-actor-name'][0]
+            : req.headers['x-actor-name'] || '';
+          let actorName = '';
+          try {
+            actorName = rawActorName ? decodeURIComponent(rawActorName) : '';
+          } catch {
+            actorName = rawActorName;
+          }
+
+          const created = await createServerTemplate({
+            guildId: guildId || null,
+            authorId: actorId,
+            authorName: actorName || 'Topluluk Mimarı',
+            name: name || portable.structure.serverName,
+            description: description || portable.structure.description || '',
+            category: category || 'Topluluk',
+            tags: Array.isArray(tags) ? tags : [],
+            isPublic: Boolean(isPublic),
+            structure: portable.structure,
+          });
+
+          logger.api(`AUDIT server-builder/marketplace-publish: actor=${actorId} code=${created.shareCode}`);
+          return sendJson(res, 200, {
+            success: true,
+            template: formatPublicTemplate(created, actorId),
+          });
+        }
+
+        return sendJson(res, 400, { error: 'Geçersiz marketplace aksiyonu.' });
+      }
+
+      if (req.method === 'DELETE' && pathname === '/api/server-builder/marketplace') {
+        const rawActor = req.headers['x-actor-id'];
+        const actorId = Array.isArray(rawActor) ? rawActor[0] : rawActor;
+        if (!actorId || typeof actorId !== 'string') {
+          return sendJson(res, 403, { error: 'İşlem aktörü (x-actor-id) doğrulanamadı.' });
+        }
+
+        const id = parsedUrl.searchParams.get('id');
+        if (!id) return sendJson(res, 400, { error: 'id gerekli.' });
+
+        const delRes = await deleteServerTemplate(id, actorId);
+        if (delRes.notFound) return sendJson(res, 404, { error: 'Şablon bulunamadı.' });
+        if (delRes.forbidden) return sendJson(res, 403, { error: 'Yalnızca kendi yayınladığınız şablonu silebilirsiniz.' });
+
+        logger.api(`AUDIT server-builder/marketplace-delete: actor=${actorId} id=${id}`);
+        return sendJson(res, 200, { success: true });
       }
 
       return sendJson(res, 404, { error: 'Endpoint bulunamadı.' });

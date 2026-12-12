@@ -32,7 +32,26 @@ import {
   X,
   Radio,
   Search,
+  Archive,
+  Store,
+  Heart,
+  Share2,
+  Copy,
+  Eye,
+  Globe,
+  KeyRound,
 } from 'lucide-react';
+
+const MARKETPLACE_CATEGORIES = [
+  'Tümü',
+  'Oyun & Espor',
+  'Topluluk',
+  'Yazılım',
+  'Anime & Kültür',
+  'Eğitim',
+  'Yaratıcı',
+  'Diğer',
+];
 
 const AVAILABLE_PERMISSIONS = [
   {
@@ -334,9 +353,46 @@ export default function ServerBuilderDashboardPage() {
   const [channelSearch, setChannelSearch] = useState('');
   const [showGeneratorPanel, setShowGeneratorPanel] = useState(false);
 
+  // Sekmeler: 'editor' | 'backups' | 'marketplace'
+  const [activeTab, setActiveTab] = useState('editor');
+
+  // Yedekleme State
+  const [backups, setBackups] = useState([]);
+  const [loadingBackups, setLoadingBackups] = useState(false);
+  const [creatingBackup, setCreatingBackup] = useState(false);
+  const [backupForm, setBackupForm] = useState({ name: '', description: '' });
+
+  // Marketplace State
+  const [templates, setTemplates] = useState([]);
+  const [loadingMarketplace, setLoadingMarketplace] = useState(false);
+  const [mpCategory, setMpCategory] = useState('Tümü');
+  const [mpSort, setMpSort] = useState('popular');
+  const [mpSearch, setMpSearch] = useState('');
+  const [mpMineOnly, setMpMineOnly] = useState(false);
+  const [shareCodeInput, setShareCodeInput] = useState('');
+  const [loadingCode, setLoadingCode] = useState(false);
+  const [previewTemplateModal, setPreviewTemplateModal] = useState(null);
+  const [copiedShareCode, setCopiedShareCode] = useState(null);
+
+  // Yayınlama (Publish) Modal State
+  const [publishModalOpen, setPublishModalOpen] = useState(false);
+  const [publishing, setPublishing] = useState(false);
+  const [publishTargetStructure, setPublishTargetStructure] = useState(null);
+  const [publishForm, setPublishForm] = useState({
+    name: '',
+    description: '',
+    category: 'Topluluk',
+    tagsText: '',
+    isPublic: true,
+  });
+
   useEffect(() => {
     const onKeyDown = (e) => {
-      if (e.key === 'Escape') setEditingChannelModal(null);
+      if (e.key === 'Escape') {
+        setEditingChannelModal(null);
+        setPreviewTemplateModal(null);
+        setPublishModalOpen(false);
+      }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
@@ -374,6 +430,264 @@ export default function ServerBuilderDashboardPage() {
   }, [guildId]);
 
   const guild = guildDetails?.guild;
+
+  const loadBackups = async () => {
+    if (!guildId) return;
+    setLoadingBackups(true);
+    try {
+      const res = await fetch(`/api/guilds/${guildId}/server-builder/backups`);
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && Array.isArray(data.backups)) {
+        setBackups(data.backups);
+      }
+    } catch {}
+    finally {
+      setLoadingBackups(false);
+    }
+  };
+
+  const loadMarketplace = async (opts = {}) => {
+    if (!guildId) return;
+    setLoadingMarketplace(true);
+    try {
+      const qs = new URLSearchParams();
+      const cat = opts.category !== undefined ? opts.category : mpCategory;
+      const sort = opts.sort !== undefined ? opts.sort : mpSort;
+      const search = opts.search !== undefined ? opts.search : mpSearch;
+      const mine = opts.mine !== undefined ? opts.mine : mpMineOnly;
+      if (cat && cat !== 'Tümü') qs.set('category', cat);
+      if (sort) qs.set('sort', sort);
+      if (search.trim()) qs.set('search', search.trim());
+      if (mine) qs.set('mine', '1');
+
+      const res = await fetch(`/api/guilds/${guildId}/server-builder/marketplace?${qs.toString()}`);
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && Array.isArray(data.templates)) {
+        setTemplates(data.templates);
+      }
+    } catch {}
+    finally {
+      setLoadingMarketplace(false);
+    }
+  };
+
+  useEffect(() => {
+    if (activeTab === 'backups') loadBackups();
+    if (activeTab === 'marketplace') loadMarketplace();
+  }, [activeTab, guildId]);
+
+  useEffect(() => {
+    if (activeTab === 'marketplace') {
+      loadMarketplace();
+    }
+  }, [mpCategory, mpSort, mpMineOnly]);
+
+  const handleCreateBackup = async (backupAction, customStructure = null) => {
+    setCreatingBackup(true);
+    setErrorMsg(null);
+    try {
+      const targetStruct = customStructure || structure;
+      const res = await fetch(`/api/guilds/${guildId}/server-builder/backups`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: backupAction,
+          name: backupForm.name.trim() || undefined,
+          description: backupForm.description.trim() || undefined,
+          structure: backupAction === 'save-draft' ? targetStruct : undefined,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.success && data.backup) {
+        setBackupForm({ name: '', description: '' });
+        setBackups((prev) => [data.backup, ...prev.filter((b) => b.id !== data.backup.id)].slice(0, 15));
+        setSuccessMsg(`"${data.backup.name}" yedeği başarıyla kaydedildi.`);
+        setTimeout(() => setSuccessMsg(null), 5000);
+      } else {
+        setErrorMsg(data.error || 'Yedek oluşturulamadı.');
+      }
+    } catch (err) {
+      setErrorMsg('Yedekleme hatası: ' + err.message);
+    } finally {
+      setCreatingBackup(false);
+    }
+  };
+
+  const handleDeleteBackup = async (id) => {
+    if (!confirm('Bu sunucu yedeğini silmek istediğinize emin misiniz?')) return;
+    try {
+      const res = await fetch(`/api/guilds/${guildId}/server-builder/backups?id=${encodeURIComponent(id)}`, {
+        method: 'DELETE',
+      });
+      if (res.ok) {
+        setBackups((prev) => prev.filter((b) => b.id !== id));
+      }
+    } catch {}
+  };
+
+  const handleLoadBackupToEditor = (bkp) => {
+    if (!bkp?.structure) return;
+    setStructure(JSON.parse(JSON.stringify(bkp.structure)));
+    setShowGeneratorPanel(false);
+    setActiveTab('editor');
+    setSuccessMsg(`"${bkp.name}" yedeği editöre yüklendi!`);
+    setTimeout(() => setSuccessMsg(null), 5000);
+  };
+
+  const handleDownloadBackupJson = (bkp) => {
+    if (!bkp?.structure) return;
+    const blob = new Blob([JSON.stringify(bkp.structure, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${bkp.name || 'sunucu-yedegi'}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleOpenPublishModal = (targetStruct = null) => {
+    const struct = targetStruct || structure;
+    if (!struct) return;
+    setPublishTargetStructure(struct);
+    setPublishForm({
+      name: struct.serverName || '',
+      description: struct.description || '',
+      category: 'Topluluk',
+      tagsText: '',
+      isPublic: true,
+    });
+    setPublishModalOpen(true);
+  };
+
+  const handlePublishTemplate = async (e) => {
+    e.preventDefault();
+    const struct = publishTargetStructure || structure;
+    if (!struct) return;
+    setPublishing(true);
+    setErrorMsg(null);
+    try {
+      const tags = publishForm.tagsText
+        .split(',')
+        .map((t) => t.trim())
+        .filter(Boolean)
+        .slice(0, 6);
+
+      const res = await fetch(`/api/guilds/${guildId}/server-builder/marketplace`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'publish',
+          name: publishForm.name.trim() || struct.serverName,
+          description: publishForm.description.trim(),
+          category: publishForm.category,
+          tags,
+          isPublic: publishForm.isPublic,
+          structure: struct,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.success && data.template) {
+        setPublishModalOpen(false);
+        setSuccessMsg(
+          `Şablon yayınlandı! Paylaşım kodunuz: ${data.template.shareCode}`
+        );
+        if (activeTab === 'marketplace') loadMarketplace();
+      } else {
+        setErrorMsg(data.error || 'Şablon yayınlanamadı.');
+      }
+    } catch (err) {
+      setErrorMsg('Paylaşım hatası: ' + err.message);
+    } finally {
+      setPublishing(false);
+    }
+  };
+
+  const handleImportTemplate = async (tpl) => {
+    if (!tpl) return;
+    try {
+      const res = await fetch(`/api/guilds/${guildId}/server-builder/marketplace`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'import', templateId: tpl.id }),
+      });
+      const data = await res.json().catch(() => ({}));
+      const imported = data?.template || tpl;
+      setStructure(JSON.parse(JSON.stringify(imported.structure)));
+      setShowGeneratorPanel(false);
+      setPreviewTemplateModal(null);
+      setActiveTab('editor');
+      setSuccessMsg(`"${imported.name}" (${imported.shareCode}) şablonu editöre aktarıldı!`);
+      setTimeout(() => setSuccessMsg(null), 5000);
+    } catch {
+      setStructure(JSON.parse(JSON.stringify(tpl.structure)));
+      setShowGeneratorPanel(false);
+      setPreviewTemplateModal(null);
+      setActiveTab('editor');
+    }
+  };
+
+  const handleLoadByShareCode = async (e) => {
+    e.preventDefault();
+    const code = shareCodeInput.trim().toUpperCase();
+    if (!code) return;
+    setLoadingCode(true);
+    setErrorMsg(null);
+    try {
+      const res = await fetch(
+        `/api/guilds/${guildId}/server-builder/marketplace?shareCode=${encodeURIComponent(code)}`
+      );
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.success && data.template) {
+        await handleImportTemplate(data.template);
+        setShareCodeInput('');
+      } else {
+        setErrorMsg(data.error || 'Bu koda ait şablon bulunamadı.');
+      }
+    } catch (err) {
+      setErrorMsg('Kod sorgulanırken hata oluştu: ' + err.message);
+    } finally {
+      setLoadingCode(false);
+    }
+  };
+
+  const handleToggleLike = async (tpl) => {
+    try {
+      const res = await fetch(`/api/guilds/${guildId}/server-builder/marketplace`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'like', templateId: tpl.id }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.success) {
+        setTemplates((prev) =>
+          prev.map((t) =>
+            t.id === tpl.id
+              ? { ...t, likesCount: data.likesCount, likedByMe: data.likedByMe }
+              : t
+          )
+        );
+      }
+    } catch {}
+  };
+
+  const handleDeleteTemplate = async (id) => {
+    if (!confirm('Bu paylaşılan şablonu Marketplace üzerinden kaldırmak istiyor musunuz?')) return;
+    try {
+      const res = await fetch(`/api/guilds/${guildId}/server-builder/marketplace?id=${encodeURIComponent(id)}`, {
+        method: 'DELETE',
+      });
+      if (res.ok) {
+        setTemplates((prev) => prev.filter((t) => t.id !== id));
+        if (previewTemplateModal?.id === id) setPreviewTemplateModal(null);
+      }
+    } catch {}
+  };
+
+  const handleCopyShareCode = (code) => {
+    navigator.clipboard?.writeText(code);
+    setCopiedShareCode(code);
+    setTimeout(() => setCopiedShareCode(null), 2000);
+  };
 
   // AI ile Şablon Üret
   const handleGenerate = async (customPrompt) => {
@@ -811,6 +1125,33 @@ export default function ServerBuilderDashboardPage() {
               {structure.roles?.length || 0} Rol • {totalChannelsCount} Kanal
             </div>
           )}
+
+          {/* 3-Sekmeli Mod Geçişi */}
+          <div className="bg-[#111113] border border-white/[0.08] rounded-xl p-1 flex items-center gap-1">
+            {[
+              { id: 'editor', label: 'Editör', icon: Wand2 },
+              { id: 'backups', label: 'Yedekler', icon: Archive },
+              { id: 'marketplace', label: 'Marketplace', icon: Store },
+            ].map((tab) => {
+              const Icon = tab.icon;
+              const isAct = activeTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setActiveTab(tab.id)}
+                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
+                    isAct
+                      ? 'bg-white text-zinc-950 font-semibold'
+                      : 'text-zinc-400 hover:text-zinc-200 hover:bg-white/[0.04]'
+                  }`}
+                >
+                  <Icon className="w-3.5 h-3.5" />
+                  <span>{tab.label}</span>
+                </button>
+              );
+            })}
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -822,7 +1163,7 @@ export default function ServerBuilderDashboardPage() {
             className="hidden"
           />
 
-          {structure && (
+          {structure && activeTab === 'editor' && (
             <button
               type="button"
               onClick={() => setShowGeneratorPanel((v) => !v)}
@@ -839,7 +1180,10 @@ export default function ServerBuilderDashboardPage() {
 
           <button
             type="button"
-            onClick={handleFetchCurrentServer}
+            onClick={() => {
+              setActiveTab('editor');
+              handleFetchCurrentServer();
+            }}
             disabled={fetchingCurrent || loading}
             className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#18181b] hover:bg-[#222226] text-zinc-200 border border-white/[0.08] text-xs font-medium transition-colors cursor-pointer disabled:opacity-50"
             title="Mevcut Discord sunucu rol ve kanallarını editöre çeker"
@@ -864,15 +1208,38 @@ export default function ServerBuilderDashboardPage() {
           </button>
 
           {structure && (
-            <button
-              type="button"
-              onClick={handleDownloadJson}
-              className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#18181b] hover:bg-[#222226] text-zinc-200 border border-white/[0.08] text-xs font-medium transition-colors cursor-pointer"
-              title="Şablonu JSON olarak indir"
-            >
-              <Download className="w-3.5 h-3.5 text-zinc-400" />
-              <span className="hidden md:inline">JSON İndir</span>
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={handleDownloadJson}
+                className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#18181b] hover:bg-[#222226] text-zinc-200 border border-white/[0.08] text-xs font-medium transition-colors cursor-pointer"
+                title="Şablonu JSON olarak indir"
+              >
+                <Download className="w-3.5 h-3.5 text-zinc-400" />
+                <span className="hidden md:inline">JSON İndir</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handleCreateBackup('save-draft', structure)}
+                disabled={creatingBackup}
+                className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#18181b] hover:bg-[#222226] text-zinc-200 border border-white/[0.08] text-xs font-medium transition-colors cursor-pointer disabled:opacity-50"
+                title="Mevcut editör şemasını sunucu yedeği olarak kaydet"
+              >
+                <Archive className="w-3.5 h-3.5 text-amber-400" />
+                <span className="hidden md:inline">Yedekle</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handleOpenPublishModal(structure)}
+                className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white hover:bg-zinc-200 text-zinc-950 text-xs font-semibold transition-colors cursor-pointer"
+                title="Şablonu Marketplace'te paylaş"
+              >
+                <Share2 className="w-3.5 h-3.5" />
+                <span className="hidden md:inline">Paylaş</span>
+              </button>
+            </>
           )}
         </div>
       </div>
@@ -966,7 +1333,7 @@ export default function ServerBuilderDashboardPage() {
       )}
 
       {/* AI Revizyon Çubuğu */}
-      {structure && !showGeneratorPanel && (
+      {activeTab === 'editor' && structure && !showGeneratorPanel && (
         <div className="px-4 py-2.5 rounded-xl bg-[#111113] border border-white/[0.08] flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
           <div className="flex items-center gap-2 text-xs font-semibold text-zinc-300 shrink-0">
             <Sparkles className="w-3.5 h-3.5 text-zinc-400" />
@@ -999,14 +1366,15 @@ export default function ServerBuilderDashboardPage() {
         </div>
       )}
 
-      {/* Yükleme Durumu veya 2 Sütunlu Ana Düzen */}
-      {loading ? (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 animate-pulse">
-          <div className="lg:col-span-7 h-72 rounded-xl bg-[#111113] border border-white/[0.08]" />
-          <div className="lg:col-span-5 h-72 rounded-xl bg-[#111113] border border-white/[0.08]" />
-        </div>
-      ) : (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+      {/* Yükleme Durumu veya 2 Sütunlu Ana Düzen (EDITÖR SEKMESİ) */}
+      {activeTab === 'editor' &&
+        (loading ? (
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 animate-pulse">
+            <div className="lg:col-span-7 h-72 rounded-xl bg-[#111113] border border-white/[0.08]" />
+            <div className="lg:col-span-5 h-72 rounded-xl bg-[#111113] border border-white/[0.08]" />
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
           {/* SOL SÜTUN: Başlangıç veya Görsel Manuel Editör */}
           <div className="lg:col-span-7 space-y-4">
             {(!structure || showGeneratorPanel) && (
@@ -1834,6 +2202,364 @@ export default function ServerBuilderDashboardPage() {
             )}
           </div>
         </div>
+      ))}
+
+      {/* YEDEKLER SEKMESİ */}
+      {activeTab === 'backups' && (
+        <div className="space-y-5 animate-fadeIn">
+          <div className="bg-[#111113] border border-white/[0.08] rounded-2xl p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="text-sm font-bold text-white flex items-center gap-2">
+                  <Archive className="w-4 h-4 text-amber-400" /> Sunucu Yedekleme & Anlık Görüntü
+                </h2>
+                <p className="text-xs text-zinc-500 mt-0.5">
+                  Canlı sunucunuzun rol, kategori, kanal ve izin yapısını tek tıkla yedekleyin (Sunucu başı en fazla 15 yedek).
+                </p>
+              </div>
+              <div className="text-[11px] font-mono text-zinc-400 bg-[#161618] border border-white/[0.08] px-3 py-1.5 rounded-lg">
+                {backups.length} / 15 Yedek Kullanıldı
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-center">
+              <input
+                type="text"
+                placeholder="Yedek adı (Örn: Sezon 3 Öncesi Yedek)..."
+                value={backupForm.name}
+                onChange={(e) => setBackupForm((f) => ({ ...f, name: e.target.value }))}
+                className="md:col-span-4 px-3.5 py-2.5 rounded-xl bg-[#161618] border border-white/[0.08] text-xs text-zinc-200 focus:outline-none"
+              />
+              <input
+                type="text"
+                placeholder="Kısa açıklama (opsiyonel)..."
+                value={backupForm.description}
+                onChange={(e) => setBackupForm((f) => ({ ...f, description: e.target.value }))}
+                className="md:col-span-4 px-3.5 py-2.5 rounded-xl bg-[#161618] border border-white/[0.08] text-xs text-zinc-200 focus:outline-none"
+              />
+              <div className="md:col-span-4 flex flex-wrap gap-2 justify-end">
+                <button
+                  type="button"
+                  onClick={() => handleCreateBackup('snapshot-live')}
+                  disabled={creatingBackup}
+                  className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-white hover:bg-zinc-200 text-zinc-950 text-xs font-semibold disabled:opacity-50 cursor-pointer"
+                >
+                  {creatingBackup ? (
+                    <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Server className="w-3.5 h-3.5" />
+                  )}
+                  <span>Canlı Sunucuyu Yedekle</span>
+                </button>
+                {structure && (
+                  <button
+                    type="button"
+                    onClick={() => handleCreateBackup('save-draft', structure)}
+                    disabled={creatingBackup}
+                    className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-[#18181b] hover:bg-[#222226] text-zinc-200 border border-white/[0.08] text-xs font-medium disabled:opacity-50 cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>Editör Taslağını Yedekle</span>
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+
+          {/* Yedek Listesi */}
+          {loadingBackups ? (
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+              {[1, 2, 3].map((i) => (
+                <div key={i} className="h-40 rounded-2xl bg-[#111113] border border-white/[0.08] animate-pulse" />
+              ))}
+            </div>
+          ) : backups.length === 0 ? (
+            <div className="bg-[#111113] border border-white/[0.08] rounded-2xl p-10 text-center space-y-2">
+              <Archive className="w-8 h-8 text-zinc-600 mx-auto" />
+              <div className="text-sm font-medium text-zinc-300">Henüz Kayıtlı Yedek Yok</div>
+              <p className="text-xs text-zinc-500">
+                Yukarıdan canlı sunucunuzun anlık yedeğini alabilir veya editör taslağınızı kaydedebilirsiniz.
+              </p>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+              {backups.map((bkp) => (
+                <div
+                  key={bkp.id}
+                  className="bg-[#111113] border border-white/[0.08] rounded-2xl p-4 flex flex-col justify-between gap-4"
+                >
+                  <div className="space-y-2">
+                    <div className="flex items-start justify-between gap-2">
+                      <h3 className="text-sm font-bold text-white truncate">{bkp.name}</h3>
+                      <span className="px-2 py-0.5 rounded-md bg-[#161618] border border-white/[0.08] text-[10px] font-mono text-zinc-400 shrink-0">
+                        {bkp.roleCount}R • {bkp.categoryCount}K • {bkp.channelCount}Ch
+                      </span>
+                    </div>
+                    {bkp.description && (
+                      <p className="text-xs text-zinc-400 line-clamp-2">{bkp.description}</p>
+                    )}
+                    <div className="text-[11px] text-zinc-500">
+                      {bkp.createdByName || 'Yetkili'} •{' '}
+                      {bkp.createdAt ? new Date(bkp.createdAt).toLocaleString('tr-TR') : ''}
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-1.5 pt-3 border-t border-white/[0.06]">
+                    <button
+                      type="button"
+                      onClick={() => handleLoadBackupToEditor(bkp)}
+                      className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-white hover:bg-zinc-200 text-zinc-950 text-xs font-semibold cursor-pointer"
+                    >
+                      <Upload className="w-3.5 h-3.5" />
+                      <span>Editöre Yükle</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleOpenPublishModal(bkp.structure)}
+                      title="Marketplace'te Paylaş"
+                      className="p-2 rounded-lg bg-[#161618] hover:bg-[#1f1f24] text-zinc-300 border border-white/[0.08] cursor-pointer"
+                    >
+                      <Share2 className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDownloadBackupJson(bkp)}
+                      title="JSON İndir"
+                      className="p-2 rounded-lg bg-[#161618] hover:bg-[#1f1f24] text-zinc-300 border border-white/[0.08] cursor-pointer"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteBackup(bkp.id)}
+                      title="Yedeği Sil"
+                      className="p-2 rounded-lg bg-[#161618] hover:bg-rose-500/15 text-zinc-400 hover:text-rose-400 border border-white/[0.08] cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* MARKETPLACE SEKMESİ */}
+      {activeTab === 'marketplace' && (
+        <div className="space-y-5 animate-fadeIn">
+          {/* Arama, Paylaşım Kodu ve Filtreler */}
+          <div className="bg-[#111113] border border-white/[0.08] rounded-2xl p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="text-sm font-bold text-white flex items-center gap-2">
+                  <Store className="w-4 h-4 text-emerald-400" /> Şablon Marketplace & Paylaşım
+                </h2>
+                <p className="text-xs text-zinc-500 mt-0.5">
+                  Topluluğun paylaştığı sunucu tasarımlarını keşfedin, önizleyin, paylaşım koduyla yükleyin veya kendi şablonunuzu yayınlayın.
+                </p>
+              </div>
+
+              <form onSubmit={handleLoadByShareCode} className="flex items-center gap-2">
+                <div className="relative">
+                  <KeyRound className="w-3.5 h-3.5 text-zinc-500 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    placeholder="Kod: MN-XXXXXX"
+                    value={shareCodeInput}
+                    onChange={(e) => setShareCodeInput(e.target.value)}
+                    className="pl-8 pr-3 py-1.5 rounded-xl bg-[#161618] border border-white/[0.08] text-xs font-mono text-zinc-200 uppercase w-40 focus:outline-none"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  disabled={loadingCode || !shareCodeInput.trim()}
+                  className="px-3 py-1.5 rounded-xl bg-white hover:bg-zinc-200 text-zinc-950 text-xs font-semibold disabled:opacity-50 cursor-pointer"
+                >
+                  {loadingCode ? 'Yükleniyor...' : 'Kodla Yükle'}
+                </button>
+              </form>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2.5">
+              <div className="relative flex-1 min-w-[200px]">
+                <Search className="w-3.5 h-3.5 text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  placeholder="Şablon adı, açıklama, etiket veya kod ara..."
+                  value={mpSearch}
+                  onChange={(e) => setMpSearch(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') loadMarketplace();
+                  }}
+                  className="w-full pl-8 pr-3 py-2 rounded-xl bg-[#161618] border border-white/[0.08] text-xs text-zinc-200 focus:outline-none"
+                />
+              </div>
+
+              <select
+                value={mpSort}
+                onChange={(e) => setMpSort(e.target.value)}
+                className="px-3 py-2 rounded-xl bg-[#161618] border border-white/[0.08] text-xs text-zinc-200 focus:outline-none"
+              >
+                <option value="popular">En Çok Kullanılan</option>
+                <option value="likes">En Beğenilen</option>
+                <option value="newest">En Yeni</option>
+              </select>
+
+              <button
+                type="button"
+                onClick={() => setMpMineOnly((v) => !v)}
+                className={`px-3 py-2 rounded-xl border text-xs font-medium cursor-pointer transition-colors ${
+                  mpMineOnly
+                    ? 'bg-white text-zinc-950 border-white font-semibold'
+                    : 'bg-[#161618] text-zinc-300 border-white/[0.08] hover:bg-[#1f1f24]'
+                }`}
+              >
+                Paylaşımlarım
+              </button>
+
+              <button
+                type="button"
+                onClick={() => loadMarketplace()}
+                className="px-3 py-2 rounded-xl bg-[#18181b] hover:bg-[#222226] text-zinc-200 border border-white/[0.08] text-xs font-medium cursor-pointer"
+              >
+                Ara
+              </button>
+            </div>
+
+            <div className="flex flex-wrap gap-1.5">
+              {MARKETPLACE_CATEGORIES.map((cat) => (
+                <button
+                  key={cat}
+                  type="button"
+                  onClick={() => setMpCategory(cat)}
+                  className={`px-3 py-1 rounded-lg text-[11px] font-medium border transition-colors cursor-pointer ${
+                    mpCategory === cat
+                      ? 'bg-white text-zinc-950 border-white font-semibold'
+                      : 'bg-[#161618] text-zinc-400 border-white/[0.06] hover:text-zinc-200'
+                  }`}
+                >
+                  {cat}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Şablon Kartları */}
+          {loadingMarketplace ? (
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+              {[1, 2, 3].map((i) => (
+                <div key={i} className="h-52 rounded-2xl bg-[#111113] border border-white/[0.08] animate-pulse" />
+              ))}
+            </div>
+          ) : templates.length === 0 ? (
+            <div className="bg-[#111113] border border-white/[0.08] rounded-2xl p-10 text-center space-y-2">
+              <Store className="w-8 h-8 text-zinc-600 mx-auto" />
+              <div className="text-sm font-medium text-zinc-300">Şablon Bulunamadı</div>
+              <p className="text-xs text-zinc-500">
+                Filtreleri temizleyebilir veya sağ üstteki Paylaş butonuyla ilk şablonu sen yayınlayabilirsin.
+              </p>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+              {templates.map((tpl) => (
+                <div
+                  key={tpl.id}
+                  className="bg-[#111113] border border-white/[0.08] rounded-2xl p-4 flex flex-col justify-between gap-4"
+                >
+                  <div className="space-y-2.5">
+                    <div className="flex items-start justify-between gap-2">
+                      <span className="px-2 py-0.5 rounded-md bg-white/[0.06] text-zinc-300 text-[10px] font-medium">
+                        {tpl.category}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => handleCopyShareCode(tpl.shareCode)}
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#161618] border border-white/[0.08] text-[10px] font-mono text-zinc-300 hover:text-white cursor-pointer"
+                        title="Paylaşım kodunu kopyala"
+                      >
+                        <Copy className="w-3 h-3" />
+                        <span>{copiedShareCode === tpl.shareCode ? 'Kopyalandı' : tpl.shareCode}</span>
+                      </button>
+                    </div>
+
+                    <div>
+                      <h3 className="text-sm font-bold text-white truncate">{tpl.name}</h3>
+                      <p className="text-xs text-zinc-400 line-clamp-2 mt-1">
+                        {tpl.description || 'Topluluk için hazırlanmış organize Discord sunucu şablonu.'}
+                      </p>
+                    </div>
+
+                    {Array.isArray(tpl.tags) && tpl.tags.length > 0 && (
+                      <div className="flex flex-wrap gap-1">
+                        {tpl.tags.slice(0, 4).map((tag, i) => (
+                          <span
+                            key={i}
+                            className="px-2 py-0.5 rounded bg-[#161618] text-zinc-400 border border-white/[0.05] text-[10px]"
+                          >
+                            #{tag}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+
+                    <div className="flex items-center justify-between text-[11px] text-zinc-500 pt-1">
+                      <span className="truncate">Yazar: {tpl.authorName}</span>
+                      <span className="font-mono shrink-0">
+                        {tpl.roleCount}R • {tpl.categoryCount}K • {tpl.channelCount}Ch
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-1.5 pt-3 border-t border-white/[0.06]">
+                    <button
+                      type="button"
+                      onClick={() => handleImportTemplate(tpl)}
+                      className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-white hover:bg-zinc-200 text-zinc-950 text-xs font-semibold cursor-pointer"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      <span>Kullan ({tpl.usesCount || 0})</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setPreviewTemplateModal(tpl)}
+                      title="Önizle"
+                      className="p-2 rounded-lg bg-[#161618] hover:bg-[#1f1f24] text-zinc-300 border border-white/[0.08] cursor-pointer"
+                    >
+                      <Eye className="w-3.5 h-3.5" />
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => handleToggleLike(tpl)}
+                      title="Beğen"
+                      className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border text-xs cursor-pointer ${
+                        tpl.likedByMe
+                          ? 'bg-pink-500/15 text-pink-300 border-pink-500/30'
+                          : 'bg-[#161618] text-zinc-400 border-white/[0.08] hover:text-zinc-200'
+                      }`}
+                    >
+                      <Heart className={`w-3.5 h-3.5 ${tpl.likedByMe ? 'fill-current' : ''}`} />
+                      <span>{tpl.likesCount || 0}</span>
+                    </button>
+
+                    {tpl.isOwner && (
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteTemplate(tpl.id)}
+                        title="Şablonumu Sil"
+                        className="p-2 rounded-lg bg-[#161618] hover:bg-rose-500/15 text-zinc-400 hover:text-rose-400 border border-white/[0.08] cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
       )}
 
       {/* KANAL İZİNLERİ & AYARLARI MODALI (BODY PORTAL) */}
@@ -2346,6 +3072,222 @@ export default function ServerBuilderDashboardPage() {
             document.body
           );
         })()}
+
+      {/* ŞABLON YAYINLA (PUBLISH) MODALI */}
+      {typeof document !== 'undefined' &&
+        publishModalOpen &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-[9999] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"
+            onClick={() => setPublishModalOpen(false)}
+          >
+            <div
+              className="w-full max-w-lg rounded-2xl bg-[#111113] border border-white/[0.08] shadow-2xl overflow-hidden text-zinc-100"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="px-5 py-3.5 bg-[#161618] border-b border-white/[0.06] flex items-center justify-between">
+                <div className="flex items-center gap-2 text-sm font-bold text-white">
+                  <Share2 className="w-4 h-4 text-emerald-400" />
+                  <span>Şablonu Marketplace&apos;te Paylaş</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setPublishModalOpen(false)}
+                  className="p-1 rounded-lg text-zinc-400 hover:text-white cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <form onSubmit={handlePublishTemplate} className="p-5 space-y-4">
+                <div>
+                  <label className="block text-xs text-zinc-400 mb-1.5">Şablon Başlığı *</label>
+                  <input
+                    type="text"
+                    required
+                    value={publishForm.name}
+                    onChange={(e) => setPublishForm((f) => ({ ...f, name: e.target.value }))}
+                    placeholder="Örn: Türkçe Valorant & FPS Topluluğu"
+                    className="w-full px-3 py-2 rounded-xl bg-[#161618] border border-white/[0.08] text-xs text-zinc-200 focus:outline-none"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs text-zinc-400 mb-1.5">Açıklama</label>
+                  <textarea
+                    rows={3}
+                    value={publishForm.description}
+                    onChange={(e) => setPublishForm((f) => ({ ...f, description: e.target.value }))}
+                    placeholder="Şablonun içeriğinden ve rol yapısından kısaca bahsedin..."
+                    className="w-full px-3 py-2 rounded-xl bg-[#161618] border border-white/[0.08] text-xs text-zinc-200 focus:outline-none resize-none"
+                  />
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs text-zinc-400 mb-1.5">Kategori</label>
+                    <select
+                      value={publishForm.category}
+                      onChange={(e) => setPublishForm((f) => ({ ...f, category: e.target.value }))}
+                      className="w-full px-3 py-2 rounded-xl bg-[#161618] border border-white/[0.08] text-xs text-zinc-200 focus:outline-none"
+                    >
+                      {MARKETPLACE_CATEGORIES.filter((c) => c !== 'Tümü').map((cat) => (
+                        <option key={cat} value={cat}>
+                          {cat}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs text-zinc-400 mb-1.5">Etiketler (virgülle)</label>
+                    <input
+                      type="text"
+                      value={publishForm.tagsText}
+                      onChange={(e) => setPublishForm((f) => ({ ...f, tagsText: e.target.value }))}
+                      placeholder="oyun, tr, espor"
+                      className="w-full px-3 py-2 rounded-xl bg-[#161618] border border-white/[0.08] text-xs text-zinc-200 focus:outline-none"
+                    />
+                  </div>
+                </div>
+
+                <label className="flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-[#161618] border border-white/[0.08] cursor-pointer">
+                  <div className="flex items-center gap-2">
+                    <Globe className="w-4 h-4 text-zinc-400" />
+                    <div>
+                      <div className="text-xs font-medium text-zinc-200">Herkese Açık Marketplace&apos;te Listele</div>
+                      <div className="text-[11px] text-zinc-500">
+                        Kapalıysa yalnızca üretilecek paylaşım koduyla yüklenebilir.
+                      </div>
+                    </div>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={Boolean(publishForm.isPublic)}
+                    onChange={(e) => setPublishForm((f) => ({ ...f, isPublic: e.target.checked }))}
+                  />
+                </label>
+
+                <div className="px-3.5 py-2.5 rounded-xl bg-amber-500/10 border border-amber-500/20 text-[11px] text-amber-200">
+                  Güvenlik gereği sunucunuza ait rol/kanal ID&apos;leri ve <strong>Administrator</strong> izinleri yayınlama sırasında otomatik olarak temizlenir.
+                </div>
+
+                <div className="flex justify-end gap-2 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => setPublishModalOpen(false)}
+                    className="px-4 py-2 rounded-xl bg-[#161618] hover:bg-[#1f1f24] text-zinc-300 border border-white/[0.08] text-xs font-medium cursor-pointer"
+                  >
+                    Vazgeç
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={publishing || !publishForm.name.trim()}
+                    className="px-4 py-2 rounded-xl bg-white hover:bg-zinc-200 text-zinc-950 text-xs font-semibold disabled:opacity-50 cursor-pointer"
+                  >
+                    {publishing ? 'Yayınlanıyor...' : 'Yayınla ve Kod Üret'}
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>,
+          document.body
+        )}
+
+      {/* MARKETPLACE ÖNİZLEME MODALI */}
+      {typeof document !== 'undefined' &&
+        previewTemplateModal &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-[9999] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"
+            onClick={() => setPreviewTemplateModal(null)}
+          >
+            <div
+              className="w-full max-w-2xl max-h-[85vh] flex flex-col rounded-2xl bg-[#111113] border border-white/[0.08] shadow-2xl overflow-hidden text-zinc-100"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="px-5 py-3.5 bg-[#161618] border-b border-white/[0.06] flex items-center justify-between shrink-0">
+                <div>
+                  <div className="text-sm font-bold text-white">{previewTemplateModal.name}</div>
+                  <div className="text-[11px] text-zinc-400">
+                    Kod: <span className="font-mono text-zinc-200">{previewTemplateModal.shareCode}</span> • Yazar: {previewTemplateModal.authorName}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setPreviewTemplateModal(null)}
+                  className="p-1 rounded-lg text-zinc-400 hover:text-white cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="flex-1 overflow-y-auto p-5 space-y-4">
+                {previewTemplateModal.description && (
+                  <p className="text-xs text-zinc-300">{previewTemplateModal.description}</p>
+                )}
+
+                <div>
+                  <div className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400 mb-2">
+                    Roller ({previewTemplateModal.structure?.roles?.length || 0})
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {(previewTemplateModal.structure?.roles || []).map((r, i) => (
+                      <span
+                        key={i}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#161618] border border-white/[0.08] text-xs text-zinc-200"
+                      >
+                        <span className="w-2 h-2 rounded-full" style={{ backgroundColor: r.color || '#99AAB5' }} />
+                        <span>{r.name}</span>
+                      </span>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="space-y-2.5">
+                  <div className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
+                    Kategoriler & Kanallar ({previewTemplateModal.categoryCount} Kategori / {previewTemplateModal.channelCount} Kanal)
+                  </div>
+                  {(previewTemplateModal.structure?.categories || []).map((cat, idx) => (
+                    <div key={idx} className="rounded-xl bg-[#161618] border border-white/[0.06] p-3 space-y-1.5">
+                      <div className="text-xs font-bold text-zinc-200">{cat.name}</div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 pl-2">
+                        {(cat.channels || []).map((ch, cIdx) => (
+                          <div key={cIdx} className="flex items-center gap-1.5 text-xs text-zinc-400">
+                            {ch.type === 'GUILD_VOICE' ? (
+                              <Volume2 className="w-3.5 h-3.5 text-zinc-500 shrink-0" />
+                            ) : (
+                              <Hash className="w-3.5 h-3.5 text-zinc-500 shrink-0" />
+                            )}
+                            <span className="truncate">{ch.name}</span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              <div className="px-5 py-3 bg-[#161618] border-t border-white/[0.06] flex justify-end gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setPreviewTemplateModal(null)}
+                  className="px-4 py-1.5 rounded-lg bg-[#111113] border border-white/[0.08] text-xs text-zinc-300 cursor-pointer"
+                >
+                  Kapat
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleImportTemplate(previewTemplateModal)}
+                  className="px-4 py-1.5 rounded-lg bg-white hover:bg-zinc-200 text-zinc-950 text-xs font-semibold cursor-pointer"
+                >
+                  Editöre Aktar & Düzenle
+                </button>
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
     </div>
   );
 }

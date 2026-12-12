@@ -570,3 +570,45 @@ model UserWarning {
   @@index([guildId, userId])
   @@index([guildId, createdAt])
 }
+
+model ServerBackup {
+  id            String   @id
+  guildId       String
+  name          String
+  description   String?  @default("")
+  createdById   String
+  createdByName String?  @default("")
+  roleCount     Int      @default(0)
+  categoryCount Int      @default(0)
+  channelCount  Int      @default(0)
+  structure     Json
+  createdAt     DateTime @default(now())
+
+  @@index([guildId, createdAt])
+}
+
+model ServerTemplate {
+  id            String   @id
+  shareCode     String   @unique
+  guildId       String?
+  authorId      String
+  authorName    String?  @default("")
+  name          String
+  description   String?  @default("")
+  category      String   @default("Topluluk")
+  tags          Json?    @default("[]")
+  isPublic      Boolean  @default(true)
+  roleCount     Int      @default(0)
+  categoryCount Int      @default(0)
+  channelCount  Int      @default(0)
+  usesCount     Int      @default(0)
+  likesCount    Int      @default(0)
+  likedBy       Json?    @default("[]")
+  structure     Json
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@index([isPublic, usesCount])
+  @@index([category])
+  @@index([authorId])
+}

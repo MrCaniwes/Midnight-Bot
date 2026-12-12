@@ -1,3 +1,4 @@
+const crypto = require('node:crypto');
 const logger = require('./logger');
 let Pool = null;
 try {
@@ -792,7 +793,53 @@ async function ensureTable(db) {
           CREATE INDEX IF NOT EXISTS "idx_user_warning_guild_created" ON "UserWarning" ("guildId", "createdAt" DESC);
         `);
 
-        logger.db('PostgreSQL bağlantısı aktif • 26/26 Tablo şeması başarıyla senkronize edildi.');
+        // ServerBackup (Sunucu Mimarisi Yedekleri)
+        await db.query(`
+          CREATE TABLE IF NOT EXISTS "ServerBackup" (
+            "id" TEXT PRIMARY KEY,
+            "guildId" TEXT NOT NULL,
+            "name" TEXT NOT NULL,
+            "description" TEXT DEFAULT '',
+            "createdById" TEXT NOT NULL,
+            "createdByName" TEXT DEFAULT '',
+            "roleCount" INTEGER NOT NULL DEFAULT 0,
+            "categoryCount" INTEGER NOT NULL DEFAULT 0,
+            "channelCount" INTEGER NOT NULL DEFAULT 0,
+            "structure" JSONB NOT NULL,
+            "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+          );
+          CREATE INDEX IF NOT EXISTS "idx_server_backup_guild_created" ON "ServerBackup" ("guildId", "createdAt" DESC);
+        `);
+
+        // ServerTemplate (Paylaşılan Şablon Marketplace)
+        await db.query(`
+          CREATE TABLE IF NOT EXISTS "ServerTemplate" (
+            "id" TEXT PRIMARY KEY,
+            "shareCode" TEXT NOT NULL UNIQUE,
+            "guildId" TEXT,
+            "authorId" TEXT NOT NULL,
+            "authorName" TEXT DEFAULT '',
+            "name" TEXT NOT NULL,
+            "description" TEXT DEFAULT '',
+            "category" TEXT NOT NULL DEFAULT 'Topluluk',
+            "tags" JSONB DEFAULT '[]'::jsonb,
+            "isPublic" BOOLEAN NOT NULL DEFAULT true,
+            "roleCount" INTEGER NOT NULL DEFAULT 0,
+            "categoryCount" INTEGER NOT NULL DEFAULT 0,
+            "channelCount" INTEGER NOT NULL DEFAULT 0,
+            "usesCount" INTEGER NOT NULL DEFAULT 0,
+            "likesCount" INTEGER NOT NULL DEFAULT 0,
+            "likedBy" JSONB DEFAULT '[]'::jsonb,
+            "structure" JSONB NOT NULL,
+            "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+          );
+          CREATE INDEX IF NOT EXISTS "idx_server_template_public" ON "ServerTemplate" ("isPublic", "usesCount" DESC);
+          CREATE INDEX IF NOT EXISTS "idx_server_template_category" ON "ServerTemplate" ("category");
+          CREATE INDEX IF NOT EXISTS "idx_server_template_author" ON "ServerTemplate" ("authorId");
+        `);
+
+        logger.db('PostgreSQL bağlantısı aktif • 28/28 Tablo şeması başarıyla senkronize edildi.');
       } catch (err) {
         console.warn('⚠️ [PostgreSQL] AutoRole tablosu oluşturulurken hata:', err.message);
         tableInitPromise = null; // Bir sonraki çağrıda yeniden denensin
@@ -5512,7 +5559,484 @@ async function clearUserWarnings(guildId, userId) {
   return 1;
 }
 
+// ==========================================
+// 🗂️ SUNUCU YEDEKLEME & MARKETPLACE ŞABLONLARI
+// ==========================================
+const serverBackupsMemory = new Map(); // guildId -> ServerBackup[]
+const serverTemplatesMemory = new Map(); // id -> ServerTemplate
+const MAX_BACKUPS_PER_GUILD = 15;
+const SHARE_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+
+function computeStructureCounts(structure) {
+  const roles = Array.isArray(structure?.roles) ? structure.roles : [];
+  const categories = Array.isArray(structure?.categories) ? structure.categories : [];
+  let channelCount = 0;
+  for (const c of categories) {
+    if (Array.isArray(c?.channels)) channelCount += c.channels.length;
+  }
+  return {
+    roleCount: roles.length,
+    categoryCount: categories.length,
+    channelCount,
+  };
+}
+
+function generateShareCode() {
+  const bytes = crypto.randomBytes(6);
+  let code = 'MN-';
+  for (let i = 0; i < 6; i++) {
+    code += SHARE_CODE_ALPHABET[bytes[i] % SHARE_CODE_ALPHABET.length];
+  }
+  return code;
+}
+
+function parseJsonField(val, fallback) {
+  if (val === null || val === undefined) return fallback;
+  if (typeof val === 'string') {
+    try {
+      return JSON.parse(val);
+    } catch {
+      return fallback;
+    }
+  }
+  return val;
+}
+
+async function createServerBackup(guildId, { name, description = '', createdById = '', createdByName = '', structure }) {
+  if (!guildId || !structure) {
+    throw new Error('guildId ve structure gerekli.');
+  }
+  const counts = computeStructureCounts(structure);
+  const id = `bkp_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`;
+  const entry = {
+    id,
+    guildId,
+    name: String(name || structure.serverName || 'Sunucu Yedeği').trim().slice(0, 100),
+    description: String(description || '').trim().slice(0, 300),
+    createdById: String(createdById || ''),
+    createdByName: String(createdByName || ''),
+    roleCount: counts.roleCount,
+    categoryCount: counts.categoryCount,
+    channelCount: counts.channelCount,
+    structure,
+    createdAt: new Date(),
+  };
+
+  const memList = serverBackupsMemory.get(guildId) || [];
+  memList.unshift(entry);
+  if (memList.length > MAX_BACKUPS_PER_GUILD) {
+    memList.length = MAX_BACKUPS_PER_GUILD;
+  }
+  serverBackupsMemory.set(guildId, memList);
+
+  const db = getPool();
+  if (db) {
+    await ensureTable(db);
+    try {
+      await db.query(
+        `INSERT INTO "ServerBackup"
+          ("id", "guildId", "name", "description", "createdById", "createdByName", "roleCount", "categoryCount", "channelCount", "structure")
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::jsonb)`,
+        [
+          entry.id,
+          entry.guildId,
+          entry.name,
+          entry.description,
+          entry.createdById,
+          entry.createdByName,
+          entry.roleCount,
+          entry.categoryCount,
+          entry.channelCount,
+          JSON.stringify(entry.structure),
+        ]
+      );
+      await db.query(
+        `DELETE FROM "ServerBackup"
+         WHERE "guildId" = $1 AND "id" NOT IN (
+           SELECT "id" FROM "ServerBackup" WHERE "guildId" = $1 ORDER BY "createdAt" DESC LIMIT $2
+         )`,
+        [guildId, MAX_BACKUPS_PER_GUILD]
+      );
+    } catch (err) {
+      console.warn('[DB] createServerBackup hata:', err.message);
+    }
+  }
+  return entry;
+}
+
+async function listServerBackups(guildId) {
+  if (!guildId) return [];
+  const db = getPool();
+  if (!db) {
+    return (serverBackupsMemory.get(guildId) || []).slice(0, MAX_BACKUPS_PER_GUILD);
+  }
+  await ensureTable(db);
+  try {
+    const res = await db.query(
+      'SELECT * FROM "ServerBackup" WHERE "guildId" = $1 ORDER BY "createdAt" DESC LIMIT $2',
+      [guildId, MAX_BACKUPS_PER_GUILD]
+    );
+    return res.rows.map((r) => ({
+      ...r,
+      structure: parseJsonField(r.structure, {}),
+    }));
+  } catch (err) {
+    console.warn('[DB] listServerBackups hata:', err.message);
+    return serverBackupsMemory.get(guildId) || [];
+  }
+}
+
+async function getServerBackup(guildId, id) {
+  if (!guildId || !id) return null;
+  const db = getPool();
+  if (!db) {
+    return (serverBackupsMemory.get(guildId) || []).find((b) => b.id === id) || null;
+  }
+  await ensureTable(db);
+  try {
+    const res = await db.query(
+      'SELECT * FROM "ServerBackup" WHERE "guildId" = $1 AND "id" = $2 LIMIT 1',
+      [guildId, id]
+    );
+    if (res.rowCount > 0) {
+      return { ...res.rows[0], structure: parseJsonField(res.rows[0].structure, {}) };
+    }
+    return null;
+  } catch (err) {
+    console.warn('[DB] getServerBackup hata:', err.message);
+    return (serverBackupsMemory.get(guildId) || []).find((b) => b.id === id) || null;
+  }
+}
+
+async function deleteServerBackup(guildId, id) {
+  if (!guildId || !id) return false;
+  const memList = serverBackupsMemory.get(guildId);
+  if (memList) {
+    serverBackupsMemory.set(guildId, memList.filter((b) => b.id !== id));
+  }
+  const db = getPool();
+  if (!db) return true;
+  await ensureTable(db);
+  try {
+    const res = await db.query(
+      'DELETE FROM "ServerBackup" WHERE "guildId" = $1 AND "id" = $2',
+      [guildId, id]
+    );
+    return res.rowCount > 0;
+  } catch (err) {
+    console.warn('[DB] deleteServerBackup hata:', err.message);
+    return false;
+  }
+}
+
+async function createServerTemplate({
+  guildId = null,
+  authorId,
+  authorName = '',
+  name,
+  description = '',
+  category = 'Topluluk',
+  tags = [],
+  isPublic = true,
+  structure,
+}) {
+  if (!authorId || !structure) {
+    throw new Error('authorId ve structure gerekli.');
+  }
+  const counts = computeStructureCounts(structure);
+  const id = `tpl_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`;
+  let shareCode = generateShareCode();
+  for (let i = 0; i < 5; i++) {
+    const exists = Array.from(serverTemplatesMemory.values()).some((t) => t.shareCode === shareCode);
+    if (!exists) break;
+    shareCode = generateShareCode();
+  }
+
+  const cleanTags = Array.isArray(tags)
+    ? tags
+        .map((t) => String(t || '').trim().slice(0, 24))
+        .filter(Boolean)
+        .slice(0, 6)
+    : [];
+
+  const now = new Date();
+  const entry = {
+    id,
+    shareCode,
+    guildId: guildId ? String(guildId) : null,
+    authorId: String(authorId),
+    authorName: String(authorName || 'Kullanıcı').slice(0, 64),
+    name: String(name || structure.serverName || 'Paylaşılan Şablon').trim().slice(0, 80),
+    description: String(description || '').trim().slice(0, 300),
+    category: String(category || 'Topluluk').trim().slice(0, 40),
+    tags: cleanTags,
+    isPublic: Boolean(isPublic),
+    roleCount: counts.roleCount,
+    categoryCount: counts.categoryCount,
+    channelCount: counts.channelCount,
+    usesCount: 0,
+    likesCount: 0,
+    likedBy: [],
+    structure,
+    createdAt: now,
+    updatedAt: now,
+  };
+
+  serverTemplatesMemory.set(entry.id, entry);
+
+  const db = getPool();
+  if (db) {
+    await ensureTable(db);
+    try {
+      await db.query(
+        `INSERT INTO "ServerTemplate"
+          ("id", "shareCode", "guildId", "authorId", "authorName", "name", "description", "category", "tags", "isPublic", "roleCount", "categoryCount", "channelCount", "usesCount", "likesCount", "likedBy", "structure", "updatedAt")
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,$10,$11,$12,$13,0,0,'[]'::jsonb,$14::jsonb,NOW())`,
+        [
+          entry.id,
+          entry.shareCode,
+          entry.guildId,
+          entry.authorId,
+          entry.authorName,
+          entry.name,
+          entry.description,
+          entry.category,
+          JSON.stringify(entry.tags),
+          entry.isPublic,
+          entry.roleCount,
+          entry.categoryCount,
+          entry.channelCount,
+          JSON.stringify(entry.structure),
+        ]
+      );
+    } catch (err) {
+      console.warn('[DB] createServerTemplate hata:', err.message);
+    }
+  }
+  return entry;
+}
+
+function normalizeTemplateRow(r) {
+  return {
+    ...r,
+    tags: parseJsonField(r.tags, []),
+    likedBy: parseJsonField(r.likedBy, []),
+    structure: parseJsonField(r.structure, {}),
+  };
+}
+
+async function listServerTemplates({
+  category = '',
+  search = '',
+  sort = 'popular',
+  authorId = '',
+  publicOnly = true,
+  limit = 60,
+} = {}) {
+  const db = getPool();
+  let rows = [];
+
+  if (!db) {
+    rows = Array.from(serverTemplatesMemory.values());
+  } else {
+    await ensureTable(db);
+    try {
+      const conditions = [];
+      const params = [];
+      let idx = 1;
+
+      if (authorId) {
+        conditions.push(`"authorId" = $${idx++}`);
+        params.push(String(authorId));
+      } else if (publicOnly) {
+        conditions.push(`"isPublic" = true`);
+      }
+
+      if (category && category !== 'Tümü') {
+        conditions.push(`"category" = $${idx++}`);
+        params.push(String(category));
+      }
+
+      if (search && search.trim()) {
+        conditions.push(
+          `(LOWER("name") LIKE $${idx} OR LOWER("description") LIKE $${idx} OR LOWER("shareCode") LIKE $${idx})`
+        );
+        params.push(`%${search.trim().toLowerCase()}%`);
+        idx++;
+      }
+
+      const whereSql = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
+      let orderSql = '"usesCount" DESC, "likesCount" DESC, "createdAt" DESC';
+      if (sort === 'newest') orderSql = '"createdAt" DESC';
+      else if (sort === 'likes') orderSql = '"likesCount" DESC, "usesCount" DESC, "createdAt" DESC';
+
+      params.push(Math.min(100, Math.max(1, Number(limit) || 60)));
+      const res = await db.query(
+        `SELECT * FROM "ServerTemplate" ${whereSql} ORDER BY ${orderSql} LIMIT $${idx}`,
+        params
+      );
+      return res.rows.map(normalizeTemplateRow);
+    } catch (err) {
+      console.warn('[DB] listServerTemplates hata:', err.message);
+      rows = Array.from(serverTemplatesMemory.values());
+    }
+  }
+
+  let filtered = rows.filter((t) => {
+    if (authorId) return t.authorId === authorId;
+    return publicOnly ? Boolean(t.isPublic) : true;
+  });
+  if (category && category !== 'Tümü') {
+    filtered = filtered.filter((t) => t.category === category);
+  }
+  if (search && search.trim()) {
+    const q = search.trim().toLowerCase();
+    filtered = filtered.filter(
+      (t) =>
+        (t.name || '').toLowerCase().includes(q) ||
+        (t.description || '').toLowerCase().includes(q) ||
+        (t.shareCode || '').toLowerCase().includes(q) ||
+        (Array.isArray(t.tags) && t.tags.some((tag) => String(tag).toLowerCase().includes(q)))
+    );
+  }
+  filtered.sort((a, b) => {
+    if (sort === 'newest') return new Date(b.createdAt) - new Date(a.createdAt);
+    if (sort === 'likes') return (b.likesCount || 0) - (a.likesCount || 0) || (b.usesCount || 0) - (a.usesCount || 0);
+    return (b.usesCount || 0) - (a.usesCount || 0) || (b.likesCount || 0) - (a.likesCount || 0);
+  });
+  return filtered.slice(0, limit);
+}
+
+async function getServerTemplateById(id) {
+  if (!id) return null;
+  const db = getPool();
+  if (!db) return serverTemplatesMemory.get(id) || null;
+  await ensureTable(db);
+  try {
+    const res = await db.query('SELECT * FROM "ServerTemplate" WHERE "id" = $1 LIMIT 1', [id]);
+    return res.rowCount > 0 ? normalizeTemplateRow(res.rows[0]) : null;
+  } catch (err) {
+    console.warn('[DB] getServerTemplateById hata:', err.message);
+    return serverTemplatesMemory.get(id) || null;
+  }
+}
+
+async function getServerTemplateByShareCode(shareCode) {
+  if (!shareCode || typeof shareCode !== 'string') return null;
+  const normalized = shareCode.trim().toUpperCase();
+  const db = getPool();
+  if (!db) {
+    return Array.from(serverTemplatesMemory.values()).find((t) => t.shareCode === normalized) || null;
+  }
+  await ensureTable(db);
+  try {
+    const res = await db.query(
+      'SELECT * FROM "ServerTemplate" WHERE UPPER("shareCode") = $1 LIMIT 1',
+      [normalized]
+    );
+    return res.rowCount > 0 ? normalizeTemplateRow(res.rows[0]) : null;
+  } catch (err) {
+    console.warn('[DB] getServerTemplateByShareCode hata:', err.message);
+    return Array.from(serverTemplatesMemory.values()).find((t) => t.shareCode === normalized) || null;
+  }
+}
+
+async function incrementServerTemplateUses(id) {
+  const mem = serverTemplatesMemory.get(id);
+  if (mem) mem.usesCount = (mem.usesCount || 0) + 1;
+  const db = getPool();
+  if (!db) return mem || null;
+  await ensureTable(db);
+  try {
+    const res = await db.query(
+      'UPDATE "ServerTemplate" SET "usesCount" = "usesCount" + 1, "updatedAt" = NOW() WHERE "id" = $1 RETURNING *',
+      [id]
+    );
+    return res.rowCount > 0 ? normalizeTemplateRow(res.rows[0]) : mem;
+  } catch (err) {
+    console.warn('[DB] incrementServerTemplateUses hata:', err.message);
+    return mem || null;
+  }
+}
+
+async function toggleServerTemplateLike(id, userId) {
+  if (!id || !userId) return { success: false };
+  const tpl = await getServerTemplateById(id);
+  if (!tpl) return { success: false, notFound: true };
+
+  const currentLikedBy = Array.isArray(tpl.likedBy) ? [...tpl.likedBy] : [];
+  const existsIdx = currentLikedBy.indexOf(userId);
+  let likedByMe = false;
+  if (existsIdx >= 0) {
+    currentLikedBy.splice(existsIdx, 1);
+    likedByMe = false;
+  } else {
+    currentLikedBy.push(userId);
+    likedByMe = true;
+  }
+  const likesCount = currentLikedBy.length;
+
+  const mem = serverTemplatesMemory.get(id);
+  if (mem) {
+    mem.likedBy = currentLikedBy;
+    mem.likesCount = likesCount;
+  }
+
+  const db = getPool();
+  if (db) {
+    await ensureTable(db);
+    try {
+      await db.query(
+        'UPDATE "ServerTemplate" SET "likedBy" = $2::jsonb, "likesCount" = $3, "updatedAt" = NOW() WHERE "id" = $1',
+        [id, JSON.stringify(currentLikedBy), likesCount]
+      );
+    } catch (err) {
+      console.warn('[DB] toggleServerTemplateLike hata:', err.message);
+    }
+  }
+
+  return { success: true, likesCount, likedByMe };
+}
+
+async function deleteServerTemplate(id, authorId) {
+  if (!id || !authorId) return { success: false, forbidden: true };
+  const tpl = await getServerTemplateById(id);
+  if (!tpl) return { success: false, notFound: true };
+  if (tpl.authorId !== String(authorId)) {
+    return { success: false, forbidden: true };
+  }
+
+  serverTemplatesMemory.delete(id);
+  const db = getPool();
+  if (db) {
+    await ensureTable(db);
+    try {
+      const res = await db.query(
+        'DELETE FROM "ServerTemplate" WHERE "id" = $1 AND "authorId" = $2',
+        [id, String(authorId)]
+      );
+      return { success: res.rowCount > 0 };
+    } catch (err) {
+      console.warn('[DB] deleteServerTemplate hata:', err.message);
+      return { success: false };
+    }
+  }
+  return { success: true };
+}
+
 module.exports = {
+  createServerBackup,
+  listServerBackups,
+  getServerBackup,
+  deleteServerBackup,
+  createServerTemplate,
+  listServerTemplates,
+  getServerTemplateById,
+  getServerTemplateByShareCode,
+  incrementServerTemplateUses,
+  toggleServerTemplateLike,
+  deleteServerTemplate,
+
   getBirthdaySettings,
   saveBirthdaySettings,
   getAllEnabledBirthdaySettings,
