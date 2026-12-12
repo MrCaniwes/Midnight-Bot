@@ -354,7 +354,7 @@ export default function ServerBuilderDashboardPage() {
   const [showGeneratorPanel, setShowGeneratorPanel] = useState(false);
 
   // Sekmeler: 'editor' | 'backups' | 'marketplace'
-  const [activeTab, setActiveTab] = useState('editor');
+  const [activeView, setActiveView] = useState('editor');
 
   // Yedekleme State
   const [backups, setBackups] = useState([]);
@@ -472,12 +472,12 @@ export default function ServerBuilderDashboardPage() {
   };
 
   useEffect(() => {
-    if (activeTab === 'backups') loadBackups();
-    if (activeTab === 'marketplace') loadMarketplace();
-  }, [activeTab, guildId]);
+    if (activeView === 'backups') loadBackups();
+    if (activeView === 'marketplace') loadMarketplace();
+  }, [activeView, guildId]);
 
   useEffect(() => {
-    if (activeTab === 'marketplace') {
+    if (activeView === 'marketplace') {
       loadMarketplace();
     }
   }, [mpCategory, mpSort, mpMineOnly]);
@@ -529,7 +529,7 @@ export default function ServerBuilderDashboardPage() {
     if (!bkp?.structure) return;
     setStructure(JSON.parse(JSON.stringify(bkp.structure)));
     setShowGeneratorPanel(false);
-    setActiveTab('editor');
+    setActiveView('editor');
     setSuccessMsg(`"${bkp.name}" yedeği editöre yüklendi!`);
     setTimeout(() => setSuccessMsg(null), 5000);
   };
@@ -591,7 +591,7 @@ export default function ServerBuilderDashboardPage() {
         setSuccessMsg(
           `Şablon yayınlandı! Paylaşım kodunuz: ${data.template.shareCode}`
         );
-        if (activeTab === 'marketplace') loadMarketplace();
+        if (activeView === 'marketplace') loadMarketplace();
       } else {
         setErrorMsg(data.error || 'Şablon yayınlanamadı.');
       }
@@ -615,14 +615,14 @@ export default function ServerBuilderDashboardPage() {
       setStructure(JSON.parse(JSON.stringify(imported.structure)));
       setShowGeneratorPanel(false);
       setPreviewTemplateModal(null);
-      setActiveTab('editor');
+      setActiveView('editor');
       setSuccessMsg(`"${imported.name}" (${imported.shareCode}) şablonu editöre aktarıldı!`);
       setTimeout(() => setSuccessMsg(null), 5000);
     } catch {
       setStructure(JSON.parse(JSON.stringify(tpl.structure)));
       setShowGeneratorPanel(false);
       setPreviewTemplateModal(null);
-      setActiveTab('editor');
+      setActiveView('editor');
     }
   };
 
@@ -1134,12 +1134,12 @@ export default function ServerBuilderDashboardPage() {
               { id: 'marketplace', label: 'Marketplace', icon: Store },
             ].map((tab) => {
               const Icon = tab.icon;
-              const isAct = activeTab === tab.id;
+              const isAct = activeView === tab.id;
               return (
                 <button
                   key={tab.id}
                   type="button"
-                  onClick={() => setActiveTab(tab.id)}
+                  onClick={() => setActiveView(tab.id)}
                   className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
                     isAct
                       ? 'bg-white text-zinc-950 font-semibold'
@@ -1163,7 +1163,7 @@ export default function ServerBuilderDashboardPage() {
             className="hidden"
           />
 
-          {structure && activeTab === 'editor' && (
+          {structure && activeView === 'editor' && (
             <button
               type="button"
               onClick={() => setShowGeneratorPanel((v) => !v)}
@@ -1181,7 +1181,7 @@ export default function ServerBuilderDashboardPage() {
           <button
             type="button"
             onClick={() => {
-              setActiveTab('editor');
+              setActiveView('editor');
               handleFetchCurrentServer();
             }}
             disabled={fetchingCurrent || loading}
@@ -1333,7 +1333,7 @@ export default function ServerBuilderDashboardPage() {
       )}
 
       {/* AI Revizyon Çubuğu */}
-      {activeTab === 'editor' && structure && !showGeneratorPanel && (
+      {activeView === 'editor' && structure && !showGeneratorPanel && (
         <div className="px-4 py-2.5 rounded-xl bg-[#111113] border border-white/[0.08] flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
           <div className="flex items-center gap-2 text-xs font-semibold text-zinc-300 shrink-0">
             <Sparkles className="w-3.5 h-3.5 text-zinc-400" />
@@ -1367,7 +1367,7 @@ export default function ServerBuilderDashboardPage() {
       )}
 
       {/* Yükleme Durumu veya 2 Sütunlu Ana Düzen (EDITÖR SEKMESİ) */}
-      {activeTab === 'editor' &&
+      {activeView === 'editor' &&
         (loading ? (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 animate-pulse">
             <div className="lg:col-span-7 h-72 rounded-xl bg-[#111113] border border-white/[0.08]" />
@@ -2205,7 +2205,7 @@ export default function ServerBuilderDashboardPage() {
       ))}
 
       {/* YEDEKLER SEKMESİ */}
-      {activeTab === 'backups' && (
+      {activeView === 'backups' && (
         <div className="space-y-5 animate-fadeIn">
           <div className="bg-[#111113] border border-white/[0.08] rounded-2xl p-5 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
@@ -2346,7 +2346,7 @@ export default function ServerBuilderDashboardPage() {
       )}
 
       {/* MARKETPLACE SEKMESİ */}
-      {activeTab === 'marketplace' && (
+      {activeView === 'marketplace' && (
         <div className="space-y-5 animate-fadeIn">
           {/* Arama, Paylaşım Kodu ve Filtreler */}
           <div className="bg-[#111113] border border-white/[0.08] rounded-2xl p-5 space-y-4">
