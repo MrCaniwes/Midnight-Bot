@@ -122,7 +122,6 @@ module.exports = {
         );
         const content = rawContent.replace(/^\s*---\s*$/gm, '──────────────────────────────');
         await channel.send({ content, allowedMentions });
-        console.log(`✅ [Çıkış] ${member.guild.name} sunucusunda normal ayrılış mesajı gönderildi.`);
 
       } else if (messageType === 'EMBED') {
         const hex = (settings.leaveEmbedColor || '#EF4444').replace('#', '');
@@ -155,7 +154,6 @@ module.exports = {
           components,
           allowedMentions,
         });
-        console.log(`✅ [Çıkış] ${member.guild.name} sunucusunda Embed ayrılış mesajı gönderildi.`);
 
       } else if (messageType === 'CONTAINER') {
         const hex = (settings.leaveEmbedColor || '#EF4444').replace('#', '');
@@ -233,7 +231,6 @@ module.exports = {
                 allowedMentions,
               });
               sent = true;
-              console.log(`✅ [Çıkış] Components V2 Container ayrılış mesajı başarıyla gönderildi.`);
             } catch (rootSendErr) {
               if (rootComponents.length > 1) {
                 await channel.send({
@@ -242,7 +239,6 @@ module.exports = {
                   allowedMentions,
                 });
                 sent = true;
-                console.log(`✅ [Çıkış] Components V2 Container (yalın) ayrılış mesajı başarıyla gönderildi.`);
               } else {
                 throw rootSendErr;
               }
@@ -281,7 +277,6 @@ module.exports = {
           }
 
           await channel.send(fallbackPayload);
-          console.log(`✅ [Çıkış] Fallback Embed ayrılış mesajı iletildi.`);
         }
       }
     } catch (err) {

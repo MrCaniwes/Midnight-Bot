@@ -71,18 +71,13 @@ module.exports = {
 
     if (!member.guild) return;
 
-    const userTag = member.user ? `${member.user.username}#${member.user.discriminator || '0'}` : member.id;
-    console.log(`📥 [guildMemberAdd] Sunucuya yeni üye katıldı: ${userTag} (${member.id}) | Sunucu: ${member.guild.name} (${member.guild.id})`);
-
     try {
       const settings = await getAutoRoleSettings(member.guild.id);
       if (!settings) {
-        console.log(`ℹ️ [Otorol] ${member.guild.name} için veritabanında ayar kaydı bulunamadı.`);
         return;
       }
 
       if (!settings.enabled) {
-        console.log(`ℹ️ [Otorol] ${member.guild.name} için Otorol sistemi DEVRE DIŞI (enabled = false).`);
         return;
       }
 
@@ -124,11 +119,9 @@ module.exports = {
 
       // Rolü ata
       await member.roles.add(role);
-      console.log(`✅ [Otorol] @${role.name} rolü başarıyla ${userTag} kullanıcısına atandı (${member.guild.name})`);
 
       // 2. Eğer mesaj gönderme aktif değilse bitir
       if (!settings.sendMessage || !settings.channelId) {
-        console.log(`ℹ️ [Otorol] Bilgilendirme mesajı kapalı veya kanal seçilmemiş.`);
         return;
       }
 

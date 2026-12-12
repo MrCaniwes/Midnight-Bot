@@ -257,7 +257,6 @@ module.exports = {
                     },
                   });
                   sent = true;
-                  console.log(`✅ [Kayıt] ${member.guild.name} sunucusunda #${regChannel.name} kanalına Components V2 Container kayıt kartı gönderildi.`);
                 } catch (sendErr) {
                   console.warn('⚠️ [Kayıt] Components V2 content ile gönderilemedi, contentsiz deneniyor:', sendErr.message);
                   try {
@@ -271,8 +270,7 @@ module.exports = {
                       },
                     });
                     sent = true;
-                    console.log(`✅ [Kayıt] ${member.guild.name} sunucusunda #${regChannel.name} kanalına Components V2 Container kayıt kartı gönderildi.`);
-                  } catch (retryErr) {
+                    } catch (retryErr) {
                     throw retryErr;
                   }
                 }
@@ -301,7 +299,6 @@ module.exports = {
                   users: [member.id],
                 },
               });
-              console.log(`✅ [Kayıt] ${member.guild.name} sunucusunda #${regChannel.name} kanalına Embed kayıt kartı gönderildi (fallback).`);
             }
           }
         }
@@ -352,7 +349,6 @@ module.exports = {
         );
         const content = rawContent.replace(/^\s*---\s*$/gm, '──────────────────────────────');
         await channel.send({ content, allowedMentions });
-        console.log(`✅ [Giriş] ${member.guild.name} sunucusunda normal karşılama mesajı gönderildi.`);
 
       } else if (messageType === 'EMBED') {
         const hex = (settings.welcomeEmbedColor || '#10B981').replace('#', '');
@@ -385,7 +381,6 @@ module.exports = {
           components,
           allowedMentions,
         });
-        console.log(`✅ [Giriş] ${member.guild.name} sunucusunda Embed karşılama mesajı gönderildi.`);
 
       } else if (messageType === 'CONTAINER') {
         const hex = (settings.welcomeEmbedColor || '#10B981').replace('#', '');
@@ -464,7 +459,6 @@ module.exports = {
                 allowedMentions,
               });
               sent = true;
-              console.log(`✅ [Giriş] Components V2 Container karşılama mesajı başarıyla gönderildi.`);
             } catch (rootSendErr) {
               // Eğer kök TextDisplay kabul edilmezse sadece container'ı dene
               if (rootComponents.length > 1) {
@@ -474,7 +468,6 @@ module.exports = {
                   allowedMentions,
                 });
                 sent = true;
-                console.log(`✅ [Giriş] Components V2 Container (yalın) karşılama mesajı başarıyla gönderildi.`);
               } else {
                 throw rootSendErr;
               }
@@ -513,7 +506,6 @@ module.exports = {
           }
 
           await channel.send(fallbackPayload);
-          console.log(`✅ [Giriş] Fallback Embed karşılama mesajı başarıyla iletildi.`);
         }
       }
     } catch (err) {
