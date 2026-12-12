@@ -202,51 +202,40 @@ export default function BirthdaysPage() {
   return (
     <div className="p-6 max-w-[1400px] mx-auto w-full space-y-5 animate-fadeIn">
       {/* Üst Çubuk */}
-      <div className="flex flex-wrap items-center justify-between gap-3 bg-[#111113] border border-white/[0.08] rounded-2xl px-4 py-3">
-        <div className="flex items-center gap-3">
-          <div className="w-9 h-9 rounded-xl bg-[#161618] border border-white/[0.08] flex items-center justify-center text-pink-400">
-            <Cake className="w-4 h-4" />
-          </div>
-          <div>
-            <div className="flex items-center gap-2">
-              <h1 className="text-sm font-bold text-white">Doğum Günü & Özel Gün Takvimi</h1>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <div className="flex items-center gap-3 px-3.5 py-2 rounded-xl bg-[#111113] border border-white/[0.08]">
+            <span className="text-xs font-medium text-zinc-200 flex items-center gap-1.5">
+              <Cake className="w-3.5 h-3.5 text-zinc-400" />
+              <span>Doğum Günü Sistemi</span>
+            </span>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={settings.enabled}
+              onClick={() => setSettings((s) => ({ ...s, enabled: !s.enabled }))}
+              className={`relative inline-flex h-5 w-9 p-0.5 shrink-0 cursor-pointer rounded-full transition-colors duration-200 focus:outline-none ${
+                settings.enabled ? 'bg-white' : 'bg-zinc-700'
+              }`}
+            >
               <span
-                className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-medium border ${
-                  settings.enabled
-                    ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20'
-                    : 'bg-zinc-800/60 text-zinc-400 border-white/[0.08]'
+                className={`pointer-events-none inline-block h-4 w-4 transform rounded-full shadow transition duration-200 ${
+                  settings.enabled ? 'translate-x-4 bg-zinc-950' : 'translate-x-0 bg-white'
                 }`}
-              >
-                <span className={`w-1.5 h-1.5 rounded-full ${settings.enabled ? 'bg-emerald-400' : 'bg-zinc-500'}`} />
-                {settings.enabled ? 'Aktif' : 'Pasif'}
-              </span>
-            </div>
-            <p className="text-xs text-zinc-500">
-              Üyelerin doğum günlerini otomatik kutlayın, 24 saatlik rol ve hediye coin tanımlayın.
-            </p>
+              />
+            </button>
+            <span className={`text-[11px] font-medium ${settings.enabled ? 'text-emerald-400' : 'text-zinc-500'}`}>
+              {settings.enabled ? 'Aktif' : 'Kapalı'}
+            </span>
           </div>
         </div>
 
         <div className="flex items-center gap-2.5">
           <button
             type="button"
-            onClick={() => setSettings((s) => ({ ...s, enabled: !s.enabled }))}
-            className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${
-              settings.enabled ? 'bg-emerald-500' : 'bg-zinc-700'
-            }`}
-          >
-            <span
-              className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
-                settings.enabled ? 'translate-x-6' : 'translate-x-1'
-              }`}
-            />
-          </button>
-
-          <button
-            type="button"
             onClick={handleTest}
             disabled={testing || !settings.channelId}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#161618] hover:bg-[#1c1c20] text-zinc-200 border border-white/[0.08] text-xs font-medium disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#161618] hover:bg-[#1c1c20] text-zinc-200 border border-white/[0.08] text-xs font-medium disabled:opacity-50 cursor-pointer"
           >
             <Send className="w-3.5 h-3.5" />
             {testing ? 'Gönderiliyor...' : 'Test Gönder'}
