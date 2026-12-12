@@ -66,6 +66,7 @@ export async function POST(request, { params }) {
           allowAdministrator: Boolean(body.allowAdministrator),
           confirmCleanInstall: Boolean(body.confirmCleanInstall),
           confirmGuildId: typeof body.confirmGuildId === 'string' ? body.confirmGuildId : '',
+          deleteMissingChannels: Boolean(body.deleteMissingChannels),
         }),
       });
 
