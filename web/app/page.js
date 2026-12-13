@@ -3,169 +3,206 @@
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import {
-  Sparkles,
+  LayoutDashboard,
   Music,
   Play,
   ExternalLink,
-  ShieldCheck,
   Terminal,
   ArrowRight,
+  Wand2,
   Headphones,
-  Zap,
-  Mic,
-  Share2,
+  ShieldCheck,
+  Users,
   Coins,
-  LifeBuoy,
-  LayoutDashboard,
-  Bot,
+  Check,
+  Copy,
+  Menu,
+  X,
+  CheckCircle2,
 } from 'lucide-react';
+
+const BOT_INVITE_URL =
+  'https://discord.com/oauth2/authorize?client_id=1358954913887031338&permissions=8&scope=bot%20applications.commands';
+
+const SHOWCASE_TABS = [
+  {
+    id: 'overview',
+    label: 'Genel Bakış',
+    image: '/screenshots/overview.jpg',
+    alt: 'Midnight Bot Genel Bakış ve Modül Ekosistemi paneli',
+    title: 'Sunucu Özeti ve Aktivite Analitiği Tek Sayfada',
+    summary:
+      'Üye sayıları, mesaj ve ses süreleri, bot yetki kontrolleri ve tüm aktif modüllerin canlı durumu aynı ekranda izlenir.',
+    bullets: [
+      '7, 14 ve 30 günlük mesaj, ses ve katılan/ayrılan üye grafikleri',
+      'Eksik Discord bot yetkilerini anında işaretleyen tanı paneli',
+      'Seviye şampiyonu, ses lideri ve ekonomi zirve özetleri',
+    ],
+  },
+  {
+    id: 'ai-builder',
+    label: 'AI Sunucu Mimarı',
+    image: '/screenshots/ai-builder.png',
+    alt: 'Midnight Bot AI Sunucu Mimarı paneli',
+    title: 'Prompt ile Sunucu Tasarla, Yedekle ve Paylaş',
+    summary:
+      'Metin komutuyla kategori, rol ve izin matrisini oluşturun veya mevcut sunucunuzu çekip yapay zekayla revize edin.',
+    bullets: [
+      'Mevcut sunucu yapısını çekip akıllı senkronizasyonla güncelleme',
+      'Sunucu başına 15 anlık yedek alma ve JSON dışa aktarma',
+      'MN-XXXXXX paylaşım koduyla Şablon Marketplace paylaşımı',
+    ],
+  },
+  {
+    id: 'economy',
+    label: 'Ekonomi & Mağaza',
+    image: '/screenshots/economy.jpg',
+    alt: 'Midnight Bot Ekonomi ve Mağaza paneli',
+    title: 'Meslekler, Rol Marketi ve Özel Bahis Oyunları',
+    summary:
+      'Sunucu içi para birimi, maaş bonuslu meslekler, yatırım araçları ve tamamen özelleştirilebilir bahis oyunları kurun.',
+    bullets: [
+      'Meslek, evlilik yüzüğü, yatırım ve tılsım ürün yönetimi',
+      'Blackjack, Mayın Tarlası, Yazı Tura ve sınırsız /bahis oyunu',
+      'Satın alınabilir rol marketi ve zenginler liderlik tablosu',
+    ],
+  },
+  {
+    id: 'bot-profile',
+    label: 'Bot Profili',
+    image: '/screenshots/bot-profile.png',
+    alt: 'Midnight Bot Sunucuya Özel Bot Profili paneli',
+    title: 'Her Sunucu İçin Ayrı Bot Adı ve Avatarı',
+    summary:
+      'Discord Per-Guild Member Profile desteğiyle botun görünen adını ve profil görselini diğer sunucuları etkilemeden değiştirin.',
+    bullets: [
+      'Kanal ve üye listesi görünümüyle gerçek zamanlı önizleme',
+      'Görsel URL, dosya yükleme ve varsayılana tek tıkla sıfırlama',
+      'Sunucu kimliğine özel takma ad yönetimi',
+    ],
+  },
+];
+
+const MODULE_GROUPS = [
+  {
+    index: '01',
+    title: 'Yönetim & Güvenlik',
+    icon: ShieldCheck,
+    items: [
+      'Anti-Raid & Koruma (Spam, Küfür, Link, Caps)',
+      'Uyarı & Sicil Sistemi (Eşik bazlı Timeout / Jail)',
+      'Güvenlik & Mod-Log (Mesaj, Rol, Kanal, Ses)',
+      'Destek (Ticket) Sistemi & HTML Transkript',
+      'Toplu Mesaj Temizleme (/sil) & Yetki Kontrolü',
+    ],
+  },
+  {
+    index: '02',
+    title: 'Topluluk & Otomasyon',
+    icon: Users,
+    items: [
+      'Otorol, Kayıt Sistemi & Klan Tag Rolü',
+      'Buton Rol Panelleri & Emoji/Sticker Yöneticisi',
+      'Özel Ses Odaları (Join-to-Create)',
+      'Kick, Twitch, YouTube & TikTok Yayın Bildirimi',
+      'Davet Takip, Doğum Günü & Zamanlanmış Mesajlar',
+    ],
+  },
+  {
+    index: '03',
+    title: 'Ekonomi, Oyunlar & AI',
+    icon: Coins,
+    items: [
+      'Yapay Zeka Asistanı & Sunucu Hafızası (/ai, /ciz)',
+      'Kelime Oyunu (TDK Doğrulamalı) & BOM Oyunu',
+      'Ekonomi, Mağaza, Meslekler & Özel Bahis (/bahis)',
+      'Seviye & XP Sistemi + Paylaşılabilir Liderlik',
+      'Zamanlı Çekiliş Sistemi (/cekilis)',
+    ],
+  },
+];
+
+const VERIFIED_COMMANDS = [
+  { cmd: '/ai [mesaj]', desc: 'Sunucu hafızası ve yetkili aksiyonlarıyla yapay zeka sohbeti.' },
+  { cmd: '/oynat [sarki]', desc: 'Ses kanalında yüksek kaliteli müzik yayını başlatır.' },
+  { cmd: '/ozeloda', desc: 'Join-to-Create geçici ses odası ayarlarını yönetir.' },
+  { cmd: '/rank [kullanici]', desc: 'Metin ve ses kanalı XP seviye kartını gösterir.' },
+  { cmd: '/sil [miktar]', desc: 'Kullanıcı, bot ve sabit mesaj filtreli toplu silme yapar.' },
+  { cmd: '/oyun durum', desc: 'Kelime Oyunu ve BOM Oyunu seri ve rekor durumunu gösterir.' },
+  { cmd: '/uyar [kullanici]', desc: 'Üyeye uyarı işler ve tanımlı ceza kademesini uygular.' },
+  { cmd: '/emoji ekle', desc: 'Dosya, URL veya başka sunucu emojisinden sunucuya ekler.' },
+  { cmd: '/cekilis', desc: 'Zamanlı çekiliş oluşturur, bitirir veya yeniden çeker.' },
+];
 
 export default function HomePage() {
   const [user, setUser] = useState(null);
-  const [activeFeatureTab, setActiveFeatureTab] = useState('ai'); // 'ai' | 'music' | 'tempvoice' | 'invites'
-
-  const BOT_INVITE_URL =
-    'https://discord.com/oauth2/authorize?client_id=1358954913887031338&permissions=8&scope=bot%20applications.commands';
+  const [activeTabId, setActiveTabId] = useState('overview');
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [copiedCmd, setCopiedCmd] = useState(null);
 
   useEffect(() => {
-    async function checkAuth() {
-      try {
-        const res = await fetch('/api/auth/me');
-        const data = await res.json();
-        if (data.user) {
-          setUser(data.user);
-        }
-      } catch (err) {}
-    }
-    checkAuth();
+    fetch('/api/auth/me')
+      .then((res) => res.json())
+      .then((data) => {
+        if (data?.user) setUser(data.user);
+      })
+      .catch(() => {});
   }, []);
 
-  const features = [
-    {
-      icon: Bot,
-      title: 'Yapay Zeka (AI Sohbet)',
-      desc: 'Gemini & Groq motorları ile akıllı diyalog, sunucu hafızası ve kanala duyarlı doğal Türkçe sohbet.',
-    },
-    {
-      icon: Headphones,
-      title: 'Canlı Web Player',
-      desc: 'Spotify tarzı web oynatıcı, arama yapma, ses kuyruğu ve tıkla-sar özelliğiyle gecikmesiz müzik deneyimi.',
-    },
-    {
-      icon: Mic,
-      title: 'Özel Ses Odaları (JTC)',
-      desc: 'Katılınca oda açma, kanal içi butonlu kontrol paneli (Kilitle, Gizle, Limit, İsim) ve otomatik silinme.',
-    },
-    {
-      icon: Share2,
-      title: 'Davet Takip & Ödüller',
-      desc: 'Sahte hesap filtresi, ayrılan takibi, liderlik tablosu ve davet hedeflerine otomatik rol ödülleri.',
-    },
-    {
-      icon: Zap,
-      title: 'Seviye & XP Sistemi',
-      desc: 'Mesaj ve ses kanallarında geçirilen süreye göre XP kazanımı, seviye atlama kartları ve liderlik listesi.',
-    },
-    {
-      icon: Coins,
-      title: 'Ekonomi & Mağaza',
-      desc: 'Günlük maaş, meslekler, yüzükler, yatırımlar, rulet, blackjack ve satın alınabilir sunucu rolleri.',
-    },
-    {
-      icon: ShieldCheck,
-      title: 'Anti-Raid & Koruma',
-      desc: 'Spam, küfür, reklam koruması, kanal/rol silme limitleri, karantina rolü ve honeypot bot tuzağı.',
-    },
-    {
-      icon: LifeBuoy,
-      title: 'Destek (Ticket) & Otorol',
-      desc: 'Butonlu bilet açma, HTML transkript kaydı, yeni üyelere otomatik rol atama ve butonlu rol dağıtımı.',
-    },
-  ];
+  const activeTab = SHOWCASE_TABS.find((t) => t.id === activeTabId) || SHOWCASE_TABS[0];
 
-  const commands = [
-    {
-      cmd: '/ai [mesaj]',
-      desc: 'Yapay zeka motoruyla kanalda anında akıllı sohbet başlatır.',
-    },
-    {
-      cmd: '/oynat [şarkı]',
-      desc: 'Gecikmesiz yüksek ses kalitesinde müzik yayını açar.',
-    },
-    {
-      cmd: '/ozel-oda otomatik-kur',
-      desc: 'Kategori ve "Oda Oluştur" kanalını tek tıkla kurar.',
-    },
-    {
-      cmd: '/davet istatistik',
-      desc: 'Kullanıcının toplam, normal, sahte ve bonus davet karnesi.',
-    },
-    {
-      cmd: '/seviye',
-      desc: 'Metin ve ses kanalı XP durumunu ve sıralamayı gösterir.',
-    },
-    {
-      cmd: '/gunluk & /bakiye',
-      desc: 'Günlük ekonomi maaşını toplar ve cüzdanı listeler.',
-    },
-  ];
+  const handleCopyCommand = (cmdText) => {
+    const baseCmd = cmdText.split(' [')[0];
+    navigator.clipboard.writeText(baseCmd);
+    setCopiedCmd(cmdText);
+    setTimeout(() => setCopiedCmd(null), 1500);
+  };
 
   return (
-    <div className="min-h-screen bg-[#09090b] text-zinc-100 flex flex-col justify-between selection:bg-white selection:text-zinc-950 overflow-x-hidden">
-      {/* Navbar */}
-      <header className="sticky top-0 z-50 backdrop-blur-xl bg-[#09090b]/85 border-b border-white/[0.08]">
-        <div className="max-w-[1400px] mx-auto px-6 h-16 flex items-center justify-between gap-4">
-          <Link href="/" className="flex items-center gap-3 group">
-            <div className="w-9 h-9 rounded-xl bg-[#111113] border border-white/[0.08] flex items-center justify-center group-hover:border-white/20 transition-colors">
+    <div className="min-h-screen bg-[#09090b] text-zinc-100 flex flex-col justify-between">
+      {/* Header */}
+      <header className="sticky top-0 z-50 bg-[#09090b]/95 border-b border-white/[0.08]">
+        <div className="max-w-[1400px] mx-auto px-5 sm:px-6 h-16 flex items-center justify-between gap-4">
+          <Link href="/" className="flex items-center gap-3 shrink-0">
+            <div className="w-9 h-9 rounded-xl bg-[#111113] border border-white/[0.08] flex items-center justify-center">
               <img src="/logo.svg" alt="Midnight Bot" className="w-5 h-5" />
             </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <span className="font-semibold text-sm tracking-wider text-white">
-                  MIDNIGHT
-                </span>
-                <span className="text-[10px] font-mono font-semibold px-1.5 py-0.5 rounded-md bg-[#161618] text-zinc-300 border border-white/[0.08]">
-                  PRO
-                </span>
-              </div>
-              <p className="text-[11px] text-zinc-500">
-                Yeni Nesil Discord Paneli
-              </p>
+            <div className="leading-tight">
+              <span className="font-display font-bold text-sm tracking-wide text-white block">
+                MIDNIGHT
+              </span>
+              <span className="text-[11px] text-zinc-500 block">
+                Discord Yönetim Paneli
+              </span>
             </div>
           </Link>
 
           <nav className="hidden md:flex items-center gap-6 text-xs font-medium text-zinc-400">
-            <a href="#features" className="hover:text-white transition-colors">
-              Özellikler
-            </a>
             <a href="#dashboard" className="hover:text-white transition-colors">
-              Panel Önizlemesi
+              Panel
+            </a>
+            <a href="#features" className="hover:text-white transition-colors">
+              Modüller
             </a>
             <a href="#commands" className="hover:text-white transition-colors">
               Komutlar
             </a>
-            <Link
-              href="/player"
-              className="hover:text-white transition-colors flex items-center gap-1.5"
-            >
+            <Link href="/player" className="hover:text-white transition-colors flex items-center gap-1.5">
               <Music className="w-3.5 h-3.5 text-zinc-400" />
               <span>Web Player</span>
             </Link>
-            <Link
-              href="/dashboard"
-              className="hover:text-white transition-colors flex items-center gap-1.5"
-            >
+            <Link href="/dashboard" className="hover:text-white transition-colors flex items-center gap-1.5">
               <LayoutDashboard className="w-3.5 h-3.5 text-zinc-400" />
               <span>Yönetim Paneli</span>
             </Link>
           </nav>
 
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-2">
             <a
               href={BOT_INVITE_URL}
               target="_blank"
               rel="noreferrer"
-              className="hidden sm:flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-medium text-zinc-200 bg-[#18181b] hover:bg-[#222226] border border-white/[0.08] transition-colors"
+              className="hidden sm:inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-medium text-zinc-200 bg-[#18181b] hover:bg-[#222226] border border-white/[0.08] transition-colors"
             >
               <ExternalLink className="w-3.5 h-3.5 text-zinc-400" />
               <span>Botu Davet Et</span>
@@ -174,561 +211,444 @@ export default function HomePage() {
             {user ? (
               <Link
                 href="/dashboard"
-                className="flex items-center gap-2 bg-white hover:bg-zinc-200 text-zinc-950 text-xs font-semibold px-3.5 py-2 rounded-lg transition-colors"
+                className="inline-flex items-center gap-2 bg-white hover:bg-zinc-200 text-zinc-950 text-xs font-semibold px-3.5 py-2 rounded-lg transition-colors"
               >
                 <img
                   src={user.avatar}
-                  alt=""
+                  alt={user.username}
                   className="w-4 h-4 rounded-full object-cover border border-black/15"
                 />
-                <span>Panele Git ({user.username})</span>
+                <span className="hidden sm:inline">Panele Git ({user.username})</span>
+                <span className="sm:hidden">Panel</span>
               </Link>
             ) : (
               <Link
                 href="/dashboard"
-                className="flex items-center gap-1.5 bg-white hover:bg-zinc-200 text-zinc-950 text-xs font-semibold px-4 py-2 rounded-lg transition-colors"
+                className="inline-flex items-center gap-1.5 bg-white hover:bg-zinc-200 text-zinc-950 text-xs font-semibold px-4 py-2 rounded-lg transition-colors"
               >
                 <LayoutDashboard className="w-3.5 h-3.5" />
-                <span>Giriş Yap &amp; Yönet</span>
+                <span>Giriş Yap</span>
               </Link>
             )}
+
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen((v) => !v)}
+              aria-label="Menüyü aç"
+              className="md:hidden p-2 rounded-lg bg-[#111113] border border-white/[0.08] text-zinc-300"
+            >
+              {mobileMenuOpen ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4" />}
+            </button>
           </div>
         </div>
+
+        {/* Mobile Nav Drawer */}
+        {mobileMenuOpen && (
+          <div className="md:hidden border-t border-white/[0.08] bg-[#111113] px-5 py-4 space-y-2 text-xs">
+            <a
+              href="#dashboard"
+              onClick={() => setMobileMenuOpen(false)}
+              className="block py-2 text-zinc-300 hover:text-white"
+            >
+              Panel Önizlemesi
+            </a>
+            <a
+              href="#features"
+              onClick={() => setMobileMenuOpen(false)}
+              className="block py-2 text-zinc-300 hover:text-white"
+            >
+              Modüller
+            </a>
+            <a
+              href="#commands"
+              onClick={() => setMobileMenuOpen(false)}
+              className="block py-2 text-zinc-300 hover:text-white"
+            >
+              Komutlar
+            </a>
+            <Link
+              href="/player"
+              onClick={() => setMobileMenuOpen(false)}
+              className="block py-2 text-zinc-300 hover:text-white"
+            >
+              Web Player
+            </Link>
+            <a
+              href={BOT_INVITE_URL}
+              target="_blank"
+              rel="noreferrer"
+              className="block py-2 text-zinc-300 hover:text-white"
+            >
+              Botu Sunucuna Ekle
+            </a>
+          </div>
+        )}
       </header>
 
       {/* Main Content */}
-      <main className="max-w-[1400px] mx-auto px-6 pt-14 sm:pt-20 pb-20 text-center flex flex-col items-center flex-1 w-full">
-        {/* Status Pill */}
-        <div className="inline-flex items-center gap-2 bg-[#111113] border border-white/[0.08] px-3.5 py-1.5 rounded-full text-xs text-zinc-300 mb-7">
-          <span className="w-2 h-2 rounded-full bg-emerald-400" />
-          <span className="font-medium text-zinc-200">
-            Yapay Zeka (AI), Web Player &amp; JTC Ses Odaları
-          </span>
-          <span className="text-zinc-600">•</span>
-          <span className="font-mono text-[11px] text-emerald-400">
-            Yayında
-          </span>
-        </div>
+      <main className="max-w-[1400px] mx-auto px-5 sm:px-6 pt-12 sm:pt-16 pb-20 space-y-24 flex-1 w-full">
+        {/* Hero Split */}
+        <section className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-center">
+          <div className="lg:col-span-6 space-y-6 text-left">
+            <h1 className="font-display text-3xl sm:text-5xl font-bold text-white tracking-tight leading-[1.08]">
+              Discord sunucunuzu tek panelden kurun, yönetin ve büyütün.
+            </h1>
 
-        {/* Hero Heading */}
-        <h1 className="text-3xl sm:text-5xl md:text-6xl font-bold text-white tracking-tight leading-[1.1] max-w-4xl mb-5">
-          Sunucunuz İçin En Güçlü <br />
-          <span className="text-zinc-400">
-            Yapay Zeka, Müzik &amp; Yönetim Botu
-          </span>
-        </h1>
+            <p className="text-sm sm:text-base text-zinc-400 leading-relaxed max-w-xl">
+              Midnight Bot; AI Sunucu Mimarı, canlı Web Player, özelleştirilebilir
+              ekonomi ve bahis oyunları, Kelime/BOM sohbet oyunları, uyarı &amp; sicil
+              kademeleri ve günlük aktivite grafiklerini PostgreSQL destekli tek bir
+              web arayüzünde birleştirir.
+            </p>
 
-        <p className="text-sm sm:text-base text-zinc-400 max-w-2xl mb-9 leading-relaxed">
-          Midnight; Gemini &amp; Groq motorlu akıllı yapay zeka asistanı, Spotify
-          akıcılığında canlı Web Player&apos;ı, tek tıkla açılan geçici ses
-          odaları, sahte hesap filtreli davet takibi, seviye &amp; ekonomi
-          sistemleriyle sunucunuzu tek bir modern web panelinden yönetmenizi
-          sağlar.
-        </p>
+            <div className="flex flex-wrap items-center gap-3 pt-1">
+              <Link
+                href="/dashboard"
+                className="inline-flex items-center gap-2 bg-white hover:bg-zinc-200 text-zinc-950 px-5 py-3 rounded-xl font-semibold text-xs sm:text-sm transition-colors"
+              >
+                <LayoutDashboard className="w-4 h-4" />
+                <span>Yönetim Panelini Aç</span>
+                <ArrowRight className="w-4 h-4" />
+              </Link>
 
-        {/* CTA Buttons */}
-        <div className="flex flex-wrap items-center justify-center gap-3 mb-14">
-          <Link
-            href="/dashboard"
-            className="flex items-center gap-2 bg-white hover:bg-zinc-200 text-zinc-950 px-6 py-3 rounded-xl font-semibold text-xs sm:text-sm transition-colors cursor-pointer"
-          >
-            <LayoutDashboard className="w-4 h-4" />
-            <span>Yönetim Paneline Git</span>
-            <ArrowRight className="w-4 h-4" />
-          </Link>
+              <Link
+                href="/player"
+                className="inline-flex items-center gap-2 bg-[#18181b] hover:bg-[#222226] text-zinc-100 border border-white/[0.08] px-5 py-3 rounded-xl font-medium text-xs sm:text-sm transition-colors"
+              >
+                <Play className="w-3.5 h-3.5 fill-current" />
+                <span>Web Player</span>
+              </Link>
 
-          <Link
-            href="/player"
-            className="flex items-center gap-2 bg-[#18181b] hover:bg-[#222226] text-zinc-100 border border-white/[0.08] px-6 py-3 rounded-xl font-medium text-xs sm:text-sm transition-colors"
-          >
-            <Play className="w-3.5 h-3.5 fill-current" />
-            <span>Web Player&apos;ı Başlat</span>
-          </Link>
+              <a
+                href={BOT_INVITE_URL}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1.5 text-zinc-300 hover:text-white px-3 py-3 text-xs sm:text-sm font-medium transition-colors"
+              >
+                <ExternalLink className="w-3.5 h-3.5 text-zinc-400" />
+                <span>Botu Ekle</span>
+              </a>
+            </div>
+          </div>
 
-          <a
-            href={BOT_INVITE_URL}
-            target="_blank"
-            rel="noreferrer"
-            className="flex items-center gap-2 bg-[#18181b] hover:bg-[#222226] text-zinc-200 border border-white/[0.08] px-6 py-3 rounded-xl font-medium text-xs sm:text-sm transition-colors"
-          >
-            <ExternalLink className="w-3.5 h-3.5 text-zinc-400" />
-            <span>Botu Sunucuna Ekle</span>
-          </a>
-        </div>
+          <div className="lg:col-span-6">
+            <div className="rounded-2xl bg-[#111113] border border-white/[0.08] p-2">
+              <img
+                src="/screenshots/overview.jpg"
+                alt="Midnight Bot Genel Bakış Paneli"
+                className="w-full h-auto rounded-xl border border-white/[0.06] block"
+              />
+            </div>
+          </div>
+        </section>
 
-        {/* 4-Column Stats Bar */}
-        <div className="grid grid-cols-2 md:grid-cols-4 w-full max-w-4xl rounded-xl bg-[#111113] border border-white/[0.08] divide-y md:divide-y-0 md:divide-x divide-white/[0.06] mb-20">
-          <div className="p-5 text-center">
-            <div className="text-2xl sm:text-3xl font-semibold font-mono text-white tracking-tight">
-              15+
+        {/* Verified Fact Strip */}
+        <section className="grid grid-cols-2 lg:grid-cols-4 rounded-2xl bg-[#111113] border border-white/[0.08] divide-y lg:divide-y-0 lg:divide-x divide-white/[0.06]">
+          <div className="p-5">
+            <div className="font-display text-2xl font-bold text-white tabular-nums">
+              21
             </div>
             <div className="text-xs font-medium text-zinc-200 mt-1">
-              Gelişmiş Modül
+              Yönetim &amp; Topluluk Modülü
             </div>
             <div className="text-[11px] text-zinc-500 mt-0.5">
-              AI, JTC, Seviye, Davet...
+              Moderasyon, ekonomi, yayın, oyun
             </div>
           </div>
 
-          <div className="p-5 text-center">
-            <div className="text-2xl sm:text-3xl font-semibold font-mono text-white tracking-tight">
-              0 ms
-            </div>
-            <div className="text-xs font-medium text-emerald-400 mt-1">
-              Canlı Web Player
-            </div>
-            <div className="text-[11px] text-zinc-500 mt-0.5">
-              Gecikmesiz Spotify akıcılığı
-            </div>
-          </div>
-
-          <div className="p-5 text-center">
-            <div className="text-2xl sm:text-3xl font-semibold font-mono text-white tracking-tight">
-              %99.9
-            </div>
-            <div className="text-xs font-medium text-zinc-200 mt-1">
-              Kesintisiz Uptime
-            </div>
-            <div className="text-[11px] text-zinc-500 mt-0.5">
-              PostgreSQL veri güvencesi
-            </div>
-          </div>
-
-          <div className="p-5 text-center">
-            <div className="text-2xl sm:text-3xl font-semibold font-mono text-white tracking-tight">
-              100+
+          <div className="p-5">
+            <div className="font-display text-2xl font-bold text-white tabular-nums">
+              44
             </div>
             <div className="text-xs font-medium text-zinc-200 mt-1">
               Slash Komutu
             </div>
             <div className="text-[11px] text-zinc-500 mt-0.5">
-              Discord v14 uyumlu
+              Discord.js v14 uyumlu
             </div>
           </div>
-        </div>
 
-        {/* Interactive Dashboard Showcase */}
-        <section id="dashboard" className="w-full max-w-5xl mb-24 text-left">
-          <div className="text-center mb-8 space-y-2">
-            <span className="inline-block text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
-              Canlı Dashboard Deneyimi
-            </span>
-            <h2 className="text-2xl sm:text-3xl font-bold text-white tracking-tight">
-              Tüm Sunucu Ayarları Tek Ekranda
-            </h2>
-            <p className="text-xs sm:text-sm text-zinc-400 max-w-xl mx-auto">
-              Karmaşık komut listeleriyle uğraşmayın. Sezgisel 2 sütunlu
-              Midnight arayüzü ile tüm sistemleri anlık önizleyin.
-            </p>
+          <div className="p-5">
+            <div className="font-display text-2xl font-bold text-white">
+              PostgreSQL 16
+            </div>
+            <div className="text-xs font-medium text-zinc-200 mt-1">
+              Kalıcı Veri &amp; Yedekleme
+            </div>
+            <div className="text-[11px] text-zinc-500 mt-0.5">
+              Sunucu başı 15 anlık yedek
+            </div>
           </div>
 
-          {/* Mockup Window */}
-          <div className="rounded-2xl bg-[#111113] border border-white/[0.08] p-5 space-y-5">
-            <div className="flex flex-wrap items-center justify-between gap-2 pb-4 border-b border-white/[0.06]">
-              <div className="flex items-center gap-2">
-                <span className="w-2.5 h-2.5 rounded-full bg-zinc-700 inline-block" />
-                <span className="w-2.5 h-2.5 rounded-full bg-zinc-700 inline-block" />
-                <span className="w-2.5 h-2.5 rounded-full bg-zinc-700 inline-block" />
-                <span className="text-xs font-mono text-zinc-400 ml-2">
-                  midnight-bot.dashboard.local
-                </span>
-              </div>
-              <div className="flex items-center gap-2">
-                <span className="w-2 h-2 rounded-full bg-emerald-400" />
-                <span className="text-[11px] font-mono text-emerald-400">
-                  PostgreSQL Bağlı • Bot Aktif
-                </span>
-              </div>
+          <div className="p-5">
+            <div className="font-display text-2xl font-bold text-white">
+              Components V2
             </div>
-
-            {/* 4-Tab Monochrome Pill Bar */}
-            <div className="inline-flex flex-wrap items-center gap-1 p-1 rounded-xl bg-[#161618] border border-white/[0.06]">
-              {[
-                { id: 'ai', label: 'Yapay Zeka (AI Asistan)', icon: Bot },
-                { id: 'music', label: 'Web Player & Müzik', icon: Music },
-                { id: 'tempvoice', label: 'Özel Ses Odası (JTC)', icon: Mic },
-                { id: 'invites', label: 'Davet Takip Sistemi', icon: Share2 },
-              ].map((tab) => {
-                const isActive = activeFeatureTab === tab.id;
-                return (
-                  <button
-                    key={tab.id}
-                    type="button"
-                    onClick={() => setActiveFeatureTab(tab.id)}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors flex items-center gap-2 cursor-pointer whitespace-nowrap ${
-                      isActive
-                        ? 'bg-[#222226] text-white border border-white/[0.08]'
-                        : 'text-zinc-400 hover:text-zinc-200 border border-transparent'
-                    }`}
-                  >
-                    <tab.icon className="w-3.5 h-3.5 text-zinc-400" />
-                    <span>{tab.label}</span>
-                  </button>
-                );
-              })}
+            <div className="text-xs font-medium text-zinc-200 mt-1">
+              Güncel Discord Mesaj Kartları
             </div>
-
-            {/* Tab 1: AI */}
-            {activeFeatureTab === 'ai' && (
-              <div className="grid grid-cols-1 md:grid-cols-12 gap-5 items-center animate-fadeIn">
-                <div className="md:col-span-7 space-y-3">
-                  <div className="p-4 rounded-xl bg-[#161618] border border-white/[0.06] space-y-2">
-                    <div className="flex items-center justify-between text-xs">
-                      <span className="font-semibold text-zinc-100 flex items-center gap-2">
-                        <Sparkles className="w-3.5 h-3.5 text-zinc-400" />
-                        <span>Gemini &amp; Groq Çoklu Model Motoru</span>
-                      </span>
-                      <span className="px-2 py-0.5 rounded-md text-[10px] font-medium bg-emerald-500/10 text-emerald-300 border border-emerald-500/20">
-                        Hafıza Aktif
-                      </span>
-                    </div>
-                    <p className="text-xs text-zinc-400 leading-relaxed">
-                      Kullanıcıları hatırlar, sunucunuza özel bir kişilik takınır
-                      ve metin kanallarında etiketlendiğinde akıcı Türkçe
-                      sohbet eder.
-                    </p>
-                  </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-                    <div className="p-3 rounded-xl bg-[#161618] border border-white/[0.06]">
-                      <span className="text-zinc-500 block text-[11px]">
-                        Aktif AI Motoru
-                      </span>
-                      <span className="font-mono font-medium text-zinc-200">
-                        Gemini Flash / Groq Llama
-                      </span>
-                    </div>
-                    <div className="p-3 rounded-xl bg-[#161618] border border-white/[0.06]">
-                      <span className="text-zinc-500 block text-[11px]">
-                        Akıllı Eylem Tetikleme
-                      </span>
-                      <span className="font-medium text-emerald-400">
-                        Yetkili İşlemleri &amp; Müzik
-                      </span>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="md:col-span-5 p-4 rounded-xl bg-[#1c1d22] border border-white/[0.06] text-xs space-y-3">
-                  <div className="flex items-start gap-2.5">
-                    <div className="w-7 h-7 rounded-full bg-zinc-800 border border-white/[0.08] flex items-center justify-center text-[10px] font-semibold text-zinc-200 shrink-0">
-                      U
-                    </div>
-                    <div>
-                      <span className="font-semibold text-zinc-200 text-[11px]">
-                        Üye
-                      </span>
-                      <p className="text-zinc-400 text-[11px] mt-0.5">
-                        @Midnight bana sunucunun en popüler ses odasını söyler
-                        misin?
-                      </p>
-                    </div>
-                  </div>
-                  <div className="flex items-start gap-2.5">
-                    <div className="w-7 h-7 rounded-full bg-zinc-700 border border-white/[0.1] flex items-center justify-center text-[10px] font-semibold text-white shrink-0">
-                      M
-                    </div>
-                    <div className="flex-1 bg-[#161618] p-2.5 rounded-lg border border-white/[0.06]">
-                      <span className="font-semibold text-zinc-100 text-[11px]">
-                        Midnight AI
-                      </span>
-                      <p className="text-zinc-300 text-[11px] mt-0.5 leading-relaxed">
-                        Şu anda <strong>🎮・Valorant Dereceli</strong> odasında
-                        4 arkadaşın bulunuyor! Odaya katılıp sohbete dahil
-                        olabilirsin.
-                      </p>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {/* Tab 2: Music */}
-            {activeFeatureTab === 'music' && (
-              <div className="grid grid-cols-1 md:grid-cols-12 gap-5 items-center animate-fadeIn">
-                <div className="md:col-span-7 space-y-3">
-                  <div className="p-4 rounded-xl bg-[#161618] border border-white/[0.06] space-y-2">
-                    <div className="flex items-center justify-between text-xs">
-                      <span className="font-semibold text-zinc-100 flex items-center gap-2">
-                        <Headphones className="w-3.5 h-3.5 text-zinc-400" />
-                        <span>Canlı Web Player &amp; Senkronizasyon</span>
-                      </span>
-                      <span className="px-2 py-0.5 rounded-md text-[10px] font-medium bg-[#111113] text-zinc-300 border border-white/[0.06]">
-                        Oto-Oda Algılama
-                      </span>
-                    </div>
-                    <p className="text-xs text-zinc-400 leading-relaxed">
-                      Discord hesabınızla oturum açtığınızda bot hangi ses
-                      kanalında olduğunuzu anında algılar. Web arayüzünden şarkıyı
-                      arayın, ilerleme çubuğundan sarın ve ses düzeyini kontrol
-                      edin.
-                    </p>
-                  </div>
-                  <Link
-                    href="/player"
-                    className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-white hover:bg-zinc-200 text-zinc-950 text-xs font-semibold transition-colors"
-                  >
-                    <Play className="w-3.5 h-3.5 fill-current" />
-                    <span>Web Player&apos;ı Canlı Aç</span>
-                  </Link>
-                </div>
-
-                <div className="md:col-span-5 p-4 rounded-xl bg-[#1c1d22] border border-white/[0.06] text-xs space-y-3">
-                  <div className="flex items-center gap-3">
-                    <div className="w-11 h-11 rounded-lg bg-[#161618] border border-white/[0.08] flex items-center justify-center text-zinc-300 shrink-0">
-                      <Music className="w-5 h-5" />
-                    </div>
-                    <div className="flex-1 min-w-0">
-                      <h4 className="font-semibold text-zinc-100 truncate text-xs">
-                        Gece Mavisi - Can Bonomo
-                      </h4>
-                      <p className="text-[11px] text-zinc-400">
-                        Çalan Kanal: 🔊 Sohbet Odası 1
-                      </p>
-                    </div>
-                  </div>
-                  <div className="space-y-1.5">
-                    <div className="w-full bg-[#111113] rounded-full h-1.5 overflow-hidden border border-white/[0.06]">
-                      <div className="bg-emerald-500 h-full rounded-full w-2/3" />
-                    </div>
-                    <div className="flex justify-between text-[10px] text-zinc-500 font-mono">
-                      <span>02:14</span>
-                      <span>03:45</span>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {/* Tab 3: Temp Voice */}
-            {activeFeatureTab === 'tempvoice' && (
-              <div className="grid grid-cols-1 md:grid-cols-12 gap-5 items-center animate-fadeIn">
-                <div className="md:col-span-7 space-y-3">
-                  <div className="p-4 rounded-xl bg-[#161618] border border-white/[0.06] space-y-2">
-                    <div className="flex items-center justify-between text-xs">
-                      <span className="font-semibold text-zinc-100 flex items-center gap-2">
-                        <Mic className="w-3.5 h-3.5 text-zinc-400" />
-                        <span>Kanal Kirliliğine Son: Join to Create</span>
-                      </span>
-                      <span className="px-2 py-0.5 rounded-md text-[10px] font-medium bg-emerald-500/10 text-emerald-300 border border-emerald-500/20">
-                        Otomatik Temizlik
-                      </span>
-                    </div>
-                    <p className="text-xs text-zinc-400 leading-relaxed">
-                      Üye &quot;Oda Oluştur&quot; ses kanalına tıkladığında bot
-                      anında özel ses odasını açar. Kanal içi metin sohbetine
-                      interaktif butonlu yönetim paneli gönderir; boşalınca
-                      otomatik silinir.
-                    </p>
-                  </div>
-                  <div className="flex flex-wrap gap-1.5 text-[11px] font-medium">
-                    <span className="px-2.5 py-1 rounded-md bg-[#161618] border border-white/[0.06] text-zinc-300">
-                      🔒 Kilitle / Aç
-                    </span>
-                    <span className="px-2.5 py-1 rounded-md bg-[#161618] border border-white/[0.06] text-zinc-300">
-                      👁️ Gizle / Göster
-                    </span>
-                    <span className="px-2.5 py-1 rounded-md bg-[#161618] border border-white/[0.06] text-zinc-300">
-                      👥 Kişi Limiti
-                    </span>
-                    <span className="px-2.5 py-1 rounded-md bg-[#161618] border border-white/[0.06] text-zinc-300">
-                      ✏️ İsim Değiştir
-                    </span>
-                    <span className="px-2.5 py-1 rounded-md bg-[#161618] border border-white/[0.06] text-zinc-300">
-                      👢 Odadan At
-                    </span>
-                  </div>
-                </div>
-
-                <div className="md:col-span-5 p-4 rounded-xl bg-[#1c1d22] border border-white/[0.06] text-xs space-y-2.5">
-                  <div className="font-semibold text-zinc-100 text-xs pb-2 border-b border-white/[0.06] flex items-center justify-between">
-                    <span>🔊 Ahmet&apos;in Odası (2/5)</span>
-                    <span className="text-emerald-400 text-[10px] font-mono">
-                      Kanal İçi Panel
-                    </span>
-                  </div>
-                  <div className="grid grid-cols-2 gap-1.5">
-                    <div className="p-2 rounded-lg bg-[#161618] border border-white/[0.06] text-center font-medium text-[11px] text-zinc-200">
-                      🔒 Kilitle
-                    </div>
-                    <div className="p-2 rounded-lg bg-[#161618] border border-white/[0.06] text-center font-medium text-[11px] text-zinc-200">
-                      👥 Kişi Limiti
-                    </div>
-                    <div className="p-2 rounded-lg bg-[#161618] border border-white/[0.06] text-center font-medium text-[11px] text-zinc-200">
-                      ✏️ İsim Değiştir
-                    </div>
-                    <div className="p-2 rounded-lg bg-rose-500/10 border border-rose-500/20 text-rose-300 text-center font-medium text-[11px]">
-                      👢 Odadan At
-                    </div>
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {/* Tab 4: Invites */}
-            {activeFeatureTab === 'invites' && (
-              <div className="grid grid-cols-1 md:grid-cols-12 gap-5 items-center animate-fadeIn">
-                <div className="md:col-span-7 space-y-3">
-                  <div className="p-4 rounded-xl bg-[#161618] border border-white/[0.06] space-y-2">
-                    <div className="flex items-center justify-between text-xs">
-                      <span className="font-semibold text-zinc-100 flex items-center gap-2">
-                        <Share2 className="w-3.5 h-3.5 text-zinc-400" />
-                        <span>Sahte Hesap Korumalı Davet Takibi</span>
-                      </span>
-                      <span className="px-2 py-0.5 rounded-md text-[10px] font-medium bg-[#111113] text-zinc-300 border border-white/[0.06]">
-                        Rol Hediyeleri
-                      </span>
-                    </div>
-                    <p className="text-xs text-zinc-400 leading-relaxed">
-                      Yeni katılan üyeyi kimin davet ettiğini tespit eder. 7
-                      günden yeni sahte hesapları filtreler, ayrılanları düşer
-                      ve hedeflere ulaşanlara otomatik rol verir.
-                    </p>
-                  </div>
-                  <div className="p-3 rounded-xl bg-[#161618] border border-white/[0.06] text-xs flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-zinc-500">Davet Formülü</span>
-                    <span className="font-mono text-zinc-200">
-                      Net = Normal + Bonus - Ayrılan - Sahte
-                    </span>
-                  </div>
-                </div>
-
-                <div className="md:col-span-5 p-4 rounded-xl bg-[#1c1d22] border border-white/[0.06] text-xs">
-                  <div className="rounded-lg bg-[#161618] p-3 text-xs border border-white/[0.06] border-l-2 border-l-emerald-500 space-y-1">
-                    <h5 className="font-semibold text-zinc-100 text-xs">
-                      📥 Yeni Üye Katıldı!
-                    </h5>
-                    <p className="text-zinc-300 text-[11px]">
-                      @Can sunucumuza katıldı! Davet eden: @Burak (
-                      <strong>12</strong> geçerli davet)
-                    </p>
-                    <span className="text-[10px] text-emerald-400 font-medium block pt-1">
-                      🎉 10 Davet Ödülü: @Gümüş Davetçi rolü verildi!
-                    </span>
-                  </div>
-                </div>
-              </div>
-            )}
+            <div className="text-[11px] text-zinc-500 mt-0.5">
+              Kayıt, log, yayın ve oyun kartları
+            </div>
           </div>
         </section>
 
-        {/* 8-Grid Feature Showcase */}
-        <section id="features" className="w-full max-w-6xl text-left mb-24">
-          <div className="text-center mb-10 space-y-2">
-            <span className="inline-block text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
-              Modüler Sistemler
-            </span>
-            <h2 className="text-2xl sm:text-4xl font-bold text-white tracking-tight">
-              Her Şey Tek Bir Botta
+        {/* Interactive Real Dashboard Gallery */}
+        <section id="dashboard" className="scroll-mt-24 space-y-6 text-left">
+          <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
+            <div className="space-y-1.5">
+              <h2 className="font-display text-2xl sm:text-3xl font-bold text-white tracking-tight">
+                Panel İçi Ekranlar
+              </h2>
+              <p className="text-xs sm:text-sm text-zinc-400 max-w-xl">
+                Discord içi karmaşık ayar komutları yerine tüm modülleri canlı önizlemeyle yönetin.
+              </p>
+            </div>
+
+            <div className="flex flex-wrap gap-1.5 p-1 rounded-xl bg-[#111113] border border-white/[0.08]">
+              {SHOWCASE_TABS.map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setActiveTabId(tab.id)}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
+                    activeTabId === tab.id
+                      ? 'bg-white text-zinc-950 font-semibold'
+                      : 'text-zinc-400 hover:text-zinc-200'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="rounded-2xl bg-[#111113] border border-white/[0.08] p-4 sm:p-6 grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
+            <div className="lg:col-span-7">
+              <img
+                src={activeTab.image}
+                alt={activeTab.alt}
+                className="w-full h-auto rounded-xl border border-white/[0.08] block"
+              />
+            </div>
+
+            <div className="lg:col-span-5 space-y-4">
+              <h3 className="font-display text-xl font-bold text-white">
+                {activeTab.title}
+              </h3>
+              <p className="text-xs sm:text-sm text-zinc-400 leading-relaxed">
+                {activeTab.summary}
+              </p>
+              <ul className="space-y-2.5 pt-1">
+                {activeTab.bullets.map((b, i) => (
+                  <li key={i} className="flex items-start gap-2.5 text-xs text-zinc-300">
+                    <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
+                    <span>{b}</span>
+                  </li>
+                ))}
+              </ul>
+              <div className="pt-2">
+                <Link
+                  href="/dashboard"
+                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-white hover:text-zinc-300 transition-colors"
+                >
+                  <span>Panelde İncele</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </Link>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* Asymmetric Highlights + Structured Module Index */}
+        <section id="features" className="scroll-mt-24 space-y-6 text-left">
+          <div className="space-y-1.5">
+            <h2 className="font-display text-2xl sm:text-3xl font-bold text-white tracking-tight">
+              Sunucuya Göre Şekillenen Modüller
             </h2>
-            <p className="text-xs sm:text-sm text-zinc-400 max-w-xl mx-auto">
-              10 farklı bot ekleyip sunucunuzu yormayın. Midnight tüm
-              moderasyon, eğlence ve otomasyon ihtiyaçlarınızı tek elden
-              karşılar.
+            <p className="text-xs sm:text-sm text-zinc-400 max-w-xl">
+              Yalnızca ihtiyacınız olan modülleri tek anahtarla aktif edin; her modül veritabanında bağımsız saklanır.
             </p>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-            {features.map((feat, idx) => {
-              const Icon = feat.icon;
+          {/* Asymmetric Feature Pair */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+            <div className="lg:col-span-7 rounded-2xl bg-[#111113] border border-white/[0.08] p-6 flex flex-col justify-between gap-4">
+              <div className="space-y-2">
+                <div className="inline-flex items-center gap-2 text-xs font-medium text-zinc-400">
+                  <Wand2 className="w-4 h-4 text-zinc-200" />
+                  <span>AI Sunucu Mimarı, Yedekler &amp; Marketplace</span>
+                </div>
+                <h3 className="font-display text-xl font-bold text-white">
+                  Mevcut sunucuyu çekin, rol/kanal izinlerini düzenleyin veya şablon paylaşın.
+                </h3>
+                <p className="text-xs sm:text-sm text-zinc-400 leading-relaxed">
+                  Sıfırdan prompt yazarak ya da canlı sunucuyu içeri aktararak rol hiyerarşisini ve
+                  kanal izin matrisini güncelleyin; beğendiğiniz yapıları MN-XXXXXX paylaşım koduyla
+                  toplulukla paylaşın.
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-2 text-[11px] font-mono text-zinc-300">
+                <span className="px-2.5 py-1 rounded-lg bg-[#161618] border border-white/[0.06]">
+                  15 Anlık Yedek
+                </span>
+                <span className="px-2.5 py-1 rounded-lg bg-[#161618] border border-white/[0.06]">
+                  JSON İçeri / Dışa Aktar
+                </span>
+                <span className="px-2.5 py-1 rounded-lg bg-[#161618] border border-white/[0.06]">
+                  Akıllı Senkronizasyon
+                </span>
+              </div>
+            </div>
+
+            <div className="lg:col-span-5 rounded-2xl bg-[#111113] border border-white/[0.08] p-6 flex flex-col justify-between gap-4">
+              <div className="space-y-2">
+                <div className="inline-flex items-center gap-2 text-xs font-medium text-zinc-400">
+                  <Headphones className="w-4 h-4 text-zinc-200" />
+                  <span>Canlı Web Player &amp; Karaoke Sözler</span>
+                </div>
+                <h3 className="font-display text-xl font-bold text-white">
+                  Tarayıcıdan şarkı arayın, sırayı yönetin ve sözleri canlı takip edin.
+                </h3>
+                <p className="text-xs sm:text-sm text-zinc-400 leading-relaxed">
+                  Ses kanalınızı otomatik algılar; kuyruk düzenleme, tıkla-sar ve senkronize karaoke
+                  şarkı sözleriyle kesintisiz kontrol sağlar.
+                </p>
+              </div>
+              <div>
+                <Link
+                  href="/player"
+                  className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#18181b] hover:bg-[#222226] border border-white/[0.08] text-xs font-semibold text-white transition-colors"
+                >
+                  <Play className="w-3.5 h-3.5 fill-current" />
+                  <span>Web Player&apos;ı Aç</span>
+                </Link>
+              </div>
+            </div>
+          </div>
+
+          {/* 3-Column Module Directory */}
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            {MODULE_GROUPS.map((grp) => {
+              const Icon = grp.icon;
               return (
                 <div
-                  key={idx}
-                  className="p-5 rounded-xl bg-[#111113] border border-white/[0.08] hover:border-white/[0.16] transition-colors"
+                  key={grp.index}
+                  className="rounded-2xl bg-[#111113] border border-white/[0.08] p-5 space-y-4"
                 >
-                  <div className="w-10 h-10 rounded-lg bg-[#161618] border border-white/[0.06] text-zinc-300 flex items-center justify-center mb-3.5">
-                    <Icon className="w-5 h-5" />
+                  <div className="flex items-center justify-between pb-3 border-b border-white/[0.06]">
+                    <div className="flex items-center gap-2.5">
+                      <Icon className="w-4 h-4 text-zinc-300" />
+                      <h3 className="font-display text-sm font-bold text-white">{grp.title}</h3>
+                    </div>
+                    <span className="font-mono text-[11px] text-zinc-500">{grp.index}</span>
                   </div>
-                  <h3 className="text-sm font-semibold text-zinc-100 mb-1.5">
-                    {feat.title}
-                  </h3>
-                  <p className="text-xs text-zinc-400 leading-relaxed">
-                    {feat.desc}
-                  </p>
+                  <ul className="space-y-2 text-xs text-zinc-400">
+                    {grp.items.map((item, idx) => (
+                      <li key={idx} className="leading-relaxed">
+                        {item}
+                      </li>
+                    ))}
+                  </ul>
                 </div>
               );
             })}
           </div>
         </section>
 
-        {/* Slash Commands Showcase */}
+        {/* Slash Commands */}
         <section
           id="commands"
-          className="w-full max-w-5xl p-6 rounded-xl bg-[#111113] border border-white/[0.08] text-left mb-24 space-y-5"
+          className="scroll-mt-24 rounded-2xl bg-[#111113] border border-white/[0.08] p-6 space-y-5 text-left"
         >
           <div className="flex flex-wrap items-center justify-between gap-2 pb-4 border-b border-white/[0.06]">
             <div className="flex items-center gap-2.5">
-              <Terminal className="w-4 h-4 text-zinc-400" />
-              <h3 className="text-sm font-semibold text-zinc-100">
-                Popüler Slash Komutları
-              </h3>
+              <Terminal className="w-4 h-4 text-zinc-300" />
+              <h2 className="font-display text-lg font-bold text-white">
+                Öne Çıkan Slash Komutları
+              </h2>
             </div>
             <span className="text-xs font-mono text-zinc-400">
-              100+ Discord v14 Komutu
+              Toplam 44 Slash Komutu
             </span>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3 text-xs">
-            {commands.map((item, idx) => (
-              <div
-                key={idx}
-                className="p-3.5 rounded-lg bg-[#161618] border border-white/[0.06]"
-              >
-                <p className="font-mono font-semibold text-zinc-100">
-                  {item.cmd}
-                </p>
-                <p className="text-zinc-400 mt-1 leading-relaxed">
-                  {item.desc}
-                </p>
-              </div>
-            ))}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
+            {VERIFIED_COMMANDS.map((item) => {
+              const isCopied = copiedCmd === item.cmd;
+              return (
+                <div
+                  key={item.cmd}
+                  className="p-3.5 rounded-xl bg-[#161618] border border-white/[0.06] flex items-start justify-between gap-3"
+                >
+                  <div className="min-w-0">
+                    <p className="font-mono font-semibold text-zinc-100 select-text">
+                      {item.cmd}
+                    </p>
+                    <p className="text-zinc-400 mt-1 leading-relaxed">{item.desc}</p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => handleCopyCommand(item.cmd)}
+                    title="Komutu kopyala"
+                    className="p-1.5 rounded-lg bg-[#111113] border border-white/[0.08] text-zinc-400 hover:text-white shrink-0 cursor-pointer"
+                  >
+                    {isCopied ? (
+                      <Check className="w-3.5 h-3.5 text-emerald-400" />
+                    ) : (
+                      <Copy className="w-3.5 h-3.5" />
+                    )}
+                  </button>
+                </div>
+              );
+            })}
           </div>
         </section>
 
-        {/* Bottom CTA Banner */}
-        <section className="w-full max-w-5xl rounded-2xl p-8 sm:p-10 bg-[#111113] border border-white/[0.08] text-center space-y-5">
-          <div className="space-y-2">
-            <h2 className="text-2xl sm:text-3xl font-bold text-white tracking-tight">
-              Sunucunuzu Geleceğin Discord Botuyla Donatın
+        {/* Bottom CTA */}
+        <section className="rounded-2xl p-6 sm:p-8 bg-[#111113] border border-white/[0.08] flex flex-col md:flex-row md:items-center justify-between gap-6 text-left">
+          <div className="space-y-1.5 max-w-xl">
+            <h2 className="font-display text-xl sm:text-2xl font-bold text-white tracking-tight">
+              Sunucunuza ekleyin, web panelinden hemen yapılandırın.
             </h2>
-            <p className="text-xs sm:text-sm text-zinc-400 max-w-xl mx-auto leading-relaxed">
-              Midnight&apos;ı saniyeler içinde sunucunuza ekleyin, modern web
-              yönetim panelinden tüm modülleri tek tıkla aktif edin.
+            <p className="text-xs sm:text-sm text-zinc-400">
+              Discord OAuth2 ile giriş yapın ve yetkili olduğunuz sunucuları tek merkezden yönetin.
             </p>
           </div>
-          <div className="flex flex-wrap items-center justify-center gap-3">
+          <div className="flex flex-wrap items-center gap-3 shrink-0">
             <a
               href={BOT_INVITE_URL}
               target="_blank"
               rel="noreferrer"
-              className="flex items-center gap-2 px-6 py-3 rounded-xl bg-white hover:bg-zinc-200 text-zinc-950 font-semibold text-xs sm:text-sm transition-colors"
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-white hover:bg-zinc-200 text-zinc-950 font-semibold text-xs sm:text-sm transition-colors"
             >
               <ExternalLink className="w-4 h-4" />
               <span>Botu Sunucuna Ekle</span>
             </a>
             <Link
               href="/dashboard"
-              className="flex items-center gap-2 px-6 py-3 rounded-xl bg-[#18181b] hover:bg-[#222226] text-zinc-100 border border-white/[0.08] font-medium text-xs sm:text-sm transition-colors"
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#18181b] hover:bg-[#222226] text-zinc-100 border border-white/[0.08] font-medium text-xs sm:text-sm transition-colors"
             >
               <LayoutDashboard className="w-4 h-4 text-zinc-400" />
-              <span>Dashboard&apos;u Keşfet</span>
+              <span>Panele Git</span>
             </Link>
           </div>
         </section>
       </main>
 
       {/* Footer */}
-      <footer className="border-t border-white/[0.06] py-7 px-6 max-w-[1400px] mx-auto w-full flex flex-col sm:flex-row items-center justify-between text-xs text-zinc-500 gap-4">
+      <footer className="border-t border-white/[0.06] py-6 px-5 sm:px-6 max-w-[1400px] mx-auto w-full flex flex-col sm:flex-row items-center justify-between text-xs text-zinc-500 gap-4">
         <div className="flex items-center gap-2">
-          <span className="font-semibold text-zinc-300">Midnight Bot Pro</span>
+          <span className="font-semibold text-zinc-300">Midnight Bot</span>
           <span>•</span>
-          <p>© 2026 Tüm hakları saklıdır.</p>
+          <p>© 2026</p>
         </div>
         <div className="flex items-center gap-5 font-medium text-zinc-400">
           <Link href="/player" className="hover:text-white transition-colors">
             Web Player
           </Link>
           <Link href="/dashboard" className="hover:text-white transition-colors">
-            Dashboard
+            Yönetim Paneli
           </Link>
           <a
             href={BOT_INVITE_URL}
@@ -736,11 +656,8 @@ export default function HomePage() {
             rel="noreferrer"
             className="hover:text-white transition-colors"
           >
-            Sunucuya Ekle
+            Botu Davet Et
           </a>
-          <span className="text-zinc-300 font-semibold">
-            Midnight Bot Studio
-          </span>
         </div>
       </footer>
     </div>
