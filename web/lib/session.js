@@ -1,7 +1,7 @@
 const DEFAULT_SESSION_TTL_MS = 1000 * 60 * 60 * 24 * 7; // 7 gün
 const DEFAULT_OAUTH_STATE_TTL_MS = 1000 * 60 * 10; // 10 dakika
 const ALLOWED_REDIRECT_REGEX =
-  /^\/($|dashboard(\/.*)?$|login$|player$|leaderboard(\/.*)?$|leadboard(\/.*)?$)/;
+  /^\/($|dashboard(\/.*)?$|login$|player$|verify(\/.*)?$|leaderboard(\/.*)?$|leadboard(\/.*)?$)/;
 
 const revokedJtiCache =
   globalThis.__midnight_revoked_jtis || (globalThis.__midnight_revoked_jtis = new Map());

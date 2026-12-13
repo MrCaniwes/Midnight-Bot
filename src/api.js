@@ -104,8 +104,11 @@ const {
   getReactionRolePanels,
   saveReactionRolePanel,
   deleteReactionRolePanel,
+  getCaptchaSettings,
+  saveCaptchaSettings,
 } = require('./db');
 const { sendOrUpdateReactionRoleMessage } = require('./reactionroles');
+const { sendCaptchaPanel, completeMemberVerification } = require('./captcha');
 const {
   isValidTurkishWordFormat,
   trLower,
@@ -2456,6 +2459,105 @@ function startApiServer(client, port = 4000) {
         const ok = await deleteReactionRolePanel(guildId, panelId);
         logger.api(`AUDIT reactionroles/delete: actor=${actorCtx.actorId} guild=${guildId} panel=${panelId}`);
         return sendJson(res, 200, { success: ok });
+      }
+
+      // 3.38f. Captcha Doğrulama Sistemi Endpoints
+      if (req.method === 'GET' && pathname === '/api/captcha') {
+        const guildId = parsedUrl.searchParams.get('guildId');
+        if (!guildId) return sendJson(res, 400, { error: 'guildId gerekli.' });
+        const settings = await getCaptchaSettings(guildId);
+        const guild = client.guilds.cache.get(guildId);
+        const textChannels = guild
+          ? guild.channels.cache
+              .filter((c) => c.type === 0 || c.type === Discord.ChannelType.GuildText)
+              .map((c) => ({ id: c.id, name: c.name }))
+          : [];
+        const roles = guild
+          ? guild.roles.cache
+              .filter((r) => r.id !== guild.id && !r.managed)
+              .sort((a, b) => b.position - a.position)
+              .map((r) => ({ id: r.id, name: r.name, color: r.hexColor }))
+          : [];
+        return sendJson(res, 200, { settings, textChannels, roles });
+      }
+
+      if (req.method === 'POST' && pathname === '/api/captcha') {
+        const body = await parseBody(req);
+        const { guildId, action = 'save-settings' } = body || {};
+        if (!guildId) return sendJson(res, 400, { error: 'guildId gerekli.' });
+
+        const actorCtx = await verifyGuildActor(client, req, res, guildId);
+        if (!actorCtx) return;
+
+        const incoming = body.settings || body || {};
+        if (incoming.verifyChannelId) {
+          const vCh = await resolveGuildChannel(actorCtx.guild, incoming.verifyChannelId);
+          if (!vCh || !vCh.isTextBased()) {
+            return sendJson(res, 404, { error: 'Seçilen doğrulama kanalı bu sunucuda bulunamadı.' });
+          }
+        }
+        if (incoming.logChannelId) {
+          const lCh = await resolveGuildChannel(actorCtx.guild, incoming.logChannelId);
+          if (!lCh || !lCh.isTextBased()) {
+            return sendJson(res, 404, { error: 'Seçilen log kanalı bu sunucuda bulunamadı.' });
+          }
+        }
+
+        const saved = await saveCaptchaSettings(guildId, incoming);
+        if (action === 'send-panel') {
+          const panelRes = await sendCaptchaPanel(client, guildId);
+          if (!panelRes.success) return sendJson(res, 400, { error: panelRes.error });
+          logger.api(`AUDIT captcha/send-panel: actor=${actorCtx.actorId} guild=${guildId}`);
+          return sendJson(res, 200, { success: true, settings: panelRes.settings, messageId: panelRes.messageId });
+        }
+
+        logger.api(`AUDIT captcha/save-settings: actor=${actorCtx.actorId} guild=${guildId}`);
+        return sendJson(res, 200, { success: true, settings: saved });
+      }
+
+      if (req.method === 'GET' && pathname === '/api/captcha/public-info') {
+        const guildId = parsedUrl.searchParams.get('guildId');
+        const userId = parsedUrl.searchParams.get('userId') || '';
+        if (!guildId) return sendJson(res, 400, { error: 'guildId gerekli.' });
+
+        const guild = client.guilds.cache.get(guildId) || (await client.guilds.fetch(guildId).catch(() => null));
+        if (!guild) return sendJson(res, 404, { error: 'Sunucu bulunamadı.' });
+
+        const settings = await getCaptchaSettings(guildId);
+        let isMember = false;
+        let alreadyVerified = false;
+        if (userId) {
+          const member = guild.members.cache.get(userId) || (await guild.members.fetch(userId).catch(() => null));
+          if (member) {
+            isMember = true;
+            if (settings.verifiedRoleId && member.roles.cache.has(settings.verifiedRoleId)) {
+              alreadyVerified = true;
+            }
+          }
+        }
+
+        return sendJson(res, 200, {
+          guildName: guild.name,
+          guildIcon: guild.iconURL ? guild.iconURL({ size: 128 }) : null,
+          enabled: Boolean(settings.enabled),
+          mode: settings.mode,
+          verifiedRoleConfigured: Boolean(settings.verifiedRoleId),
+          isMember,
+          alreadyVerified,
+        });
+      }
+
+      if (req.method === 'POST' && pathname === '/api/captcha/complete-web') {
+        const body = await parseBody(req);
+        const { guildId, userId } = body || {};
+        if (!guildId || !userId) return sendJson(res, 400, { error: 'guildId ve userId gerekli.' });
+
+        const resComplete = await completeMemberVerification(client, guildId, userId, 'Web Cloudflare Turnstile');
+        if (!resComplete.success) {
+          return sendJson(res, 400, { error: resComplete.error });
+        }
+        logger.api(`AUDIT captcha/complete-web: user=${userId} guild=${guildId}`);
+        return sendJson(res, 200, { success: true });
       }
 
       // 3.39. AI Sunucu Mimarı — Sunucu Yedekleme (Backups)

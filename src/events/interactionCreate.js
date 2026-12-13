@@ -21,7 +21,9 @@ const {
   getButtonRolePanel,
   getUserCustomRole,
   saveUserCustomRole,
+  getCaptchaSettings,
 } = require('../db');
+const { startMemberCaptcha } = require('../captcha');
 const {
   destroyQueue,
   getNowPlaying,
@@ -931,6 +933,36 @@ module.exports = {
     // G.5) Çekiliş (Giveaway) Katılım Butonu
     if (interaction.isButton() && interaction.customId.startsWith('gw_join#')) {
       return handleGiveawayJoin(interaction);
+    }
+
+    // G.6) Captcha "Ben Robot Değilim" Butonu (Resimli Kanal / DM modu)
+    if (interaction.isButton() && interaction.customId.startsWith('captcha_start_')) {
+      const settings = await getCaptchaSettings(interaction.guildId);
+      if (!settings?.enabled || !settings?.verifiedRoleId) {
+        return interaction.reply({
+          content: '⚠️ Bu sunucuda doğrulama sistemi şu anda devre dışı.',
+          flags: MessageFlags.Ephemeral,
+        });
+      }
+      if (interaction.member?.roles?.cache?.has(settings.verifiedRoleId)) {
+        return interaction.reply({
+          content: '✅ Zaten doğrulanmışsınız!',
+          flags: MessageFlags.Ephemeral,
+        });
+      }
+      await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+      const result = await startMemberCaptcha(interaction.member, client, settings);
+      if (!result.started) {
+        return interaction.editReply({
+          content: '❌ Doğrulama kodu gönderilemedi. Lütfen DM kutunuzu veya kanal izinlerini kontrol edin.',
+        });
+      }
+      return interaction.editReply({
+        content:
+          result.mode === 'IMAGE_DM'
+            ? '📩 Doğrulama görseli DM kutunuza gönderildi!'
+            : '🛡️ Doğrulama görseli kanala gönderildi, lütfen görseldeki kodu yazın!',
+      });
     }
 
     // H) Geçici Ses Odası (Temp Voice) Butonları, Modalları ve Menüleri

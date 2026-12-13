@@ -15,6 +15,7 @@ const { checkMessageGuard } = require('../guard');
 const { handleMessageXp } = require('../levels');
 const { handleMediaChannelMessage } = require('../mediaChannels');
 const { handleMiniGameMessage } = require('../minigames');
+const { handleCaptchaMessage } = require('../captcha');
 
 // Cooldown map to avoid rapid spam pings: guildId_responderId_userId -> timestamp
 const cooldowns = new Map();
@@ -65,7 +66,14 @@ module.exports = {
   name: 'messageCreate',
   once: false,
   async execute(message, client) {
-    if (!message || message.author?.bot || !message.guild) {
+    if (!message || message.author?.bot) {
+      return;
+    }
+
+    if (!message.guild) {
+      try {
+        await handleCaptchaMessage(message, client);
+      } catch {}
       return;
     }
 
@@ -77,6 +85,14 @@ module.exports = {
       if (blocked) return;
     } catch (guardErr) {
       console.error('[Guard MessageCreate Hatası]:', guardErr);
+    }
+
+    // Captcha Doğrulama Kodu Kontrolü
+    try {
+      const handledByCaptcha = await handleCaptchaMessage(message, client);
+      if (handledByCaptcha) return;
+    } catch (captchaErr) {
+      console.error('[Captcha MessageCreate Hatası]:', captchaErr);
     }
 
     // Sadece Medya / Video Kanalı Kontrolü

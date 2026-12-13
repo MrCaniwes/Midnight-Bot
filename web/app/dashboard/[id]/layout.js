@@ -71,6 +71,7 @@ export default function DashboardGuildLayout({ children }) {
   const [clanTagStatus, setClanTagStatus] = useState(false);
   const [buttonRoleStatus, setButtonRoleStatus] = useState(false);
   const [reactionRoleStatus, setReactionRoleStatus] = useState(false);
+  const [captchaStatus, setCaptchaStatus] = useState(false);
   const [ticketStatus, setTicketStatus] = useState(false);
   const [guardStatus, setGuardStatus] = useState(false);
   const [economyStatus, setEconomyStatus] = useState(false);
@@ -329,6 +330,24 @@ export default function DashboardGuildLayout({ children }) {
             }
           })
           .catch(() => {});
+
+        fetch(`/api/guilds/${guildId}/reactionroles`)
+          .then((r) => r.json())
+          .then((d) => {
+            if (Array.isArray(d?.panels) && d.panels.length > 0) {
+              setReactionRoleStatus(true);
+            }
+          })
+          .catch(() => {});
+
+        fetch(`/api/guilds/${guildId}/captcha`)
+          .then((r) => r.json())
+          .then((d) => {
+            if (d?.settings?.enabled) {
+              setCaptchaStatus(true);
+            }
+          })
+          .catch(() => {});
       } catch (err) {
         console.error('Layout yükleme hatası:', err);
       } finally {
@@ -350,6 +369,7 @@ export default function DashboardGuildLayout({ children }) {
       clantag: setClanTagStatus,
       buttonroles: setButtonRoleStatus,
       reactionroles: setReactionRoleStatus,
+      captcha: setCaptchaStatus,
       tickets: setTicketStatus,
       guard: setGuardStatus,
       economy: setEconomyStatus,
@@ -495,6 +515,14 @@ export default function DashboardGuildLayout({ children }) {
           href: `/dashboard/${guildId}/guard`,
           active: pathname.includes('/guard'),
           status: guardStatus,
+        },
+        {
+          id: 'captcha',
+          name: 'Captcha Doğrulama',
+          icon: Shield,
+          href: `/dashboard/${guildId}/captcha`,
+          active: pathname.includes('/captcha'),
+          status: captchaStatus,
         },
         {
           id: 'warnings',
@@ -686,6 +714,7 @@ export default function DashboardGuildLayout({ children }) {
     { name: 'Giriş & Çıkış Mesajları', desc: 'Hoş geldin ve ayrılış bildirim mesajları', href: `/dashboard/${guildId}/welcome`, icon: MessageSquare, keywords: ['hoş geldin', 'giriş', 'çıkış', 'ayrıldı', 'welcome', 'leave'] },
     { name: 'Oto Cevaplayıcı', desc: 'Tetikleyici kelimelere otomatik hazır yanıtlar', href: `/dashboard/${guildId}/autoresponder`, icon: MessageCircle, keywords: ['oto cevap', 'cevap', 'tetikleyici', 'oto yanıt', 'kelime'] },
     { name: 'Anti-Raid & Koruma', desc: 'Spam, küfür, reklam, caps ve bot koruması', href: `/dashboard/${guildId}/guard`, icon: ShieldCheck, keywords: ['guard', 'koruma', 'anti raid', 'spam', 'küfür', 'reklam', 'link', 'güvenlik'] },
+    { name: 'Captcha Doğrulama', desc: 'Kanal/DM resimli kod ve Cloudflare Turnstile web doğrulama', href: `/dashboard/${guildId}/captcha`, icon: Shield, keywords: ['captcha', 'doğrulama', 'robot', 'turnstile', 'cloudflare', 'verify'] },
     { name: 'Zamanlanmış Mesajlar', desc: 'Döngülü duyurular ve periyodik havuz mesajları', href: `/dashboard/${guildId}/schedules`, icon: Clock, keywords: ['zamanlanmış', 'otomatik mesaj', 'duyuru', 'zamanlayıcı', 'schedule'] },
     { name: 'Güvenlik & Mod-Log', desc: 'Tüm yetkili işlemleri ve denetim kayıtları', href: `/dashboard/${guildId}/modlog`, icon: ShieldAlert, keywords: ['modlog', 'log', 'denetim', 'güvenlik günlüğü', 'ban log'] },
     { name: 'Doğum Günü Takvimi', desc: 'Otomatik kutlama mesajı, 24s rol ve hediye coin', href: `/dashboard/${guildId}/birthdays`, icon: Cake, keywords: ['doğum günü', 'birthday', 'takvim', 'kutlama', 'pasta'] },

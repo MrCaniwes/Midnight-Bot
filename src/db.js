@@ -906,7 +906,30 @@ async function ensureTable(db) {
           CREATE INDEX IF NOT EXISTS "idx_reaction_role_guild" ON "ReactionRolePanel" ("guildId");
         `);
 
-        logger.db('PostgreSQL bağlantısı aktif • 31/31 Tablo şeması başarıyla senkronize edildi.');
+        // CaptchaSettings (Çift Modlu Captcha & Web Turnstile Doğrulama)
+        await db.query(`
+          CREATE TABLE IF NOT EXISTS "CaptchaSettings" (
+            "guildId" TEXT PRIMARY KEY,
+            "enabled" BOOLEAN NOT NULL DEFAULT false,
+            "mode" TEXT NOT NULL DEFAULT 'IMAGE_CHANNEL',
+            "verifyChannelId" TEXT DEFAULT '',
+            "logChannelId" TEXT DEFAULT '',
+            "verifiedRoleId" TEXT DEFAULT '',
+            "unverifiedRoleId" TEXT DEFAULT '',
+            "timeoutSeconds" INTEGER NOT NULL DEFAULT 120,
+            "maxAttempts" INTEGER NOT NULL DEFAULT 3,
+            "kickOnFail" BOOLEAN NOT NULL DEFAULT false,
+            "notifyDeleteSeconds" INTEGER NOT NULL DEFAULT 10,
+            "panelTitle" TEXT DEFAULT '🛡️ Sunucu Doğrulama',
+            "panelDescription" TEXT DEFAULT 'Sunucuya erişmek için aşağıdaki butona tıklayarak robot olmadığınızı doğrulayın.',
+            "panelButtonLabel" TEXT DEFAULT 'Ben Robot Değilim',
+            "panelMessageId" TEXT DEFAULT '',
+            "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+          );
+        `);
+
+        logger.db('PostgreSQL bağlantısı aktif • 32/32 Tablo şeması başarıyla senkronize edildi.');
       } catch (err) {
         console.warn('⚠️ [PostgreSQL] AutoRole tablosu oluşturulurken hata:', err.message);
         tableInitPromise = null; // Bir sonraki çağrıda yeniden denensin
@@ -6590,7 +6613,145 @@ async function deleteReactionRolePanel(guildId, panelId) {
   return true;
 }
 
+// ==========================================
+// 3.42. CAPTCHA DOĞRULAMA SİSTEMİ
+// ==========================================
+const captchaSettingsMemory = new Map();
+const ALLOWED_CAPTCHA_MODES = new Set(['IMAGE_CHANNEL', 'IMAGE_DM', 'WEB_TURNSTILE']);
+
+function defaultCaptchaSettings(guildId) {
+  return {
+    guildId: String(guildId || ''),
+    enabled: false,
+    mode: 'IMAGE_CHANNEL',
+    verifyChannelId: '',
+    logChannelId: '',
+    verifiedRoleId: '',
+    unverifiedRoleId: '',
+    timeoutSeconds: 120,
+    maxAttempts: 3,
+    kickOnFail: false,
+    notifyDeleteSeconds: 10,
+    panelTitle: '🛡️ Sunucu Doğrulama',
+    panelDescription: 'Sunucuya erişmek için aşağıdaki butona tıklayarak robot olmadığınızı doğrulayın.',
+    panelButtonLabel: 'Ben Robot Değilim',
+    panelMessageId: '',
+  };
+}
+
+function normalizeCaptchaSettings(guildId, row = {}) {
+  const base = defaultCaptchaSettings(guildId);
+  const rawMode = String(row.mode ?? base.mode).toUpperCase();
+  const mode = ALLOWED_CAPTCHA_MODES.has(rawMode) ? rawMode : base.mode;
+  return {
+    ...base,
+    ...row,
+    guildId: String(guildId),
+    enabled: Boolean(row.enabled ?? base.enabled),
+    mode,
+    verifyChannelId: String(row.verifyChannelId ?? base.verifyChannelId),
+    logChannelId: String(row.logChannelId ?? base.logChannelId),
+    verifiedRoleId: String(row.verifiedRoleId ?? base.verifiedRoleId),
+    unverifiedRoleId: String(row.unverifiedRoleId ?? base.unverifiedRoleId),
+    timeoutSeconds: Math.max(30, Math.min(600, Math.floor(Number(row.timeoutSeconds ?? base.timeoutSeconds) || 120))),
+    maxAttempts: Math.max(1, Math.min(10, Math.floor(Number(row.maxAttempts ?? base.maxAttempts) || 3))),
+    kickOnFail: Boolean(row.kickOnFail ?? base.kickOnFail),
+    notifyDeleteSeconds: Math.max(0, Math.min(300, Math.floor(Number(row.notifyDeleteSeconds ?? base.notifyDeleteSeconds) || 0))),
+    panelTitle: String(row.panelTitle ?? base.panelTitle).slice(0, 120),
+    panelDescription: String(row.panelDescription ?? base.panelDescription).slice(0, 1000),
+    panelButtonLabel: String(row.panelButtonLabel ?? base.panelButtonLabel).slice(0, 80) || 'Ben Robot Değilim',
+    panelMessageId: String(row.panelMessageId ?? base.panelMessageId),
+  };
+}
+
+async function getCaptchaSettings(guildId) {
+  if (!guildId) return defaultCaptchaSettings('');
+  const db = getPool();
+  if (!db) {
+    return captchaSettingsMemory.get(guildId) || defaultCaptchaSettings(guildId);
+  }
+  await ensureTable(db);
+  try {
+    const res = await db.query(
+      'SELECT * FROM "CaptchaSettings" WHERE "guildId" = $1 LIMIT 1',
+      [guildId]
+    );
+    if (res.rows[0]) {
+      const normalized = normalizeCaptchaSettings(guildId, res.rows[0]);
+      captchaSettingsMemory.set(guildId, normalized);
+      return normalized;
+    }
+  } catch (err) {
+    console.warn('[DB] getCaptchaSettings hata:', err.message);
+  }
+  return captchaSettingsMemory.get(guildId) || defaultCaptchaSettings(guildId);
+}
+
+async function saveCaptchaSettings(guildId, data = {}) {
+  const current = await getCaptchaSettings(guildId);
+  const merged = normalizeCaptchaSettings(guildId, { ...current, ...data });
+  captchaSettingsMemory.set(guildId, merged);
+
+  const db = getPool();
+  if (db) {
+    await ensureTable(db);
+    try {
+      await db.query(
+        `INSERT INTO "CaptchaSettings" (
+          "guildId", "enabled", "mode", "verifyChannelId", "logChannelId",
+          "verifiedRoleId", "unverifiedRoleId", "timeoutSeconds", "maxAttempts",
+          "kickOnFail", "notifyDeleteSeconds", "panelTitle", "panelDescription",
+          "panelButtonLabel", "panelMessageId", "updatedAt"
+        ) VALUES (
+          $1, $2, $3, $4, $5,
+          $6, $7, $8, $9,
+          $10, $11, $12, $13,
+          $14, $15, CURRENT_TIMESTAMP
+        )
+        ON CONFLICT ("guildId") DO UPDATE SET
+          "enabled" = EXCLUDED."enabled",
+          "mode" = EXCLUDED."mode",
+          "verifyChannelId" = EXCLUDED."verifyChannelId",
+          "logChannelId" = EXCLUDED."logChannelId",
+          "verifiedRoleId" = EXCLUDED."verifiedRoleId",
+          "unverifiedRoleId" = EXCLUDED."unverifiedRoleId",
+          "timeoutSeconds" = EXCLUDED."timeoutSeconds",
+          "maxAttempts" = EXCLUDED."maxAttempts",
+          "kickOnFail" = EXCLUDED."kickOnFail",
+          "notifyDeleteSeconds" = EXCLUDED."notifyDeleteSeconds",
+          "panelTitle" = EXCLUDED."panelTitle",
+          "panelDescription" = EXCLUDED."panelDescription",
+          "panelButtonLabel" = EXCLUDED."panelButtonLabel",
+          "panelMessageId" = EXCLUDED."panelMessageId",
+          "updatedAt" = CURRENT_TIMESTAMP`,
+        [
+          merged.guildId,
+          merged.enabled,
+          merged.mode,
+          merged.verifyChannelId,
+          merged.logChannelId,
+          merged.verifiedRoleId,
+          merged.unverifiedRoleId,
+          merged.timeoutSeconds,
+          merged.maxAttempts,
+          merged.kickOnFail,
+          merged.notifyDeleteSeconds,
+          merged.panelTitle,
+          merged.panelDescription,
+          merged.panelButtonLabel,
+          merged.panelMessageId,
+        ]
+      );
+    } catch (err) {
+      console.warn('[DB] saveCaptchaSettings hata:', err.message);
+    }
+  }
+  return merged;
+}
+
 module.exports = {
+  getCaptchaSettings,
+  saveCaptchaSettings,
   getReactionRolePanels,
   getReactionRolePanel,
   getReactionRolePanelByMessage,

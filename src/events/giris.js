@@ -14,6 +14,7 @@ const { getWelcomeSettings, getRegisterSettings, incrementGuildDailyStat } = req
 const { sendModLog } = require('../modlog');
 const { checkClanTag } = require('../clantag');
 const { checkMemberJoinGuard } = require('../guard');
+const { startMemberCaptcha } = require('../captcha');
 
 function replacePlaceholders(text, member) {
   if (!text) return '';
@@ -80,6 +81,13 @@ module.exports = {
       await checkMemberJoinGuard(member, client);
     } catch (guardErr) {
       console.warn('[Giriş Guard Hatası]:', guardErr.message);
+    }
+
+    // Captcha Doğrulama (Aktifse)
+    try {
+      await startMemberCaptcha(member, client);
+    } catch (captchaErr) {
+      console.warn('[Giriş Captcha Hatası]:', captchaErr.message);
     }
 
     // Klan / İsim Tag Kontrolü
