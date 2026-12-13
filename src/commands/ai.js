@@ -7,7 +7,7 @@ const {
   MessageFlags,
   EmbedBuilder,
 } = require('discord.js');
-const { generateAiReply } = require('../ai');
+const { generateAiReply, AI_ASSISTANT_GLOBALLY_DISABLED } = require('../ai');
 const { getAiSettings } = require('../db');
 
 module.exports = {
@@ -23,6 +23,13 @@ module.exports = {
     ),
 
   async execute(interaction) {
+    if (AI_ASSISTANT_GLOBALLY_DISABLED) {
+      return interaction.reply({
+        content: '🔒 Yapay Zeka (AI Asistan) modülü sistem genelinde devre dışı bırakılmıştır.',
+        ephemeral: true,
+      });
+    }
+
     const guildId = interaction.guild?.id;
     if (!guildId) {
       return interaction.reply({

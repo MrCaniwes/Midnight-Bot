@@ -3773,19 +3773,21 @@ async function getAiSettings(guildId) {
   if (!guildId) return null;
   const db = getPool();
   if (!db) {
-    return (
-      aiMemoryCache.get(guildId) || {
-        guildId,
-        enabled: true,
-        channelId: null,
-        mentionEnabled: true,
-        replyEnabled: true,
-        model: 'gemini/gemini-3.5-flash-lite',
-        systemPrompt: DEFAULT_AI_PROMPT,
-        maxTokens: 300,
-        cooldownSeconds: 3,
-      }
-    );
+    const cached = aiMemoryCache.get(guildId);
+    if (cached) {
+      return { ...cached, enabled: false };
+    }
+    return {
+      guildId,
+      enabled: false,
+      channelId: null,
+      mentionEnabled: true,
+      replyEnabled: true,
+      model: 'gemini/gemini-3.5-flash-lite',
+      systemPrompt: DEFAULT_AI_PROMPT,
+      maxTokens: 300,
+      cooldownSeconds: 3,
+    };
   }
 
   await ensureTable(db);
@@ -3794,7 +3796,7 @@ async function getAiSettings(guildId) {
     if (res.rows.length === 0) {
       return {
         guildId,
-        enabled: true,
+        enabled: false,
         channelId: null,
         mentionEnabled: true,
         replyEnabled: true,
@@ -3804,12 +3806,12 @@ async function getAiSettings(guildId) {
         cooldownSeconds: 3,
       };
     }
-    return res.rows[0];
+    return { ...res.rows[0], enabled: false };
   } catch (err) {
     console.warn('[DB] getAiSettings hata:', err.message);
     return {
       guildId,
-      enabled: true,
+      enabled: false,
       channelId: null,
       mentionEnabled: true,
       replyEnabled: true,
@@ -3824,7 +3826,7 @@ async function getAiSettings(guildId) {
 async function saveAiSettings(guildId, data) {
   if (!guildId) return null;
   const db = getPool();
-  const enabled = data.enabled !== undefined ? !!data.enabled : true;
+  const enabled = false; // Global olarak devre dışı
   const channelId = data.channelId || null;
   const mentionEnabled = data.mentionEnabled !== undefined ? !!data.mentionEnabled : true;
   const replyEnabled = data.replyEnabled !== undefined ? !!data.replyEnabled : true;

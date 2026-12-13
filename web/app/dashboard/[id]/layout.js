@@ -77,7 +77,6 @@ export default function DashboardGuildLayout({ children }) {
   const [economyStatus, setEconomyStatus] = useState(false);
   const [schedulesStatus, setSchedulesStatus] = useState(false);
   const [levelStatus, setLevelStatus] = useState(false);
-  const [aiStatus, setAiStatus] = useState(false);
   const [tempVoiceStatus, setTempVoiceStatus] = useState(false);
   const [invitesStatus, setInvitesStatus] = useState(false);
   const [mediaStatus, setMediaStatus] = useState(false);
@@ -244,15 +243,6 @@ export default function DashboardGuildLayout({ children }) {
           })
           .catch(() => {});
 
-        fetch(`/api/guilds/${guildId}/ai`)
-          .then((r) => r.json())
-          .then((d) => {
-            if (d?.settings?.enabled) {
-              setAiStatus(true);
-            }
-          })
-          .catch(() => {});
-
         fetch(`/api/guilds/${guildId}/tempvoice`)
           .then((r) => r.json())
           .then((d) => {
@@ -375,7 +365,6 @@ export default function DashboardGuildLayout({ children }) {
       economy: setEconomyStatus,
       schedules: setSchedulesStatus,
       levels: setLevelStatus,
-      ai: setAiStatus,
       tempvoice: setTempVoiceStatus,
       invites: setInvitesStatus,
       media: setMediaStatus,
@@ -681,14 +670,6 @@ export default function DashboardGuildLayout({ children }) {
           href: `/dashboard/${guildId}/marketplace`,
           active: pathname.includes('/marketplace'),
         },
-        {
-          id: 'ai',
-          name: 'Yapay Zeka (AI Bot)',
-          icon: Sparkles,
-          href: `/dashboard/${guildId}/ai`,
-          active: pathname.includes('/ai'),
-          status: aiStatus,
-        },
       ],
     },
   ];
@@ -702,7 +683,6 @@ export default function DashboardGuildLayout({ children }) {
     { name: 'Mesaj Gönder', desc: 'Kanallara özel veya embed mesaj yayınlama', href: `/dashboard/${guildId}/messages`, icon: Send, keywords: ['mesaj', 'embed', 'duyuru', 'yaz'] },
     { name: 'Emoji & Sticker Yönetimi', desc: 'Sunucu emojisi/stickerı ekleme, düzenleme ve silme', href: `/dashboard/${guildId}/assets`, icon: Smile, keywords: ['emoji', 'sticker', 'çıkartma', 'gif', 'çal', 'ifade'] },
     { name: 'Seviye & XP Sistemi', desc: 'Metin/ses XP kazanımı, seviye atlama ve rol ödülleri', href: `/dashboard/${guildId}/levels`, icon: Zap, keywords: ['seviye', 'xp', 'level', 'rank', 'ödül', 'sıralama', 'ses xp'] },
-    { name: 'Yapay Zeka (AI) & Sohbet', desc: 'Etiket ve yanıtla çalışan yapay zeka sohbet motoru', href: `/dashboard/${guildId}/ai`, icon: Sparkles, keywords: ['ai', 'yapay zeka', 'sohbet', 'bot', 'gemini', 'gpt', 'groq', 'chat', 'akıllı', 'etiket', 'reply'] },
     { name: 'Liderlik Tablosu', desc: 'Sunucu seviye ve servet sıralaması', href: `/leaderboard/${guildId}`, icon: Trophy, keywords: ['liderlik', 'sıralama', 'leaderboard', 'leadboard', 'kürsü', 'top'] },
     { name: 'Ekonomi & Mağaza', desc: 'Meslekler, blackjack, evlilik, yatırımlar ve pazar', href: `/dashboard/${guildId}/economy`, icon: Coins, keywords: ['ekonomi', 'para', 'coin', 'maaş', 'çalış', 'meslek', 'mağaza', 'market', 'kumar', 'blackjack', 'evlilik'] },
     { name: 'Otorol (Otomatik Rol)', desc: 'Yeni üyelere anında rol verme', href: `/dashboard/${guildId}/autorole`, icon: UserCheck, keywords: ['otorol', 'otomatik rol', 'rol', 'yeni üye', 'giriş rolü'] },

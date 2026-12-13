@@ -124,142 +124,145 @@ module.exports = {
     // MIDNIGHT AI: Etiket & Yanıt (Reply) Tetiklemesi
     // ==========================================
     try {
-      const isMentioned = message.mentions.has(client.user.id) && !message.mentions.everyone && !message.mentions.here;
+      const { AI_ASSISTANT_GLOBALLY_DISABLED } = require('../ai');
+      if (!AI_ASSISTANT_GLOBALLY_DISABLED) {
+        const isMentioned = message.mentions.has(client.user.id) && !message.mentions.everyone && !message.mentions.here;
 
-      let isReplyToBot = false;
-      let referencedContent = null;
+        let isReplyToBot = false;
+        let referencedContent = null;
 
-      if (message.reference && message.reference.messageId) {
-        try {
-          const refMessage = await message.channel.messages.fetch(message.reference.messageId).catch(() => null);
-          if (refMessage && refMessage.author.id === client.user.id) {
-            isReplyToBot = true;
-            referencedContent = refMessage.cleanContent || refMessage.content;
+        if (message.reference && message.reference.messageId) {
+          try {
+            const refMessage = await message.channel.messages.fetch(message.reference.messageId).catch(() => null);
+            if (refMessage && refMessage.author.id === client.user.id) {
+              isReplyToBot = true;
+              referencedContent = refMessage.cleanContent || refMessage.content;
+            }
+          } catch {}
+        }
+
+        // Sunucu AI ayarlarını al
+        const { getAiSettings } = require('../db');
+        const aiSettings = await getAiSettings(message.guild.id);
+
+        const isAiChannel = aiSettings?.enabled && aiSettings?.channelId && message.channel.id === aiSettings.channelId;
+
+        const shouldTriggerAi =
+          aiSettings?.enabled !== false &&
+          (
+            (isMentioned && aiSettings?.mentionEnabled !== false) ||
+            (isReplyToBot && aiSettings?.replyEnabled !== false) ||
+            isAiChannel
+          );
+
+        if (shouldTriggerAi) {
+          const textContent = message.cleanContent || message.content;
+
+          // 1. Resim Çizme Talebi mi? (Örn: "@Midnight bana uzayda kedi çiz")
+          const { extractImageRequest, generateImage } = require('../imageGen');
+          const requestedImagePrompt = extractImageRequest(textContent);
+
+          if (requestedImagePrompt) {
+            try {
+              await message.channel.sendTyping();
+            } catch {}
+
+            const waitMsg = await message.reply({
+              content: `🎨 Fırçaları hazırladım, senin için tuvali boyuyorum kankam... Azıcık bekle! *(Tarif: "${requestedImagePrompt}")*`,
+            }).catch(() => null);
+
+            const imgResult = await generateImage({ prompt: requestedImagePrompt });
+
+            if (imgResult.success && imgResult.buffer) {
+              const attachment = new Discord.AttachmentBuilder(imgResult.buffer, { name: 'midnight-art.jpg' });
+
+              const embed = new Discord.EmbedBuilder()
+                .setColor('#6366F1')
+                .setAuthor({
+                  name: 'Midnight AI Sanat Atölyesi • Flux Motoru',
+                  iconURL: client.user.displayAvatarURL(),
+                })
+                .setDescription(`> 💬 **İsteyen:** <@${message.author.id}>\n> 🎨 **Tarif:** *${requestedImagePrompt}*`)
+                .setImage('attachment://midnight-art.jpg')
+                .setFooter({ text: 'Sıfır Token • Yüksek Çözünürlüklü Flux' })
+                .setTimestamp();
+
+              const downloadBtn = new Discord.ButtonBuilder()
+                .setStyle(Discord.ButtonStyle.Link)
+                .setURL(imgResult.imageUrl)
+                .setLabel('Orijinal Çözünürlük İndir')
+                .setEmoji('📥');
+
+              const row = new Discord.ActionRowBuilder().addComponents(downloadBtn);
+
+              if (waitMsg) {
+                await waitMsg.edit({ content: null, embeds: [embed], files: [attachment], components: [row] }).catch(async () => {
+                  await message.reply({ embeds: [embed], files: [attachment], components: [row] });
+                });
+              } else {
+                await message.reply({ embeds: [embed], files: [attachment], components: [row] });
+              }
+              return;
+            } else {
+              if (waitMsg) {
+                await waitMsg.edit({ content: `⚠️ Görsel çizilirken bir aksilik çıktı: ${imgResult.error || 'Bilinmeyen hata'}` }).catch(() => {});
+              }
+              return;
+            }
           }
-        } catch {}
-      }
 
-      // Sunucu AI ayarlarını al
-      const { getAiSettings } = require('../db');
-      const aiSettings = await getAiSettings(message.guild.id);
+          // 2. Normal Metin Sohbeti
+          const { generateAiReply } = require('../ai');
 
-      const isAiChannel = aiSettings?.enabled && aiSettings?.channelId && message.channel.id === aiSettings.channelId;
-
-      const shouldTriggerAi =
-        aiSettings?.enabled !== false &&
-        (
-          (isMentioned && aiSettings?.mentionEnabled !== false) ||
-          (isReplyToBot && aiSettings?.replyEnabled !== false) ||
-          isAiChannel
-        );
-
-      if (shouldTriggerAi) {
-        const textContent = message.cleanContent || message.content;
-
-        // 1. Resim Çizme Talebi mi? (Örn: "@Midnight bana uzayda kedi çiz")
-        const { extractImageRequest, generateImage } = require('../imageGen');
-        const requestedImagePrompt = extractImageRequest(textContent);
-
-        if (requestedImagePrompt) {
+          // Yazıyor... göstergesi
           try {
             await message.channel.sendTyping();
           } catch {}
 
-          const waitMsg = await message.reply({
-            content: `🎨 Fırçaları hazırladım, senin için tuvali boyuyorum kankam... Azıcık bekle! *(Tarif: "${requestedImagePrompt}")*`,
-          }).catch(() => null);
-
-          const imgResult = await generateImage({ prompt: requestedImagePrompt });
-
-          if (imgResult.success && imgResult.buffer) {
-            const attachment = new Discord.AttachmentBuilder(imgResult.buffer, { name: 'midnight-art.jpg' });
-
-            const embed = new Discord.EmbedBuilder()
-              .setColor('#6366F1')
-              .setAuthor({
-                name: 'Midnight AI Sanat Atölyesi • Flux Motoru',
-                iconURL: client.user.displayAvatarURL(),
-              })
-              .setDescription(`> 💬 **İsteyen:** <@${message.author.id}>\n> 🎨 **Tarif:** *${requestedImagePrompt}*`)
-              .setImage('attachment://midnight-art.jpg')
-              .setFooter({ text: 'Sıfır Token • Yüksek Çözünürlüklü Flux' })
-              .setTimestamp();
-
-            const downloadBtn = new Discord.ButtonBuilder()
-              .setStyle(Discord.ButtonStyle.Link)
-              .setURL(imgResult.imageUrl)
-              .setLabel('Orijinal Çözünürlük İndir')
-              .setEmoji('📥');
-
-            const row = new Discord.ActionRowBuilder().addComponents(downloadBtn);
-
-            if (waitMsg) {
-              await waitMsg.edit({ content: null, embeds: [embed], files: [attachment], components: [row] }).catch(async () => {
-                await message.reply({ embeds: [embed], files: [attachment], components: [row] });
-              });
-            } else {
-              await message.reply({ embeds: [embed], files: [attachment], components: [row] });
-            }
-            return;
-          } else {
-            if (waitMsg) {
-              await waitMsg.edit({ content: `⚠️ Görsel çizilirken bir aksilik çıktı: ${imgResult.error || 'Bilinmeyen hata'}` }).catch(() => {});
-            }
-            return;
-          }
-        }
-
-        // 2. Normal Metin Sohbeti
-        const { generateAiReply } = require('../ai');
-
-        // Yazıyor... göstergesi
-        try {
-          await message.channel.sendTyping();
-        } catch {}
-
-        const aiResult = await generateAiReply({
-          guildId: message.guild.id,
-          prompt: textContent,
-          referencedText: referencedContent,
-          user: message.author,
-          member: message.member,
-          guildOwnerId: message.guild.ownerId,
-          botUsername: client.user.username,
-          botDisplayName: message.guild?.members?.me?.displayName || client.user.displayName,
-        });
-
-        // 2a. Yapay Zeka Yetkili Eylemi mi? (Function Calling: rol ver, banla, sustur vs.)
-        if (aiResult.success && aiResult.toolCalls && aiResult.toolCalls.length > 0) {
-          const { executeAiToolCall } = require('../aiActions');
-          for (const call of aiResult.toolCalls) {
-            const actionResult = await executeAiToolCall(call, message);
-            if (actionResult && actionResult.message && !actionResult.silent) {
-              await message.reply({
-                content: actionResult.message,
-                allowedMentions: { repliedUser: true },
-              });
-            }
-          }
-          return;
-        }
-
-        // 2b. Normal Metin Sohbeti Cevabı
-        if (aiResult.success && aiResult.text) {
-          // Token tasarruflu ve temiz Discord cevabı gönder
-          await message.reply({
-            content: aiResult.text,
-            allowedMentions: { repliedUser: true },
+          const aiResult = await generateAiReply({
+            guildId: message.guild.id,
+            prompt: textContent,
+            referencedText: referencedContent,
+            user: message.author,
+            member: message.member,
+            guildOwnerId: message.guild.ownerId,
+            botUsername: client.user.username,
+            botDisplayName: message.guild?.members?.me?.displayName || client.user.displayName,
           });
-          return; // AI cevap verdikten sonra oto-cevaplayıcıyı pas geç
-        } else if (aiResult.cooldown) {
-          try {
-            const warning = await message.reply({
-              content: `⏳ ${aiResult.error}`,
+
+          // 2a. Yapay Zeka Yetkili Eylemi mi? (Function Calling: rol ver, banla, sustur vs.)
+          if (aiResult.success && aiResult.toolCalls && aiResult.toolCalls.length > 0) {
+            const { executeAiToolCall } = require('../aiActions');
+            for (const call of aiResult.toolCalls) {
+              const actionResult = await executeAiToolCall(call, message);
+              if (actionResult && actionResult.message && !actionResult.silent) {
+                await message.reply({
+                  content: actionResult.message,
+                  allowedMentions: { repliedUser: true },
+                });
+              }
+            }
+            return;
+          }
+
+          // 2b. Normal Metin Sohbeti Cevabı
+          if (aiResult.success && aiResult.text) {
+            // Token tasarruflu ve temiz Discord cevabı gönder
+            await message.reply({
+              content: aiResult.text,
               allowedMentions: { repliedUser: true },
             });
-            setTimeout(() => warning.delete().catch(() => {}), 4000);
-          } catch {}
-          return;
+            return; // AI cevap verdikten sonra oto-cevaplayıcıyı pas geç
+          } else if (aiResult.cooldown) {
+            try {
+              const warning = await message.reply({
+                content: `⏳ ${aiResult.error}`,
+                allowedMentions: { repliedUser: true },
+              });
+              setTimeout(() => warning.delete().catch(() => {}), 4000);
+            } catch {}
+            return;
+          }
         }
       }
     } catch (aiErr) {

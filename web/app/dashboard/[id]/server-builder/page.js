@@ -63,7 +63,6 @@ const BOT_FEATURES_CATALOG = [
   { key: 'tempvoice', label: 'Özel Ses Odaları (JTC)', desc: 'Tek tıkla geçici özel ses kanalı oluşturma.', group: 'Sohbet' },
   { key: 'economy', label: 'Ekonomi & Mağaza', desc: 'Sanal para, günlük ödül, çalışma, bahis ve rol mağazası.', group: 'Eğlence' },
   { key: 'levels', label: 'Seviye & XP Sistemi', desc: 'Sohbet ve ses XP takibi, seviye rol ödülleri.', group: 'Eğlence' },
-  { key: 'ai', label: 'Yapay Zeka Asistanı', desc: 'Seçili kanalda veya etiketlenince AI sohbet yanıtları.', group: 'Yapay Zeka' },
   { key: 'wordgame', label: 'Kelime Oyunu', desc: 'TDK doğrulamalı kelime türetme sohbet oyunu.', group: 'Eğlence' },
   { key: 'bombgame', label: 'BOM Sayma Oyunu', desc: 'Belirlenen sayı/rakam katlarında BOM yazılan sayma oyunu.', group: 'Eğlence' },
 ];

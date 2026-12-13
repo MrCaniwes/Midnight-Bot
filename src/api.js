@@ -128,7 +128,7 @@ const {
   rerollGiveaway,
 } = require('./giveaways');
 const { sendStreamNotification } = require('./streamAlerts');
-const { AVAILABLE_MODELS, testAiPrompt } = require('./ai');
+const { AVAILABLE_MODELS, testAiPrompt, AI_ASSISTANT_GLOBALLY_DISABLED, AI_DISABLED_MESSAGE } = require('./ai');
 const { triggerScheduledMessage } = require('./scheduler');
 const { sendOrUpdateButtonRoleMessage } = require('./buttonroles');
 const { sendOrUpdateTicketPanel } = require('./tickets');
@@ -1355,6 +1355,9 @@ function startApiServer(client, port = 4000) {
       // 3.32f. Midnight AI (Yapay Zeka) GET
       // ==========================================
       if (req.method === 'GET' && pathname === '/api/ai') {
+        if (AI_ASSISTANT_GLOBALLY_DISABLED) {
+          return sendJson(res, 403, { success: false, disabled: true, error: AI_DISABLED_MESSAGE });
+        }
         const guildId = parsedUrl.searchParams.get('guildId');
         if (!guildId) {
           return sendJson(res, 400, { error: 'guildId gerekli.' });
@@ -1377,6 +1380,9 @@ function startApiServer(client, port = 4000) {
 
       // 3.32g. Midnight AI POST (Ayarları Kaydet)
       if (req.method === 'POST' && pathname === '/api/ai') {
+        if (AI_ASSISTANT_GLOBALLY_DISABLED) {
+          return sendJson(res, 403, { success: false, disabled: true, error: AI_DISABLED_MESSAGE });
+        }
         const body = await parseBody(req);
         const { guildId, settings } = body;
         if (!guildId || !settings) {
@@ -1388,6 +1394,9 @@ function startApiServer(client, port = 4000) {
 
       // 3.32h. Midnight AI POST (Canlı Test Playground)
       if (req.method === 'POST' && pathname === '/api/ai/test') {
+        if (AI_ASSISTANT_GLOBALLY_DISABLED) {
+          return sendJson(res, 403, { success: false, disabled: true, error: AI_DISABLED_MESSAGE });
+        }
         const body = await parseBody(req);
         const { guildId, model, systemPrompt, prompt, maxTokens } = body;
         if (guildId) {
@@ -1407,6 +1416,9 @@ function startApiServer(client, port = 4000) {
 
       // 3.32i. Midnight AI Memories GET (Kullanıcı Hafızaları Listesi)
       if (req.method === 'GET' && pathname === '/api/ai/memories') {
+        if (AI_ASSISTANT_GLOBALLY_DISABLED) {
+          return sendJson(res, 403, { success: false, disabled: true, error: AI_DISABLED_MESSAGE });
+        }
         const guildId = parsedUrl.searchParams.get('guildId');
         if (!guildId) {
           return sendJson(res, 400, { error: 'guildId gerekli.' });
@@ -1417,6 +1429,9 @@ function startApiServer(client, port = 4000) {
 
       // 3.32j. Midnight AI Memories POST (Kullanıcı Hafızası Düzenle / Ekle)
       if (req.method === 'POST' && pathname === '/api/ai/memories') {
+        if (AI_ASSISTANT_GLOBALLY_DISABLED) {
+          return sendJson(res, 403, { success: false, disabled: true, error: AI_DISABLED_MESSAGE });
+        }
         const body = await parseBody(req);
         const { guildId, userId, data } = body;
         if (!guildId || !userId) {
@@ -1430,6 +1445,9 @@ function startApiServer(client, port = 4000) {
 
       // 3.32k. Midnight AI Memories DELETE (Kullanıcı Hafızasını Sıfırla)
       if (req.method === 'DELETE' && pathname === '/api/ai/memories') {
+        if (AI_ASSISTANT_GLOBALLY_DISABLED) {
+          return sendJson(res, 403, { success: false, disabled: true, error: AI_DISABLED_MESSAGE });
+        }
         const guildId = parsedUrl.searchParams.get('guildId');
         const userId = parsedUrl.searchParams.get('userId');
         if (!guildId || !userId) {

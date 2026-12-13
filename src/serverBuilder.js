@@ -471,7 +471,6 @@ const BOT_FEATURE_LABELS = {
   tempvoice: 'Özel Ses Odaları (JTC)',
   economy: 'Ekonomi & Mağaza',
   levels: 'Seviye & XP',
-  ai: 'Yapay Zeka Asistanı',
   wordgame: 'Kelime Oyunu',
   bombgame: 'BOM Sayma Oyunu',
 };
@@ -698,7 +697,7 @@ Kurallar:
   Ses: ViewChannel, Connect (bağlan), Speak (konuş), Stream (ekran paylaş/yayın), UseVAD (ses eylemi), MuteMembers (üyeleri sustur), MoveMembers (üyeleri taşı).
 - Kullanıcı "tüm kanallarda bağlantı eklemeyi kapat", "sohbet kanalında X rolünün resim/dosya atmasını engelle" gibi isteklerde bulunduğunda ilgili kanalların "roleOverrides" alanını bu anahtarlarla eksiksiz doldur.
 - "botFeatures" alanı ile Midnight Bot'un modüllerini açıp kapatabilirsin. Geçerli anahtarlar:
-  autorole, welcome, leave, register, clantag, invites, birthday, captcha, guard, warnings, modlog, ticket, tempvoice, economy, levels, ai, wordgame, bombgame.
+  autorole, welcome, leave, register, clantag, invites, birthday, captcha, guard, warnings, modlog, ticket, tempvoice, economy, levels, wordgame, bombgame.
   Kullanıcı "ekonomiyi kapat, koruma ve mod-log'u aç, kelime oyunu ve bom ekle, captcha aç" gibi isteklerde bulunduğunda ilgili anahtarları "botFeatures" içine { "enabled": true/false } olarak yaz; isteğe bağlı "channel" veya "role" alanına şablondaki kanal/rol adını yaz (kurulumda otomatik bağlanır). Revizyon yaparken mevcut "botFeatures" ayarlarını koru, sadece istenenleri güncelle.`;
 
   let userMessage = '';
@@ -816,7 +815,6 @@ async function fetchCurrentBotFeatures(guildId, channelIdToName, roleIdToName) {
     safeGet('getTempVoiceSettings'),
     safeGet('getEconomySettings'),
     safeGet('getLevelSettings'),
-    safeGet('getAiSettings'),
     safeGet('getMiniGameSettings'),
   ]);
 
@@ -843,7 +841,6 @@ async function fetchCurrentBotFeatures(guildId, channelIdToName, roleIdToName) {
     tempvoice: toFeature(tempvoice?.enabled, tempvoice?.creatorChannelId, null),
     economy: toFeature(economy ? economy.enabled !== false : true, null, null),
     levels: toFeature(levels ? levels.enabled !== false : true, levels?.logChannelId, null),
-    ai: toFeature(ai?.enabled, ai?.channelId, null),
     wordgame: toFeature(minigames?.wordEnabled, minigames?.wordChannelId, null),
     bombgame: toFeature(minigames?.bomEnabled, minigames?.bomChannelId, null),
   };
@@ -899,7 +896,6 @@ async function applyBotFeatures({ guildId, botFeatures, resolveChannelId, resolv
   await applySingle({ key: 'tempvoice', getFn: 'getTempVoiceSettings', saveFn: 'saveTempVoiceSettings', channelField: 'creatorChannelId' });
   await applySingle({ key: 'economy', getFn: 'getEconomySettings', saveFn: 'saveEconomySettings' });
   await applySingle({ key: 'levels', getFn: 'getLevelSettings', saveFn: 'saveLevelSettings', channelField: 'logChannelId' });
-  await applySingle({ key: 'ai', getFn: 'getAiSettings', saveFn: 'saveAiSettings', channelField: 'channelId' });
 
   // Welcome & Leave aynı WelcomeSettings tablosunda tutulur — tek seferde birleştir
   if ((botFeatures.welcome || botFeatures.leave) && typeof db.getWelcomeSettings === 'function' && typeof db.saveWelcomeSettings === 'function') {

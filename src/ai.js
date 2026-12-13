@@ -9,6 +9,9 @@ const { buildUserAiPromptSnippet, recordUserAiInteraction } = require('./aiMemor
 
 const AI_BASE_URL = process.env.AI_BASE_URL || 'https://9router.mrcaniwes.store/v1';
 const AI_API_KEY = process.env.AI_API_KEY || '';
+const AI_ASSISTANT_GLOBALLY_DISABLED = true;
+const AI_DISABLED_MESSAGE =
+  'Yapay Zeka (AI Asistan) modülü sistem yöneticisi tarafından global olarak devre dışı bırakılmıştır.';
 
 // Available model catalog for dashboard selection
 const AVAILABLE_MODELS = [
@@ -73,6 +76,10 @@ async function generateAiReply({
   botUsername = null,
   botDisplayName = null,
 }) {
+  if (AI_ASSISTANT_GLOBALLY_DISABLED) {
+    return { success: false, disabled: true, error: AI_DISABLED_MESSAGE };
+  }
+
   if (!prompt || !prompt.trim()) {
     return { success: false, error: 'Boş soru iletildi.' };
   }
@@ -292,6 +299,10 @@ async function generateAiReply({
  * Live test function for the web dashboard playground.
  */
 async function testAiPrompt({ model, systemPrompt, prompt, maxTokens = 300 }) {
+  if (AI_ASSISTANT_GLOBALLY_DISABLED) {
+    return { success: false, disabled: true, latencyMs: 0, error: AI_DISABLED_MESSAGE };
+  }
+
   const startTime = Date.now();
   const targetModel = model || 'gemini/gemini-3.5-flash-lite';
   const targetPrompt = prompt || 'Merhaba Midnight Bot!';
@@ -359,4 +370,6 @@ module.exports = {
   testAiPrompt,
   AVAILABLE_MODELS,
   AI_BASE_URL,
+  AI_ASSISTANT_GLOBALLY_DISABLED,
+  AI_DISABLED_MESSAGE,
 };
