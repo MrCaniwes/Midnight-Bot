@@ -29,12 +29,14 @@ const client = new Client({
     GatewayIntentBits.GuildModeration || GatewayIntentBits.GuildBans,
     GatewayIntentBits.GuildEmojisAndStickers,
     GatewayIntentBits.GuildInvites,
+    GatewayIntentBits.GuildMessageReactions,
   ],
   partials: [
     Partials.GuildMember,
     Partials.User,
     Partials.Channel,
     Partials.Message,
+    Partials.Reaction,
   ],
 });
 

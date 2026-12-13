@@ -70,6 +70,7 @@ export default function DashboardGuildLayout({ children }) {
   const [registerStatus, setRegisterStatus] = useState(false);
   const [clanTagStatus, setClanTagStatus] = useState(false);
   const [buttonRoleStatus, setButtonRoleStatus] = useState(false);
+  const [reactionRoleStatus, setReactionRoleStatus] = useState(false);
   const [ticketStatus, setTicketStatus] = useState(false);
   const [guardStatus, setGuardStatus] = useState(false);
   const [economyStatus, setEconomyStatus] = useState(false);
@@ -348,6 +349,7 @@ export default function DashboardGuildLayout({ children }) {
       register: setRegisterStatus,
       clantag: setClanTagStatus,
       buttonroles: setButtonRoleStatus,
+      reactionroles: setReactionRoleStatus,
       tickets: setTicketStatus,
       guard: setGuardStatus,
       economy: setEconomyStatus,
@@ -453,6 +455,14 @@ export default function DashboardGuildLayout({ children }) {
           href: `/dashboard/${guildId}/buttonroles`,
           active: pathname.includes('/buttonroles'),
           status: buttonRoleStatus,
+        },
+        {
+          id: 'reactionroles',
+          name: 'Emoji Rol Sistemi',
+          icon: Sparkles,
+          href: `/dashboard/${guildId}/reactionroles`,
+          active: pathname.includes('/reactionroles'),
+          status: reactionRoleStatus,
         },
         {
           id: 'invites',
@@ -671,6 +681,7 @@ export default function DashboardGuildLayout({ children }) {
     { name: 'Kayıt Sistemi', desc: 'Butonlu ve yetkili onaylı erkek/kadın kayıt', href: `/dashboard/${guildId}/register`, icon: UserPlus, keywords: ['kayıt', 'register', 'erkek', 'kadın', 'onay', 'üye kayıt'] },
     { name: 'Klan Tag Sistemi', desc: 'İsme tag ekleyenlere otomatik özel rol verme', href: `/dashboard/${guildId}/clantag`, icon: Tag, keywords: ['tag', 'klan', 'klan tag', 'sembol', 'isim'] },
     { name: 'Buton Rol Sistemi', desc: 'Tek tıkla rol alma ve bırakma panelleri', href: `/dashboard/${guildId}/buttonroles`, icon: Award, keywords: ['buton rol', 'button', 'panel', 'rol alma', 'reaksiyon'] },
+    { name: 'Emoji Rol Sistemi', desc: 'Mesaj tepkilerine (reaction) tıklayarak otomatik rol alma', href: `/dashboard/${guildId}/reactionroles`, icon: Sparkles, keywords: ['emoji rol', 'reaction', 'tepki', 'rol'] },
     { name: 'Destek (Ticket) Sistemi', desc: 'Özel bilet destek kanalları oluşturma', href: `/dashboard/${guildId}/tickets`, icon: LifeBuoy, keywords: ['ticket', 'destek', 'bilet', 'yardım', 'talep'] },
     { name: 'Giriş & Çıkış Mesajları', desc: 'Hoş geldin ve ayrılış bildirim mesajları', href: `/dashboard/${guildId}/welcome`, icon: MessageSquare, keywords: ['hoş geldin', 'giriş', 'çıkış', 'ayrıldı', 'welcome', 'leave'] },
     { name: 'Oto Cevaplayıcı', desc: 'Tetikleyici kelimelere otomatik hazır yanıtlar', href: `/dashboard/${guildId}/autoresponder`, icon: MessageCircle, keywords: ['oto cevap', 'cevap', 'tetikleyici', 'oto yanıt', 'kelime'] },

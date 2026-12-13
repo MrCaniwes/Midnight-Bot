@@ -885,7 +885,28 @@ async function ensureTable(db) {
           CREATE INDEX IF NOT EXISTS "idx_guild_daily_stat_guild_date" ON "GuildDailyStat" ("guildId", "date" DESC);
         `);
 
-        logger.db('PostgreSQL bağlantısı aktif • 30/30 Tablo şeması başarıyla senkronize edildi.');
+        // ReactionRolePanel (Emoji Rol Panelleri)
+        await db.query(`
+          CREATE TABLE IF NOT EXISTS "ReactionRolePanel" (
+            "id" TEXT PRIMARY KEY,
+            "guildId" TEXT NOT NULL,
+            "name" TEXT NOT NULL DEFAULT 'Emoji Rol Paneli',
+            "title" TEXT NOT NULL DEFAULT 'Emoji Rol Paneli',
+            "description" TEXT DEFAULT 'Aşağıdaki tepkilere tıklayarak rol alabilirsiniz.',
+            "messageType" TEXT NOT NULL DEFAULT 'EMBED',
+            "accentColor" TEXT DEFAULT '#5865F2',
+            "channelId" TEXT DEFAULT '',
+            "messageId" TEXT DEFAULT '',
+            "existingMessage" BOOLEAN NOT NULL DEFAULT false,
+            "uniqueMode" BOOLEAN NOT NULL DEFAULT false,
+            "reactions" JSONB DEFAULT '[]'::jsonb,
+            "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+          );
+          CREATE INDEX IF NOT EXISTS "idx_reaction_role_guild" ON "ReactionRolePanel" ("guildId");
+        `);
+
+        logger.db('PostgreSQL bağlantısı aktif • 31/31 Tablo şeması başarıyla senkronize edildi.');
       } catch (err) {
         console.warn('⚠️ [PostgreSQL] AutoRole tablosu oluşturulurken hata:', err.message);
         tableInitPromise = null; // Bir sonraki çağrıda yeniden denensin
@@ -6397,7 +6418,184 @@ async function getGuildAnalytics(guildId, days = 14) {
   return { days: safeDays, series, totals };
 }
 
+// ==========================================
+// 3.41. EMOJİ ROL PANELLERİ (REACTION ROLES)
+// ==========================================
+const reactionRolePanelsMemory = new Map();
+
+function normalizeReactionRoleRow(row = {}) {
+  let reactions = [];
+  if (Array.isArray(row.reactions)) {
+    reactions = row.reactions;
+  } else if (typeof row.reactions === 'string') {
+    try {
+      const parsed = JSON.parse(row.reactions || '[]');
+      if (Array.isArray(parsed)) reactions = parsed;
+    } catch {}
+  }
+
+  return {
+    id: String(row.id || ''),
+    guildId: String(row.guildId || ''),
+    name: String(row.name || 'Emoji Rol Paneli'),
+    title: String(row.title || 'Emoji Rol Paneli'),
+    description: row.description !== undefined ? String(row.description) : 'Aşağıdaki tepkilere tıklayarak rol alabilirsiniz.',
+    messageType: row.messageType === 'CONTAINER' ? 'CONTAINER' : 'EMBED',
+    accentColor: String(row.accentColor || '#5865F2'),
+    channelId: String(row.channelId || ''),
+    messageId: String(row.messageId || ''),
+    existingMessage: Boolean(row.existingMessage),
+    uniqueMode: Boolean(row.uniqueMode),
+    reactions: reactions
+      .filter((r) => r && r.emoji && r.roleId)
+      .map((r) => ({
+        emoji: String(r.emoji).trim(),
+        roleId: String(r.roleId).trim(),
+        label: String(r.label || '').trim(),
+      })),
+    createdAt: row.createdAt || new Date(),
+    updatedAt: row.updatedAt || new Date(),
+  };
+}
+
+async function getReactionRolePanels(guildId) {
+  if (!guildId) return [];
+  const db = getPool();
+  if (!db) {
+    return Array.from(reactionRolePanelsMemory.values()).filter((p) => p.guildId === guildId);
+  }
+  await ensureTable(db);
+  try {
+    const res = await db.query(
+      'SELECT * FROM "ReactionRolePanel" WHERE "guildId" = $1 ORDER BY "createdAt" DESC',
+      [guildId]
+    );
+    const panels = res.rows.map(normalizeReactionRoleRow);
+    for (const p of panels) reactionRolePanelsMemory.set(p.id, p);
+    return panels;
+  } catch (err) {
+    console.warn('[DB] getReactionRolePanels hata:', err.message);
+    return Array.from(reactionRolePanelsMemory.values()).filter((p) => p.guildId === guildId);
+  }
+}
+
+async function getReactionRolePanel(panelId) {
+  if (!panelId) return null;
+  if (reactionRolePanelsMemory.has(panelId)) return reactionRolePanelsMemory.get(panelId);
+  const db = getPool();
+  if (!db) return null;
+  await ensureTable(db);
+  try {
+    const res = await db.query('SELECT * FROM "ReactionRolePanel" WHERE "id" = $1 LIMIT 1', [panelId]);
+    if (res.rows[0]) {
+      const p = normalizeReactionRoleRow(res.rows[0]);
+      reactionRolePanelsMemory.set(p.id, p);
+      return p;
+    }
+  } catch (err) {
+    console.warn('[DB] getReactionRolePanel hata:', err.message);
+  }
+  return null;
+}
+
+async function getReactionRolePanelByMessage(guildId, messageId) {
+  if (!guildId || !messageId) return null;
+  for (const p of reactionRolePanelsMemory.values()) {
+    if (p.guildId === guildId && p.messageId === messageId) return p;
+  }
+  const db = getPool();
+  if (!db) return null;
+  await ensureTable(db);
+  try {
+    const res = await db.query(
+      'SELECT * FROM "ReactionRolePanel" WHERE "guildId" = $1 AND "messageId" = $2 LIMIT 1',
+      [guildId, messageId]
+    );
+    if (res.rows[0]) {
+      const p = normalizeReactionRoleRow(res.rows[0]);
+      reactionRolePanelsMemory.set(p.id, p);
+      return p;
+    }
+  } catch (err) {
+    console.warn('[DB] getReactionRolePanelByMessage hata:', err.message);
+  }
+  return null;
+}
+
+async function saveReactionRolePanel(guildId, data = {}) {
+  if (!guildId) return null;
+  const id = data.id || `rrp_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
+  const existing = (await getReactionRolePanel(id)) || {};
+  const normalized = normalizeReactionRoleRow({ ...existing, ...data, id, guildId });
+  reactionRolePanelsMemory.set(id, normalized);
+
+  const db = getPool();
+  if (db) {
+    await ensureTable(db);
+    try {
+      await db.query(
+        `INSERT INTO "ReactionRolePanel" (
+          "id", "guildId", "name", "title", "description", "messageType",
+          "accentColor", "channelId", "messageId", "existingMessage",
+          "uniqueMode", "reactions", "updatedAt"
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12::jsonb, CURRENT_TIMESTAMP)
+        ON CONFLICT ("id") DO UPDATE SET
+          "name" = EXCLUDED."name",
+          "title" = EXCLUDED."title",
+          "description" = EXCLUDED."description",
+          "messageType" = EXCLUDED."messageType",
+          "accentColor" = EXCLUDED."accentColor",
+          "channelId" = EXCLUDED."channelId",
+          "messageId" = EXCLUDED."messageId",
+          "existingMessage" = EXCLUDED."existingMessage",
+          "uniqueMode" = EXCLUDED."uniqueMode",
+          "reactions" = EXCLUDED."reactions",
+          "updatedAt" = CURRENT_TIMESTAMP`,
+        [
+          normalized.id,
+          normalized.guildId,
+          normalized.name,
+          normalized.title,
+          normalized.description,
+          normalized.messageType,
+          normalized.accentColor,
+          normalized.channelId,
+          normalized.messageId,
+          normalized.existingMessage,
+          normalized.uniqueMode,
+          JSON.stringify(normalized.reactions),
+        ]
+      );
+    } catch (err) {
+      console.warn('[DB] saveReactionRolePanel hata:', err.message);
+    }
+  }
+  return normalized;
+}
+
+async function deleteReactionRolePanel(guildId, panelId) {
+  if (!panelId) return false;
+  reactionRolePanelsMemory.delete(panelId);
+  const db = getPool();
+  if (db) {
+    await ensureTable(db);
+    try {
+      await db.query('DELETE FROM "ReactionRolePanel" WHERE "id" = $1 AND "guildId" = $2', [panelId, guildId]);
+      return true;
+    } catch (err) {
+      console.warn('[DB] deleteReactionRolePanel hata:', err.message);
+      return false;
+    }
+  }
+  return true;
+}
+
 module.exports = {
+  getReactionRolePanels,
+  getReactionRolePanel,
+  getReactionRolePanelByMessage,
+  saveReactionRolePanel,
+  deleteReactionRolePanel,
   incrementGuildDailyStat,
   getGuildAnalytics,
   getMiniGameSettings,

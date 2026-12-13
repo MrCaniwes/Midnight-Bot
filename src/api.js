@@ -101,7 +101,11 @@ const {
   resetWordGame,
   resetBomGame,
   getGuildAnalytics,
+  getReactionRolePanels,
+  saveReactionRolePanel,
+  deleteReactionRolePanel,
 } = require('./db');
+const { sendOrUpdateReactionRoleMessage } = require('./reactionroles');
 const {
   isValidTurkishWordFormat,
   trLower,
@@ -2404,6 +2408,54 @@ function startApiServer(client, port = 4000) {
         }
 
         return sendJson(res, 400, { error: 'Geçersiz tür (emoji veya sticker).' });
+      }
+
+      // 3.38e. Emoji Rol Panelleri (Reaction Roles)
+      if (req.method === 'GET' && pathname === '/api/reactionroles') {
+        const guildId = parsedUrl.searchParams.get('guildId');
+        if (!guildId) return sendJson(res, 400, { error: 'guildId gerekli.' });
+        const panels = await getReactionRolePanels(guildId);
+        return sendJson(res, 200, { success: true, panels });
+      }
+
+      if (req.method === 'POST' && pathname === '/api/reactionroles') {
+        const body = await parseBody(req);
+        const { guildId, action = 'save', panel } = body || {};
+        if (!guildId || !panel) return sendJson(res, 400, { error: 'guildId ve panel gerekli.' });
+
+        const actorCtx = await verifyGuildActor(client, req, res, guildId);
+        if (!actorCtx) return;
+
+        if (panel.channelId) {
+          const ch = await resolveGuildChannel(actorCtx.guild, panel.channelId);
+          if (!ch || !ch.isTextBased()) {
+            return sendJson(res, 404, { error: 'Seçilen metin kanalı bu sunucuda bulunamadı.' });
+          }
+        }
+
+        const saved = await saveReactionRolePanel(guildId, panel);
+        if (action === 'publish') {
+          const pubRes = await sendOrUpdateReactionRoleMessage(client, guildId, saved.id);
+          if (!pubRes.success) return sendJson(res, 400, { error: pubRes.error });
+          logger.api(`AUDIT reactionroles/publish: actor=${actorCtx.actorId} guild=${guildId} panel=${saved.id}`);
+          return sendJson(res, 200, { success: true, panel: pubRes.panel, messageId: pubRes.messageId });
+        }
+
+        logger.api(`AUDIT reactionroles/save: actor=${actorCtx.actorId} guild=${guildId} panel=${saved.id}`);
+        return sendJson(res, 200, { success: true, panel: saved });
+      }
+
+      if (req.method === 'DELETE' && pathname === '/api/reactionroles') {
+        const guildId = parsedUrl.searchParams.get('guildId');
+        const panelId = parsedUrl.searchParams.get('panelId');
+        if (!guildId || !panelId) return sendJson(res, 400, { error: 'guildId ve panelId gerekli.' });
+
+        const actorCtx = await verifyGuildActor(client, req, res, guildId);
+        if (!actorCtx) return;
+
+        const ok = await deleteReactionRolePanel(guildId, panelId);
+        logger.api(`AUDIT reactionroles/delete: actor=${actorCtx.actorId} guild=${guildId} panel=${panelId}`);
+        return sendJson(res, 200, { success: ok });
       }
 
       // 3.39. AI Sunucu Mimarı — Sunucu Yedekleme (Backups)
