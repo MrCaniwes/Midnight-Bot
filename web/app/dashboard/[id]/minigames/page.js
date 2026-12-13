@@ -291,7 +291,7 @@ export default function MiniGamesPage() {
             </div>
 
             {/* Canlı İstatistik Şeridi */}
-            <div className="grid grid-cols-4 gap-2">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
               <div className="p-2.5 rounded-xl bg-[#161618] border border-white/[0.06]">
                 <div className="text-[10px] text-zinc-500">Son Kelime</div>
                 <div className="text-xs font-semibold text-white truncate mt-0.5">

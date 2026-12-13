@@ -409,21 +409,21 @@ export default function GuildExecutiveOverviewPage() {
                 {emojisCount} emoji • {(guild?.memberCount || 0).toLocaleString()} üye
               </span>
 
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
                   onClick={loadData}
-                  className="bg-[#18181b] hover:bg-[#222226] border border-white/[0.08] text-zinc-200 font-medium text-xs px-3.5 py-2 rounded-xl flex items-center gap-1.5 transition-colors cursor-pointer"
+                  className="bg-[#18181b] hover:bg-[#222226] border border-white/[0.08] text-zinc-200 font-medium text-xs px-3.5 py-2 rounded-xl flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
                 >
-                  <RefreshCw className="w-3.5 h-3.5 text-zinc-400" />
+                  <RefreshCw className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
                   <span>Yenile</span>
                 </button>
 
                 <Link
                   href={`/leaderboard/${guildId}`}
-                  className="bg-white hover:bg-zinc-200 text-zinc-950 font-semibold text-xs px-3.5 py-2 rounded-xl flex items-center gap-1.5 transition-colors"
+                  className="bg-white hover:bg-zinc-200 text-zinc-950 font-semibold text-xs px-3.5 py-2 rounded-xl flex items-center gap-1.5 transition-colors whitespace-nowrap"
                 >
-                  <Trophy className="w-3.5 h-3.5" />
+                  <Trophy className="w-3.5 h-3.5 shrink-0" />
                   <span>Canlı Liderlik</span>
                 </Link>
               </div>

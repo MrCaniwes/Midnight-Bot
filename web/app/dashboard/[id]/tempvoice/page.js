@@ -408,7 +408,7 @@ export default function TempVoiceDashboardPage() {
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-4 gap-1.5 pt-1">
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 pt-1">
                     {[
                       { icon: Lock, label: 'Kilitle' },
                       { icon: Unlock, label: 'Aç' },
@@ -428,7 +428,7 @@ export default function TempVoiceDashboardPage() {
                     })}
                   </div>
 
-                  <div className="grid grid-cols-4 gap-1.5">
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
                     {[
                       { icon: Users, label: 'Limit', cls: 'bg-[#5865F2]' },
                       { icon: Edit3, label: 'İsim', cls: 'bg-[#5865F2]' },

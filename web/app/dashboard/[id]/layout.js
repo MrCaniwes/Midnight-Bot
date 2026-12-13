@@ -51,6 +51,7 @@ import {
   Store,
   Gamepad2,
   Smile,
+  Menu,
 } from 'lucide-react';
 
 export default function DashboardGuildLayout({ children }) {
@@ -88,6 +89,11 @@ export default function DashboardGuildLayout({ children }) {
   const [searchFocused, setSearchFocused] = useState(false);
   const [collapsedCategories, setCollapsedCategories] = useState({});
   const [serverDropdownOpen, setServerDropdownOpen] = useState(false);
+  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
+
+  useEffect(() => {
+    setMobileSidebarOpen(false);
+  }, [pathname, guildId]);
 
   const toggleCategoryCollapse = (catId) => {
     setCollapsedCategories((prev) => ({
@@ -714,7 +720,7 @@ export default function DashboardGuildLayout({ children }) {
 
   if (loading || !user) {
     return (
-      <div className="h-screen w-screen bg-[#07090e] text-slate-100 flex flex-col items-center justify-center font-['Nunito']">
+      <div className="h-[100dvh] w-full bg-[#09090b] text-zinc-100 flex flex-col items-center justify-center">
         <div className="flex flex-col items-center gap-4">
           <div className="w-12 h-12 rounded-2xl bg-indigo-600/20 border border-indigo-500/30 flex items-center justify-center text-indigo-400 animate-spin">
             <RefreshCw className="w-6 h-6" />
@@ -731,16 +737,29 @@ export default function DashboardGuildLayout({ children }) {
     null;
 
   return (
-    <div className="carbon-dashboard flex h-screen w-screen overflow-hidden bg-[#09090b] text-zinc-100 selection:bg-white/20 selection:text-white">
-      {/* ================= 1. MODERN TEK-SÜTUNLU CARBON SIDEBAR ================= */}
-      <aside className="w-[256px] shrink-0 bg-[#0c0c0e] border-r border-white/[0.07] flex flex-col justify-between select-none z-30">
+    <div className="carbon-dashboard flex h-[100dvh] w-full overflow-hidden bg-[#09090b] text-zinc-100 selection:bg-white/20 selection:text-white">
+      {/* Mobil Arka Plan Karartma */}
+      {mobileSidebarOpen && (
+        <div
+          className="fixed inset-0 z-40 bg-black/70 backdrop-blur-sm lg:hidden"
+          onClick={() => setMobileSidebarOpen(false)}
+        />
+      )}
+
+      {/* ================= 1. MODERN TEK-SÜTUNLU CARBON SIDEBAR (MOBİLDE ÇEKMECE) ================= */}
+      <aside
+        className={`fixed inset-y-0 left-0 z-50 w-[272px] max-w-[85vw] bg-[#0c0c0e] border-r border-white/[0.07] flex flex-col justify-between select-none transition-transform duration-200 ease-out lg:static lg:z-30 lg:w-[256px] lg:shrink-0 lg:translate-x-0 ${
+          mobileSidebarOpen ? 'translate-x-0 shadow-2xl' : '-translate-x-full'
+        }`}
+      >
         {/* Üst Alan: Sunucu Seçici (Workspace Switcher) */}
         <div className="p-3 border-b border-white/[0.06] relative">
-          <button
-            type="button"
-            onClick={() => setServerDropdownOpen((v) => !v)}
-            className="w-full flex items-center gap-2.5 p-2 rounded-xl hover:bg-white/[0.05] transition-colors cursor-pointer text-left"
-          >
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setServerDropdownOpen((v) => !v)}
+              className="flex-1 min-w-0 flex items-center gap-2.5 p-2 rounded-xl hover:bg-white/[0.05] transition-colors cursor-pointer text-left"
+            >
             <div className="w-8 h-8 rounded-lg bg-[#18181b] border border-white/[0.08] flex items-center justify-center text-zinc-200 font-bold text-xs shrink-0 overflow-hidden">
               {currentGuild?.icon ? (
                 <img
@@ -778,6 +797,16 @@ export default function DashboardGuildLayout({ children }) {
               }`}
             />
           </button>
+
+          <button
+            type="button"
+            onClick={() => setMobileSidebarOpen(false)}
+            aria-label="Menüyü kapat"
+            className="lg:hidden p-2 rounded-lg text-zinc-400 hover:text-white hover:bg-white/[0.06] shrink-0 cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
+          </div>
 
           {/* Sunucu Değiştirici Açılır Menüsü */}
           {serverDropdownOpen && (
@@ -1053,36 +1082,51 @@ export default function DashboardGuildLayout({ children }) {
       </aside>
 
       {/* ================= 2. ANA İÇERİK ALANI ================= */}
-      <div className="flex-1 min-w-0 flex flex-col h-screen overflow-y-auto bg-[#09090b]">
+      <div className="flex-1 min-w-0 flex flex-col h-[100dvh] overflow-y-auto overflow-x-hidden bg-[#09090b]">
         {/* Minimal Üst Şerit */}
-        <header className="sticky top-0 z-20 w-full h-12 shrink-0 border-b border-white/[0.06] bg-[#09090b]/90 backdrop-blur-md px-6 flex items-center justify-between">
-          <div className="flex items-center gap-2 text-xs text-zinc-500 min-w-0">
-            <Link href={`/dashboard/${guildId}`} className="hover:text-zinc-200 transition-colors truncate">
+        <header className="sticky top-0 z-20 w-full h-12 shrink-0 border-b border-white/[0.06] bg-[#09090b]/90 backdrop-blur-md px-4 sm:px-6 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 text-xs text-zinc-500 min-w-0">
+            <button
+              type="button"
+              onClick={() => setMobileSidebarOpen(true)}
+              aria-label="Menüyü aç"
+              className="lg:hidden p-1.5 -ml-1 rounded-lg bg-[#141416] border border-white/[0.08] text-zinc-200 hover:text-white shrink-0 cursor-pointer"
+            >
+              <Menu className="w-4 h-4" />
+            </button>
+
+            <Link
+              href={`/dashboard/${guildId}`}
+              className={`hover:text-zinc-200 transition-colors truncate ${
+                activeMenuItem ? 'hidden sm:inline' : 'inline font-medium text-zinc-200'
+              }`}
+            >
               {currentGuild?.name || 'Sunucu'}
             </Link>
             {activeMenuItem && (
               <>
-                <ChevronRight className="w-3.5 h-3.5 text-zinc-700 shrink-0" />
+                <ChevronRight className="hidden sm:inline w-3.5 h-3.5 text-zinc-700 shrink-0" />
                 <span className="text-zinc-200 font-medium truncate">{activeMenuItem.name}</span>
               </>
             )}
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 shrink-0">
             <a
               href={BOT_INVITE_URL}
               target="_blank"
               rel="noreferrer"
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#141416] hover:bg-[#1c1c1f] text-zinc-300 hover:text-white text-xs font-medium border border-white/[0.08] transition-colors"
+              className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg bg-[#141416] hover:bg-[#1c1c1f] text-zinc-300 hover:text-white text-xs font-medium border border-white/[0.08] transition-colors whitespace-nowrap shrink-0"
             >
-              <ExternalLink className="w-3.5 h-3.5 text-zinc-400" />
-              <span>Botu Davet Et</span>
+              <ExternalLink className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
+              <span className="hidden sm:inline">Botu Davet Et</span>
+              <span className="sm:hidden">Davet</span>
             </a>
           </div>
         </header>
 
         {/* Sayfa İçeriği */}
-        <main key={pathname} className="flex-1 animate-fadeIn">
+        <main key={pathname} className="flex-1 overflow-x-hidden animate-fadeIn">
           {children}
         </main>
       </div>

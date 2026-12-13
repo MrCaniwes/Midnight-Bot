@@ -455,13 +455,13 @@ export default function ModLogPage() {
 
             <div className="rounded-2xl bg-[#111113] border border-white/[0.08] p-4 space-y-3">
               {/* 5 Sample Event Switcher */}
-              <div className="grid grid-cols-5 gap-1 bg-[#161618] p-1 rounded-xl border border-white/[0.06] text-[11px] font-medium">
+              <div className="flex overflow-x-auto sm:grid sm:grid-cols-5 gap-1 bg-[#161618] p-1 rounded-xl border border-white/[0.06] text-[11px] font-medium subtle-scroll">
                 {PREVIEW_TABS.map((tab) => (
                   <button
                     key={tab.id}
                     type="button"
                     onClick={() => setPreviewTab(tab.id)}
-                    className={`py-1.5 px-1.5 rounded-lg transition-colors truncate ${
+                    className={`py-1.5 px-2.5 sm:px-1.5 rounded-lg transition-colors whitespace-nowrap shrink-0 sm:truncate ${
                       previewTab === tab.id
                         ? 'bg-[#242429] text-white border border-white/[0.08]'
                         : 'text-zinc-400 hover:text-zinc-200 border border-transparent'
