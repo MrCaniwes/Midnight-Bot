@@ -226,16 +226,6 @@ export default function CaptchaSettingsPage() {
         })}
       </div>
 
-      {settings.mode === 'WEB_TURNSTILE' && (
-        <div className="p-4 rounded-xl bg-[#111113] border border-white/[0.08] text-xs text-zinc-300 space-y-1">
-          <div className="font-semibold text-white">Cloudflare Turnstile Kurulumu</div>
-          <p className="text-zinc-400">
-            Web doğrulama sayfasının çalışması için sunucu <code>.env</code> dosyasında{' '}
-            <code>TURNSTILE_SITE_KEY</code> ve <code>TURNSTILE_SECRET_KEY</code> değişkenlerinin tanımlı olması gerekir.
-            Doğrulama bağlantısı: <code className="text-zinc-200">/verify/{guildId}</code>
-          </p>
-        </div>
-      )}
 
       {/* Kanal, Rol ve Kurallar */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">

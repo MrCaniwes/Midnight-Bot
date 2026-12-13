@@ -1,17 +1,10 @@
-import { Inter, Space_Grotesk, JetBrains_Mono } from 'next/font/google';
+import { Nunito, JetBrains_Mono } from 'next/font/google';
 import './globals.css';
 
-const inter = Inter({
+const nunito = Nunito({
   subsets: ['latin', 'latin-ext'],
-  weight: ['400', '500', '600', '700'],
-  variable: '--font-inter',
-  display: 'swap',
-});
-
-const spaceGrotesk = Space_Grotesk({
-  subsets: ['latin', 'latin-ext'],
-  weight: ['500', '600', '700'],
-  variable: '--font-display',
+  weight: ['400', '500', '600', '700', '800'],
+  variable: '--font-nunito',
   display: 'swap',
 });
 
@@ -32,9 +25,9 @@ export default function RootLayout({ children }) {
   return (
     <html
       lang="tr"
-      className={`dark ${inter.variable} ${spaceGrotesk.variable} ${jetbrainsMono.variable}`}
+      className={`dark ${nunito.variable} ${jetbrainsMono.variable}`}
     >
-      <body className="bg-[#09090b] text-zinc-100 antialiased selection:bg-white selection:text-zinc-950 font-sans">
+      <body className={`${nunito.className} bg-[#09090b] text-zinc-100 antialiased selection:bg-white selection:text-zinc-950`}>
         {children}
       </body>
     </html>

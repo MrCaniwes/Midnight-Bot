@@ -9,13 +9,13 @@
 body {
   background-color: #09090b;
   color: #f4f4f5;
-  font-family: var(--font-inter), -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  font-family: var(--font-nunito), -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   overflow-x: hidden;
   -webkit-font-smoothing: antialiased;
 }
 
 .font-display {
-  font-family: var(--font-display), var(--font-inter), sans-serif;
+  font-family: var(--font-nunito), sans-serif;
 }
 
 /* Custom ultra-thin neutral scrollbar */
