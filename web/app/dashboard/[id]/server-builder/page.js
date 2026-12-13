@@ -47,6 +47,27 @@ const MARKETPLACE_CATEGORIES = [
   'Diğer',
 ];
 
+const BOT_FEATURES_CATALOG = [
+  { key: 'autorole', label: 'Otorol (Otomatik Rol)', desc: 'Sunucuya yeni katılan üyelere otomatik rol verir.', group: 'Topluluk' },
+  { key: 'welcome', label: 'Hoş Geldin Mesajı', desc: 'Yeni katılan üyeler için karşılama mesajı gönderir.', group: 'Sohbet' },
+  { key: 'leave', label: 'Ayrılış Mesajı', desc: 'Sunucudan ayrılan üyeler için veda mesajı gönderir.', group: 'Sohbet' },
+  { key: 'register', label: 'Kayıt Sistemi', desc: 'Yetkili onaylı veya cinsiyet/yaş tabanlı üye kaydı.', group: 'Topluluk' },
+  { key: 'clantag', label: 'Klan Tag Sistemi', desc: 'Kullanıcı adında veya profilinde tag olanlara rol verir.', group: 'Topluluk' },
+  { key: 'invites', label: 'Davet Takip (Invites)', desc: 'Üyelerin davet sayısını ve davet ödüllerini takip eder.', group: 'Topluluk' },
+  { key: 'birthday', label: 'Doğum Günü Takvimi', desc: 'Üyelerin doğum günlerinde otomatik kutlama ve ödül.', group: 'Topluluk' },
+  { key: 'captcha', label: 'Captcha Doğrulama', desc: 'Yeni üyelere PNG kod veya Cloudflare Turnstile doğrulaması.', group: 'Güvenlik' },
+  { key: 'guard', label: 'Anti-Raid & Koruma', desc: 'Spam, reklam, küfür, fake hesap ve limit koruması.', group: 'Güvenlik' },
+  { key: 'warnings', label: 'Uyarı & Sicil Sistemi', desc: 'Eşik bazlı otomatik ceza ve üye sicil geçmişi.', group: 'Güvenlik' },
+  { key: 'modlog', label: 'Güvenlik & Mod-Log', desc: 'Mesaj, rol, kanal, yasaklama ve ses hareketlerini loglar.', group: 'Güvenlik' },
+  { key: 'ticket', label: 'Destek (Ticket) Sistemi', desc: 'Kategorili destek talebi paneli ve transcript arşivi.', group: 'Güvenlik' },
+  { key: 'tempvoice', label: 'Özel Ses Odaları (JTC)', desc: 'Tek tıkla geçici özel ses kanalı oluşturma.', group: 'Sohbet' },
+  { key: 'economy', label: 'Ekonomi & Mağaza', desc: 'Sanal para, günlük ödül, çalışma, bahis ve rol mağazası.', group: 'Eğlence' },
+  { key: 'levels', label: 'Seviye & XP Sistemi', desc: 'Sohbet ve ses XP takibi, seviye rol ödülleri.', group: 'Eğlence' },
+  { key: 'ai', label: 'Yapay Zeka Asistanı', desc: 'Seçili kanalda veya etiketlenince AI sohbet yanıtları.', group: 'Yapay Zeka' },
+  { key: 'wordgame', label: 'Kelime Oyunu', desc: 'TDK doğrulamalı kelime türetme sohbet oyunu.', group: 'Eğlence' },
+  { key: 'bombgame', label: 'BOM Sayma Oyunu', desc: 'Belirlenen sayı/rakam katlarında BOM yazılan sayma oyunu.', group: 'Eğlence' },
+];
+
 const AVAILABLE_PERMISSIONS = [
   {
     key: 'Administrator',
@@ -785,6 +806,20 @@ export default function ServerBuilderDashboardPage() {
     }
   };
 
+  const handleToggleBotFeature = (featureKey) => {
+    if (!structure) return;
+    const currentFeatures = structure.botFeatures && typeof structure.botFeatures === 'object'
+      ? { ...structure.botFeatures }
+      : {};
+    const existing = currentFeatures[featureKey];
+    const isEnabled = typeof existing === 'boolean' ? existing : Boolean(existing?.enabled);
+    currentFeatures[featureKey] = {
+      ...(existing && typeof existing === 'object' ? existing : {}),
+      enabled: !isEnabled,
+    };
+    setStructure({ ...structure, botFeatures: currentFeatures });
+  };
+
   const handleToggleChannelAllowedRole = (catIdx, chIdx, roleName) => {
     if (!structure) return;
     const ch = structure.categories[catIdx].channels[chIdx];
@@ -1086,6 +1121,16 @@ export default function ServerBuilderDashboardPage() {
                   izinleri ve ayarları senkronize edildi.{' '}
                 </span>
               )}
+              {applyResult.channelsDeleted > 0 && (
+                <span>
+                  <strong>{applyResult.channelsDeleted}</strong> fazla kanal silindi.{' '}
+                </span>
+              )}
+              {applyResult.featuresUpdated > 0 && (
+                <span>
+                  <strong>{applyResult.featuresUpdated}</strong> bot özelliği güncellendi.{' '}
+                </span>
+              )}
               {applyResult.rolesDeleted > 0 && (
                 <span>({applyResult.rolesDeleted} eski rol silindi).</span>
               )}
@@ -1304,6 +1349,28 @@ export default function ServerBuilderDashboardPage() {
                       <Crown className="w-3.5 h-3.5 text-zinc-400" />
                       <span>Roller ({structure.roles?.length || 0})</span>
                     </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('features')}
+                      className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors flex items-center gap-1.5 cursor-pointer ${
+                        activeTab === 'features'
+                          ? 'bg-[#222226] text-white border border-white/[0.08]'
+                          : 'text-zinc-400 hover:text-zinc-200 border border-transparent'
+                      }`}
+                    >
+                      <Sliders className="w-3.5 h-3.5 text-zinc-400" />
+                      <span>
+                        Bot Özellikleri (
+                        {
+                          BOT_FEATURES_CATALOG.filter((f) => {
+                            const val = structure.botFeatures?.[f.key];
+                            return typeof val === 'boolean' ? val : Boolean(val?.enabled);
+                          }).length
+                        }
+                        /{BOT_FEATURES_CATALOG.length})
+                      </span>
+                    </button>
                   </div>
 
                   {activeTab === 'channels' ? (
@@ -1315,7 +1382,7 @@ export default function ServerBuilderDashboardPage() {
                       <Plus className="w-3.5 h-3.5" />
                       <span>Kategori Ekle</span>
                     </button>
-                  ) : (
+                  ) : activeTab === 'roles' ? (
                     <button
                       type="button"
                       onClick={handleAddRole}
@@ -1324,6 +1391,19 @@ export default function ServerBuilderDashboardPage() {
                       <Plus className="w-3.5 h-3.5" />
                       <span>Rol Ekle</span>
                     </button>
+                  ) : (
+                    <span className="text-[11px] text-zinc-400 px-2.5 py-1 rounded-lg bg-[#161618] border border-white/[0.06]">
+                      Aktif:{' '}
+                      <strong className="text-emerald-400">
+                        {
+                          BOT_FEATURES_CATALOG.filter((f) => {
+                            const val = structure.botFeatures?.[f.key];
+                            return typeof val === 'boolean' ? val : Boolean(val?.enabled);
+                          }).length
+                        }
+                      </strong>{' '}
+                      / {BOT_FEATURES_CATALOG.length}
+                    </span>
                   )}
                 </div>
 
@@ -1787,6 +1867,90 @@ export default function ServerBuilderDashboardPage() {
                         </div>
                       );
                     })}
+                  </div>
+                )}
+
+                {/* SEKME 3: BOT ÖZELLİKLERİ (MODÜLLER) */}
+                {activeTab === 'features' && (
+                  <div className="space-y-3">
+                    <div className="p-3 rounded-xl bg-[#161618] border border-white/[0.06] text-[11px] text-zinc-400 leading-relaxed">
+                      AI Sunucu Mimarı promptlarıyla (örn:{' '}
+                      <span className="text-zinc-200">
+                        &quot;ekonomiyi kapat, koruma ve mod-log&apos;u aç, kelime oyunu ekle&quot;
+                      </span>
+                      ) veya buradaki anahtarlardan bot modüllerini açıp kapatabilirsiniz. Seçimler{' '}
+                      <strong className="text-zinc-200">Sunucuya Uygula</strong> butonuna bastığınızda
+                      veritabanına kaydedilir ve ilgili kanal/roller otomatik eşleştirilir.
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 max-h-[500px] overflow-y-auto subtle-scroll pr-1">
+                      {BOT_FEATURES_CATALOG.map((item) => {
+                        const rawVal = structure.botFeatures?.[item.key];
+                        const isEnabled =
+                          typeof rawVal === 'boolean' ? rawVal : Boolean(rawVal?.enabled);
+                        const linkedChannel =
+                          rawVal && typeof rawVal === 'object' ? rawVal.channel : '';
+                        const linkedRole =
+                          rawVal && typeof rawVal === 'object' ? rawVal.role : '';
+
+                        return (
+                          <div
+                            key={item.key}
+                            onClick={() => handleToggleBotFeature(item.key)}
+                            className={`p-3 rounded-xl border transition-colors cursor-pointer flex items-start justify-between gap-3 ${
+                              isEnabled
+                                ? 'bg-emerald-500/[0.06] border-emerald-500/25 hover:border-emerald-500/40'
+                                : 'bg-[#161618] border-white/[0.06] hover:border-white/[0.12]'
+                            }`}
+                          >
+                            <div className="min-w-0 space-y-1">
+                              <div className="flex items-center gap-2 flex-wrap">
+                                <span className="text-xs font-semibold text-zinc-100">
+                                  {item.label}
+                                </span>
+                                <span className="text-[10px] px-1.5 py-0.5 rounded bg-white/[0.04] text-zinc-400">
+                                  {item.group}
+                                </span>
+                              </div>
+                              <p className="text-[11px] text-zinc-400 leading-snug">
+                                {item.desc}
+                              </p>
+                              {(linkedChannel || linkedRole) && (
+                                <div className="flex flex-wrap gap-1.5 pt-1">
+                                  {linkedChannel && (
+                                    <span className="text-[10px] px-1.5 py-0.5 rounded bg-sky-500/10 border border-sky-500/20 text-sky-300">
+                                      #{linkedChannel}
+                                    </span>
+                                  )}
+                                  {linkedRole && (
+                                    <span className="text-[10px] px-1.5 py-0.5 rounded bg-violet-500/10 border border-violet-500/20 text-violet-300">
+                                      @{linkedRole}
+                                    </span>
+                                  )}
+                                </div>
+                              )}
+                            </div>
+
+                            <button
+                              type="button"
+                              role="switch"
+                              aria-checked={isEnabled}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleToggleBotFeature(item.key);
+                              }}
+                              className={`shrink-0 px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-colors cursor-pointer ${
+                                isEnabled
+                                  ? 'bg-emerald-500/20 border-emerald-500/40 text-emerald-300'
+                                  : 'bg-[#111113] border-white/[0.08] text-zinc-400'
+                              }`}
+                            >
+                              {isEnabled ? 'Açık' : 'Kapalı'}
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </div>
                   </div>
                 )}
               </div>

@@ -406,18 +406,85 @@ function validateAndSanitizeServerStructure(raw, { allowAdministrator = false, s
     sanitizedCategories.push(cleanCat);
   }
 
+  let sanitizedBotFeatures;
+  if (raw.botFeatures !== undefined) {
+    if (!raw.botFeatures || typeof raw.botFeatures !== 'object' || Array.isArray(raw.botFeatures)) {
+      return { valid: false, error: 'botFeatures alanı bir nesne olmalıdır.' };
+    }
+    sanitizedBotFeatures = {};
+    for (const [rawKey, val] of Object.entries(raw.botFeatures)) {
+      const key = String(rawKey || '').trim().toLowerCase();
+      if (!BOT_FEATURE_KEYS.has(key)) continue;
+      if (typeof val === 'boolean') {
+        sanitizedBotFeatures[key] = { enabled: val };
+      } else if (val && typeof val === 'object' && !Array.isArray(val)) {
+        const entry = { enabled: Boolean(val.enabled) };
+        if (typeof val.channel === 'string' && val.channel.trim()) {
+          entry.channel = val.channel.trim().slice(0, BUILDER_LIMITS.MAX_NAME_LENGTH);
+        }
+        if (typeof val.role === 'string' && val.role.trim()) {
+          entry.role = val.role.trim().slice(0, BUILDER_LIMITS.MAX_NAME_LENGTH);
+        }
+        sanitizedBotFeatures[key] = entry;
+      }
+    }
+  }
+
+  const outStructure = {
+    serverName,
+    description,
+    roles: sanitizedRoles,
+    categories: sanitizedCategories,
+  };
+  if (sanitizedBotFeatures && Object.keys(sanitizedBotFeatures).length > 0) {
+    outStructure.botFeatures = sanitizedBotFeatures;
+  } else if (sanitizedBotFeatures && raw.botFeatures !== undefined) {
+    outStructure.botFeatures = sanitizedBotFeatures;
+  }
+
   return {
     valid: true,
-    structure: {
-      serverName,
-      description,
-      roles: sanitizedRoles,
-      categories: sanitizedCategories,
-    },
+    structure: outStructure,
   };
 }
 
 const logger = require('./logger');
+
+let db = null;
+try {
+  db = require('./db');
+} catch {}
+
+const BOT_FEATURE_LABELS = {
+  autorole: 'Otorol (Otomatik Rol)',
+  welcome: 'Hoş Geldin Mesajı',
+  leave: 'Ayrılış Mesajı',
+  register: 'Kayıt Sistemi',
+  clantag: 'Klan Tag Sistemi',
+  invites: 'Davet Takip',
+  birthday: 'Doğum Günü Takvimi',
+  captcha: 'Captcha Doğrulama',
+  guard: 'Anti-Raid & Koruma',
+  warnings: 'Uyarı & Sicil',
+  modlog: 'Güvenlik & Mod-Log',
+  ticket: 'Destek (Ticket) Sistemi',
+  tempvoice: 'Özel Ses Odaları (JTC)',
+  economy: 'Ekonomi & Mağaza',
+  levels: 'Seviye & XP',
+  ai: 'Yapay Zeka Asistanı',
+  wordgame: 'Kelime Oyunu',
+  bombgame: 'BOM Sayma Oyunu',
+};
+const BOT_FEATURE_KEYS = new Set(Object.keys(BOT_FEATURE_LABELS));
+
+function normalizeLookupName(value) {
+  return String(value || '')
+    .trim()
+    .toLowerCase()
+    .replace(/^[^\p{L}\p{N}@]+/gu, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
 
 const AI_BASE_URL = process.env.AI_BASE_URL || 'https://9router.mrcaniwes.store/v1';
 const AI_API_KEY = process.env.AI_API_KEY || '';
@@ -606,7 +673,12 @@ Görevin, kullanıcının isteklerine göre modern, estetik, organize ve Türkç
         { "name": "AFK Odası", "type": "GUILD_VOICE", "userLimit": 0 }
       ]
     }
-  ]
+  ],
+  "botFeatures": {
+    "modlog": { "enabled": true, "channel": "mod-log" },
+    "autorole": { "enabled": true, "role": "🎮 Oyuncu / Üye" },
+    "economy": { "enabled": false }
+  }
 }
 
 Kurallar:
@@ -624,7 +696,10 @@ Kurallar:
 - Geçerli kanal izin anahtarları:
   Metin: ViewChannel, SendMessages, EmbedLinks (bağlantı ekle), AttachFiles (dosya/resim/video ekle), AddReactions (tepki ekle), UseExternalEmojis (harici emoji), UseExternalStickers (harici çıkartma), MentionEveryone (@everyone etiketle), ReadMessageHistory (mesaj geçmişi), CreatePublicThreads (alt başlık oluştur), SendMessagesInThreads (alt başlıklara yaz), ManageMessages (mesajları yönet).
   Ses: ViewChannel, Connect (bağlan), Speak (konuş), Stream (ekran paylaş/yayın), UseVAD (ses eylemi), MuteMembers (üyeleri sustur), MoveMembers (üyeleri taşı).
-- Kullanıcı "tüm kanallarda bağlantı eklemeyi kapat", "sohbet kanalında X rolünün resim/dosya atmasını engelle" gibi isteklerde bulunduğunda ilgili kanalların "roleOverrides" alanını bu anahtarlarla eksiksiz doldur.`;
+- Kullanıcı "tüm kanallarda bağlantı eklemeyi kapat", "sohbet kanalında X rolünün resim/dosya atmasını engelle" gibi isteklerde bulunduğunda ilgili kanalların "roleOverrides" alanını bu anahtarlarla eksiksiz doldur.
+- "botFeatures" alanı ile Midnight Bot'un modüllerini açıp kapatabilirsin. Geçerli anahtarlar:
+  autorole, welcome, leave, register, clantag, invites, birthday, captcha, guard, warnings, modlog, ticket, tempvoice, economy, levels, ai, wordgame, bombgame.
+  Kullanıcı "ekonomiyi kapat, koruma ve mod-log'u aç, kelime oyunu ve bom ekle, captcha aç" gibi isteklerde bulunduğunda ilgili anahtarları "botFeatures" içine { "enabled": true/false } olarak yaz; isteğe bağlı "channel" veya "role" alanına şablondaki kanal/rol adını yaz (kurulumda otomatik bağlanır). Revizyon yaparken mevcut "botFeatures" ayarlarını koru, sadece istenenleri güncelle.`;
 
   let userMessage = '';
   if (currentStructure && revisionPrompt) {
@@ -693,6 +768,194 @@ Kurallar:
     logger.error('SERVER_BUILDER', `AI Şablon Üretim Hatası: ${err.message}`);
     return { success: false, error: 'Yapay zeka şablon oluştururken bir hata oluştu.' };
   }
+}
+
+/**
+ * Sunucunun mevcut bot modül durumlarını çeker.
+ */
+async function fetchCurrentBotFeatures(guildId, channelIdToName, roleIdToName) {
+  if (!db || !guildId) return {};
+  const safeGet = async (fnName) => {
+    try {
+      if (typeof db[fnName] !== 'function') return null;
+      return await db[fnName](guildId);
+    } catch {
+      return null;
+    }
+  };
+
+  const [
+    autorole,
+    welcome,
+    register,
+    clantag,
+    invites,
+    birthday,
+    captcha,
+    guard,
+    warnings,
+    modlog,
+    ticket,
+    tempvoice,
+    economy,
+    levels,
+    ai,
+    minigames,
+  ] = await Promise.all([
+    safeGet('getAutoRoleSettings'),
+    safeGet('getWelcomeSettings'),
+    safeGet('getRegisterSettings'),
+    safeGet('getClanTagSettings'),
+    safeGet('getInviteSettings'),
+    safeGet('getBirthdaySettings'),
+    safeGet('getCaptchaSettings'),
+    safeGet('getGuardSettings'),
+    safeGet('getWarningSettings'),
+    safeGet('getModLogSettings'),
+    safeGet('getTicketSettings'),
+    safeGet('getTempVoiceSettings'),
+    safeGet('getEconomySettings'),
+    safeGet('getLevelSettings'),
+    safeGet('getAiSettings'),
+    safeGet('getMiniGameSettings'),
+  ]);
+
+  const toFeature = (enabled, chId, rId) => {
+    const out = { enabled: Boolean(enabled) };
+    if (chId && channelIdToName.has(chId)) out.channel = channelIdToName.get(chId);
+    if (rId && roleIdToName.has(rId)) out.role = roleIdToName.get(rId);
+    return out;
+  };
+
+  return {
+    autorole: toFeature(autorole?.enabled, autorole?.channelId, autorole?.roleId),
+    welcome: toFeature(welcome?.welcomeEnabled, welcome?.welcomeChannelId, null),
+    leave: toFeature(welcome?.leaveEnabled, welcome?.leaveChannelId, null),
+    register: toFeature(register?.enabled, register?.registerChannelId, register?.registeredRoleId),
+    clantag: toFeature(clantag?.enabled, clantag?.logChannelId, clantag?.roleId),
+    invites: toFeature(invites?.enabled, invites?.channelId, null),
+    birthday: toFeature(birthday?.enabled, birthday?.channelId, birthday?.roleId),
+    captcha: toFeature(captcha?.enabled, captcha?.verifyChannelId, captcha?.verifiedRoleId),
+    guard: toFeature(guard?.enabled, guard?.logChannelId, guard?.jailRoleId),
+    warnings: toFeature(warnings?.enabled, warnings?.logChannelId, warnings?.jailRoleId),
+    modlog: toFeature(modlog?.enabled, modlog?.channelId, null),
+    ticket: toFeature(ticket?.enabled, ticket?.panelChannelId, ticket?.defaultStaffRoleId),
+    tempvoice: toFeature(tempvoice?.enabled, tempvoice?.creatorChannelId, null),
+    economy: toFeature(economy ? economy.enabled !== false : true, null, null),
+    levels: toFeature(levels ? levels.enabled !== false : true, levels?.logChannelId, null),
+    ai: toFeature(ai?.enabled, ai?.channelId, null),
+    wordgame: toFeature(minigames?.wordEnabled, minigames?.wordChannelId, null),
+    bombgame: toFeature(minigames?.bomEnabled, minigames?.bomChannelId, null),
+  };
+}
+
+/**
+ * Şablondaki botFeatures ayarlarını veritabanındaki modül ayarlarına güvenle uygular.
+ */
+async function applyBotFeatures({ guildId, botFeatures, resolveChannelId, resolveRoleId }) {
+  if (!db || !guildId || !botFeatures || typeof botFeatures !== 'object') {
+    return { featuresUpdated: 0, featuresChanged: [] };
+  }
+
+  let featuresUpdated = 0;
+  const featuresChanged = [];
+
+  const recordChange = (key, enabled) => {
+    featuresUpdated++;
+    featuresChanged.push({ key, label: BOT_FEATURE_LABELS[key] || key, enabled: Boolean(enabled) });
+  };
+
+  const applySingle = async ({ key, getFn, saveFn, channelField, roleField }) => {
+    const cfg = botFeatures[key];
+    if (!cfg || typeof db[getFn] !== 'function' || typeof db[saveFn] !== 'function') return;
+    try {
+      const current = (await db[getFn](guildId)) || {};
+      const next = { ...current, enabled: Boolean(cfg.enabled) };
+      if (channelField && cfg.channel) {
+        const chId = resolveChannelId(cfg.channel);
+        if (chId) next[channelField] = chId;
+      }
+      if (roleField && cfg.role) {
+        const rId = resolveRoleId(cfg.role);
+        if (rId) next[roleField] = rId;
+      }
+      await db[saveFn](guildId, next);
+      recordChange(key, cfg.enabled);
+    } catch (err) {
+      logger.warn('SERVER_BUILDER', `Bot özelliği güncellenemedi (${key}): ${err.message}`);
+    }
+  };
+
+  await applySingle({ key: 'autorole', getFn: 'getAutoRoleSettings', saveFn: 'saveAutoRoleSettings', channelField: 'channelId', roleField: 'roleId' });
+  await applySingle({ key: 'register', getFn: 'getRegisterSettings', saveFn: 'saveRegisterSettings', channelField: 'registerChannelId', roleField: 'registeredRoleId' });
+  await applySingle({ key: 'clantag', getFn: 'getClanTagSettings', saveFn: 'saveClanTagSettings', channelField: 'logChannelId', roleField: 'roleId' });
+  await applySingle({ key: 'invites', getFn: 'getInviteSettings', saveFn: 'saveInviteSettings', channelField: 'channelId' });
+  await applySingle({ key: 'birthday', getFn: 'getBirthdaySettings', saveFn: 'saveBirthdaySettings', channelField: 'channelId', roleField: 'roleId' });
+  await applySingle({ key: 'captcha', getFn: 'getCaptchaSettings', saveFn: 'saveCaptchaSettings', channelField: 'verifyChannelId', roleField: 'verifiedRoleId' });
+  await applySingle({ key: 'guard', getFn: 'getGuardSettings', saveFn: 'saveGuardSettings', channelField: 'logChannelId', roleField: 'jailRoleId' });
+  await applySingle({ key: 'warnings', getFn: 'getWarningSettings', saveFn: 'saveWarningSettings', channelField: 'logChannelId', roleField: 'jailRoleId' });
+  await applySingle({ key: 'modlog', getFn: 'getModLogSettings', saveFn: 'saveModLogSettings', channelField: 'channelId' });
+  await applySingle({ key: 'ticket', getFn: 'getTicketSettings', saveFn: 'saveTicketSettings', channelField: 'panelChannelId', roleField: 'defaultStaffRoleId' });
+  await applySingle({ key: 'tempvoice', getFn: 'getTempVoiceSettings', saveFn: 'saveTempVoiceSettings', channelField: 'creatorChannelId' });
+  await applySingle({ key: 'economy', getFn: 'getEconomySettings', saveFn: 'saveEconomySettings' });
+  await applySingle({ key: 'levels', getFn: 'getLevelSettings', saveFn: 'saveLevelSettings', channelField: 'logChannelId' });
+  await applySingle({ key: 'ai', getFn: 'getAiSettings', saveFn: 'saveAiSettings', channelField: 'channelId' });
+
+  // Welcome & Leave aynı WelcomeSettings tablosunda tutulur — tek seferde birleştir
+  if ((botFeatures.welcome || botFeatures.leave) && typeof db.getWelcomeSettings === 'function' && typeof db.saveWelcomeSettings === 'function') {
+    try {
+      const current = (await db.getWelcomeSettings(guildId)) || {};
+      const next = { ...current };
+      if (botFeatures.welcome) {
+        next.welcomeEnabled = Boolean(botFeatures.welcome.enabled);
+        if (botFeatures.welcome.channel) {
+          const chId = resolveChannelId(botFeatures.welcome.channel);
+          if (chId) next.welcomeChannelId = chId;
+        }
+        recordChange('welcome', next.welcomeEnabled);
+      }
+      if (botFeatures.leave) {
+        next.leaveEnabled = Boolean(botFeatures.leave.enabled);
+        if (botFeatures.leave.channel) {
+          const chId = resolveChannelId(botFeatures.leave.channel);
+          if (chId) next.leaveChannelId = chId;
+        }
+        recordChange('leave', next.leaveEnabled);
+      }
+      await db.saveWelcomeSettings(guildId, next);
+    } catch (err) {
+      logger.warn('SERVER_BUILDER', `Giriş/Çıkış modülü güncellenemedi: ${err.message}`);
+    }
+  }
+
+  // Kelime Oyunu & BOM aynı MiniGameSettings tablosunda tutulur — tek seferde birleştir
+  if ((botFeatures.wordgame || botFeatures.bombgame) && typeof db.getMiniGameSettings === 'function' && typeof db.saveMiniGameSettings === 'function') {
+    try {
+      const current = (await db.getMiniGameSettings(guildId)) || {};
+      const next = { ...current };
+      if (botFeatures.wordgame) {
+        next.wordEnabled = Boolean(botFeatures.wordgame.enabled);
+        if (botFeatures.wordgame.channel) {
+          const chId = resolveChannelId(botFeatures.wordgame.channel);
+          if (chId) next.wordChannelId = chId;
+        }
+        recordChange('wordgame', next.wordEnabled);
+      }
+      if (botFeatures.bombgame) {
+        next.bomEnabled = Boolean(botFeatures.bombgame.enabled);
+        if (botFeatures.bombgame.channel) {
+          const chId = resolveChannelId(botFeatures.bombgame.channel);
+          if (chId) next.bomChannelId = chId;
+        }
+        recordChange('bombgame', next.bomEnabled);
+      }
+      await db.saveMiniGameSettings(guildId, next);
+    } catch (err) {
+      logger.warn('SERVER_BUILDER', `Oyun modülleri güncellenemedi: ${err.message}`);
+    }
+  }
+
+  return { featuresUpdated, featuresChanged };
 }
 
 /**
@@ -886,6 +1149,16 @@ async function applyServerStructure({ client, guildId, structure, mode = 'APPEND
     // 3. Kategorileri ve Kanalları Oluştur / Senkronize Et
     const categoriesList = Array.isArray(structure.categories) ? structure.categories : [];
     const keptChannelIds = new Set();
+    const createdChannelsMap = new Map();
+    const registerChannelLookup = (name, id) => {
+      if (!name || !id) return;
+      const trimmed = String(name).trim();
+      const lower = trimmed.toLowerCase();
+      const normalized = normalizeLookupName(trimmed);
+      if (trimmed) createdChannelsMap.set(trimmed, id);
+      if (lower) createdChannelsMap.set(lower, id);
+      if (normalized) createdChannelsMap.set(normalized, id);
+    };
     let channelsDeleted = 0;
 
     for (const cat of categoriesList) {
@@ -1132,6 +1405,8 @@ async function applyServerStructure({ client, guildId, structure, mode = 'APPEND
             // Kanal izinlerini yeni şablondaki ayarlarla senkronize et
             await existingCh.permissionOverwrites.set(overwrites, 'AI Sunucu Mimarı: İzin Senkronizasyonu');
             keptChannelIds.add(existingCh.id);
+            registerChannelLookup(existingCh.name, existingCh.id);
+            registerChannelLookup(ch.name, existingCh.id);
             channelsUpdated++;
           } else {
             // Var Olmayan Kanalı Sıfırdan Oluştur
@@ -1154,7 +1429,11 @@ async function applyServerStructure({ client, guildId, structure, mode = 'APPEND
             }
 
             const createdCh = await guild.channels.create(channelOptions);
-            if (createdCh?.id) keptChannelIds.add(createdCh.id);
+            if (createdCh?.id) {
+              keptChannelIds.add(createdCh.id);
+              registerChannelLookup(createdCh.name, createdCh.id);
+              registerChannelLookup(ch.name, createdCh.id);
+            }
             channelsCreated++;
           }
         } catch (chErr) {
@@ -1186,9 +1465,60 @@ async function applyServerStructure({ client, guildId, structure, mode = 'APPEND
       }
     }
 
+    // 5. İsteğe bağlı: Şablondaki bot özelliklerini (modüllerini) aç/kapat ve kanal/rol eşleştir
+    let featuresUpdated = 0;
+    let featuresChanged = [];
+    if (db && structure.botFeatures && Object.keys(structure.botFeatures).length > 0) {
+      const latestChannelsForBot = await guild.channels.fetch().catch(() => guild.channels.cache);
+      const latestRolesForBot = await guild.roles.fetch().catch(() => guild.roles.cache);
+
+      const resolveChannelId = (targetName) => {
+        const clean = String(targetName || '').trim();
+        if (!clean) return null;
+        const lower = clean.toLowerCase();
+        const norm = normalizeLookupName(clean);
+        if (createdChannelsMap.has(clean)) return createdChannelsMap.get(clean);
+        if (createdChannelsMap.has(lower)) return createdChannelsMap.get(lower);
+        if (norm && createdChannelsMap.has(norm)) return createdChannelsMap.get(norm);
+        const match = latestChannelsForBot.find((c) => {
+          if (!c || c.type === ChannelType.GuildCategory || c.type === 4) return false;
+          const cLower = String(c.name || '').trim().toLowerCase();
+          return c.id === clean || cLower === lower || (norm && normalizeLookupName(c.name) === norm);
+        });
+        return match?.id || null;
+      };
+
+      const resolveRoleId = (targetName) => {
+        const clean = String(targetName || '').trim();
+        if (!clean) return null;
+        const lower = clean.toLowerCase();
+        const norm = normalizeLookupName(clean);
+        if (createdRolesMap.has(clean)) return createdRolesMap.get(clean);
+        if (createdRolesMap.has(lower)) return createdRolesMap.get(lower);
+        for (const [k, v] of createdRolesMap.entries()) {
+          if (norm && normalizeLookupName(k) === norm) return v;
+        }
+        const match = latestRolesForBot.find((r) => {
+          if (!r || r.id === guild.id) return false;
+          const rLower = String(r.name || '').trim().toLowerCase();
+          return r.id === clean || rLower === lower || (norm && normalizeLookupName(r.name) === norm);
+        });
+        return match?.id || null;
+      };
+
+      const botRes = await applyBotFeatures({
+        guildId,
+        botFeatures: structure.botFeatures,
+        resolveChannelId,
+        resolveRoleId,
+      });
+      featuresUpdated = botRes.featuresUpdated;
+      featuresChanged = botRes.featuresChanged;
+    }
+
     logger.success(
       'SERVER_BUILDER',
-      `${guild.name} sunucusunda kurulum tamamlandı: ${rolesCreated} yeni rol, ${rolesUpdated} güncellenen rol, ${categoriesCreated} yeni kategori, ${channelsCreated} yeni kanal, ${channelsUpdated} güncellenen kanal, ${channelsDeleted} silinen kanal.`
+      `${guild.name} sunucusunda kurulum tamamlandı: ${rolesCreated} yeni rol, ${rolesUpdated} güncellenen rol, ${categoriesCreated} yeni kategori, ${channelsCreated} yeni kanal, ${channelsUpdated} güncellenen kanal, ${channelsDeleted} silinen kanal, ${featuresUpdated} bot özelliği güncellendi.`
     );
 
     return {
@@ -1202,6 +1532,8 @@ async function applyServerStructure({ client, guildId, structure, mode = 'APPEND
       channelsCreated,
       channelsUpdated,
       channelsDeleted,
+      featuresUpdated,
+      featuresChanged,
     };
   } catch (err) {
     logger.error('SERVER_BUILDER', `Sunucu kurulum hatası: ${err.message}`);
@@ -1258,10 +1590,14 @@ async function fetchCurrentServerStructure({ client, guildId }) {
     const nonCategoryChannels = Array.from(freshChannels.values())
       .filter((c) => c && c.type !== ChannelType.GuildCategory && c.type !== 4);
 
-    // Rol ID -> Rol Adı haritası
+    // Rol ID -> Rol Adı haritası ve Kanal ID -> Kanal Adı haritası
     const roleIdToName = new Map();
     for (const r of freshRoles.values()) {
       roleIdToName.set(r.id, r.name);
+    }
+    const channelIdToName = new Map();
+    for (const c of freshChannels.values()) {
+      if (c?.id && c?.name) channelIdToName.set(c.id, c.name);
     }
 
     const parseChannelObj = (ch) => {
@@ -1364,11 +1700,14 @@ async function fetchCurrentServerStructure({ client, guildId }) {
       });
     }
 
+    const botFeatures = await fetchCurrentBotFeatures(guildId, channelIdToName, roleIdToName);
+
     const structure = {
       serverName: guild.name,
       description: guild.description || '',
       roles,
       categories: categoriesList,
+      ...(Object.keys(botFeatures).length > 0 ? { botFeatures } : {}),
     };
 
     logger.info(
@@ -1432,12 +1771,30 @@ function stripDiscordIdsFromStructure(structure) {
     return cleanCat;
   });
 
+  let cleanBotFeatures;
+  if (structure?.botFeatures && typeof structure.botFeatures === 'object' && !Array.isArray(structure.botFeatures)) {
+    cleanBotFeatures = {};
+    for (const [k, v] of Object.entries(structure.botFeatures)) {
+      const key = String(k || '').trim().toLowerCase();
+      if (!BOT_FEATURE_KEYS.has(key)) continue;
+      if (typeof v === 'boolean') {
+        cleanBotFeatures[key] = { enabled: v };
+      } else if (v && typeof v === 'object') {
+        const entry = { enabled: Boolean(v.enabled) };
+        if (typeof v.channel === 'string' && v.channel.trim()) entry.channel = v.channel.trim();
+        if (typeof v.role === 'string' && v.role.trim()) entry.role = v.role.trim();
+        cleanBotFeatures[key] = entry;
+      }
+    }
+  }
+
   return {
     structure: {
       serverName: structure?.serverName || 'Sunucu Şablonu',
       description: structure?.description || '',
       roles,
       categories,
+      ...(cleanBotFeatures && Object.keys(cleanBotFeatures).length > 0 ? { botFeatures: cleanBotFeatures } : {}),
     },
     roleCount: roles.length,
     categoryCount: categories.length,
