@@ -110,10 +110,10 @@ const MODULE_GROUPS = [
   },
   {
     index: '03',
-    title: 'Ekonomi, Oyunlar & AI',
+    title: 'Ekonomi, Oyunlar & Müzik',
     icon: Coins,
     items: [
-      'Yapay Zeka Asistanı & Sunucu Hafızası (/ai, /ciz)',
+      'Canlı Web Music Player & Kuyruk Yönetimi (/oynat)',
       'Kelime Oyunu (TDK Doğrulamalı) & BOM Oyunu',
       'Ekonomi, Mağaza, Meslekler & Özel Bahis (/bahis)',
       'Seviye & XP Sistemi + Paylaşılabilir Liderlik',
@@ -123,8 +123,8 @@ const MODULE_GROUPS = [
 ];
 
 const VERIFIED_COMMANDS = [
-  { cmd: '/ai [mesaj]', desc: 'Sunucu hafızası ve yetkili aksiyonlarıyla yapay zeka sohbeti.' },
   { cmd: '/oynat [sarki]', desc: 'Ses kanalında yüksek kaliteli müzik yayını başlatır.' },
+  { cmd: '/bahis', desc: 'Yazı tura, blackjack, mayın tarlası ve özel bahis oyunları oynatır.' },
   { cmd: '/ozeloda', desc: 'Join-to-Create geçici ses odası ayarlarını yönetir.' },
   { cmd: '/rank [kullanici]', desc: 'Metin ve ses kanalı XP seviye kartını gösterir.' },
   { cmd: '/sil [miktar]', desc: 'Kullanıcı, bot ve sabit mesaj filtreli toplu silme yapar.' },
