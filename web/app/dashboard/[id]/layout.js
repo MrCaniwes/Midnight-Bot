@@ -50,6 +50,7 @@ import {
   Archive,
   Store,
   Gamepad2,
+  Smile,
 } from 'lucide-react';
 
 export default function DashboardGuildLayout({ children }) {
@@ -399,6 +400,13 @@ export default function DashboardGuildLayout({ children }) {
       href: `/dashboard/${guildId}/messages`,
       active: pathname.includes('/messages'),
     },
+    {
+      id: 'assets',
+      name: 'Emoji & Sticker',
+      icon: Smile,
+      href: `/dashboard/${guildId}/assets`,
+      active: pathname.includes('/assets'),
+    },
   ];
 
   const moduleCategories = [
@@ -648,6 +656,7 @@ export default function DashboardGuildLayout({ children }) {
     { name: 'Genel Bakış', desc: 'Sunucu istatistikleri ve genel özet', href: `/dashboard/${guildId}`, icon: Layout, keywords: ['genel', 'dashboard', 'panel', 'özet', 'istatistik', 'home'] },
     { name: 'Bot Profili', desc: 'Sunucuya özel bot takma adı ve avatarı', href: `/dashboard/${guildId}/bot-profile`, icon: Bot, keywords: ['bot', 'profil', 'isim', 'avatar', 'resim', 'nickname'] },
     { name: 'Mesaj Gönder', desc: 'Kanallara özel veya embed mesaj yayınlama', href: `/dashboard/${guildId}/messages`, icon: Send, keywords: ['mesaj', 'embed', 'duyuru', 'yaz'] },
+    { name: 'Emoji & Sticker Yönetimi', desc: 'Sunucu emojisi/stickerı ekleme, düzenleme ve silme', href: `/dashboard/${guildId}/assets`, icon: Smile, keywords: ['emoji', 'sticker', 'çıkartma', 'gif', 'çal', 'ifade'] },
     { name: 'Seviye & XP Sistemi', desc: 'Metin/ses XP kazanımı, seviye atlama ve rol ödülleri', href: `/dashboard/${guildId}/levels`, icon: Zap, keywords: ['seviye', 'xp', 'level', 'rank', 'ödül', 'sıralama', 'ses xp'] },
     { name: 'Yapay Zeka (AI) & Sohbet', desc: 'Etiket ve yanıtla çalışan yapay zeka sohbet motoru', href: `/dashboard/${guildId}/ai`, icon: Sparkles, keywords: ['ai', 'yapay zeka', 'sohbet', 'bot', 'gemini', 'gpt', 'groq', 'chat', 'akıllı', 'etiket', 'reply'] },
     { name: 'Liderlik Tablosu', desc: 'Sunucu seviye ve servet sıralaması', href: `/leaderboard/${guildId}`, icon: Trophy, keywords: ['liderlik', 'sıralama', 'leaderboard', 'leadboard', 'kürsü', 'top'] },

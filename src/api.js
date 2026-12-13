@@ -132,6 +132,14 @@ const {
   validateAndSanitizeServerStructure,
   stripDiscordIdsFromStructure,
 } = require('./serverBuilder');
+const {
+  listGuildAssets,
+  createGuildEmoji,
+  renameGuildEmoji,
+  deleteGuildEmoji,
+  createGuildSticker,
+  deleteGuildSticker,
+} = require('./guildAssets');
 const Discord = require('discord.js');
 const {
   EmbedBuilder,
@@ -365,6 +373,9 @@ function sendJson(res, statusCode, data) {
 
 function getBodyLimitForPath(rawUrl) {
   const pathOnly = String(rawUrl || '').split('?')[0];
+  if (pathOnly === '/api/guild-assets') {
+    return 2 * 1024 * 1024;
+  }
   if (pathOnly === '/api/ai/test' || pathOnly === '/api/ai/memories') {
     return 20 * 1024;
   }
@@ -2309,6 +2320,90 @@ function startApiServer(client, port = 4000) {
         if (!guildId) return sendJson(res, 400, { error: 'guildId gerekli.' });
         const analytics = await getGuildAnalytics(guildId, Number(days) || 14);
         return sendJson(res, 200, analytics);
+      }
+
+      // 3.38d. Emoji & Sticker Yönetimi Endpoints
+      if (req.method === 'GET' && pathname === '/api/guild-assets') {
+        const guildId = parsedUrl.searchParams.get('guildId');
+        if (!guildId) return sendJson(res, 400, { error: 'guildId gerekli.' });
+        const actorCtx = await verifyGuildActor(client, req, res, guildId);
+        if (!actorCtx) return;
+
+        const data = await listGuildAssets(actorCtx.guild);
+        return sendJson(res, 200, { success: true, ...data });
+      }
+
+      if (req.method === 'POST' && pathname === '/api/guild-assets') {
+        const body = await parseBody(req);
+        const { guildId, action } = body || {};
+        if (!guildId) return sendJson(res, 400, { error: 'guildId gerekli.' });
+
+        const actorCtx = await verifyGuildActor(client, req, res, guildId);
+        if (!actorCtx) return;
+
+        if (action === 'create-emoji') {
+          const result = await createGuildEmoji(actorCtx.guild, {
+            name: body.name,
+            dataUri: body.dataUri,
+            url: body.url,
+            emojiCode: body.emojiCode,
+            reason: `Panel yetkili: ${actorCtx.actorId}`,
+          });
+          if (!result.ok) return sendJson(res, 400, { error: result.error });
+          logger.api(`AUDIT guild-assets/create-emoji: actor=${actorCtx.actorId} guild=${guildId} name=${result.emoji.name}`);
+          return sendJson(res, 200, { success: true, emoji: result.emoji });
+        }
+
+        if (action === 'rename-emoji') {
+          const result = await renameGuildEmoji(actorCtx.guild, body.emojiId, body.name);
+          if (!result.ok) return sendJson(res, 400, { error: result.error });
+          logger.api(`AUDIT guild-assets/rename-emoji: actor=${actorCtx.actorId} guild=${guildId} id=${body.emojiId}`);
+          return sendJson(res, 200, { success: true, emoji: result.emoji });
+        }
+
+        if (action === 'create-sticker') {
+          const result = await createGuildSticker(actorCtx.guild, {
+            name: body.name,
+            tags: body.tags,
+            description: body.description,
+            dataUri: body.dataUri,
+            url: body.url,
+            reason: `Panel yetkili: ${actorCtx.actorId}`,
+          });
+          if (!result.ok) return sendJson(res, 400, { error: result.error });
+          logger.api(`AUDIT guild-assets/create-sticker: actor=${actorCtx.actorId} guild=${guildId} name=${result.sticker.name}`);
+          return sendJson(res, 200, { success: true, sticker: result.sticker });
+        }
+
+        return sendJson(res, 400, { error: 'Geçersiz işlem.' });
+      }
+
+      if (req.method === 'DELETE' && pathname === '/api/guild-assets') {
+        const guildId = parsedUrl.searchParams.get('guildId');
+        const type = parsedUrl.searchParams.get('type');
+        const id = parsedUrl.searchParams.get('id');
+        if (!guildId || !type || !id) {
+          return sendJson(res, 400, { error: 'guildId, type ve id gerekli.' });
+        }
+
+        const actorCtx = await verifyGuildActor(client, req, res, guildId);
+        if (!actorCtx) return;
+
+        if (type === 'emoji') {
+          const result = await deleteGuildEmoji(actorCtx.guild, id);
+          if (!result.ok) return sendJson(res, 400, { error: result.error });
+          logger.api(`AUDIT guild-assets/delete-emoji: actor=${actorCtx.actorId} guild=${guildId} id=${id}`);
+          return sendJson(res, 200, { success: true });
+        }
+
+        if (type === 'sticker') {
+          const result = await deleteGuildSticker(actorCtx.guild, id);
+          if (!result.ok) return sendJson(res, 400, { error: result.error });
+          logger.api(`AUDIT guild-assets/delete-sticker: actor=${actorCtx.actorId} guild=${guildId} id=${id}`);
+          return sendJson(res, 200, { success: true });
+        }
+
+        return sendJson(res, 400, { error: 'Geçersiz tür (emoji veya sticker).' });
       }
 
       // 3.39. AI Sunucu Mimarı — Sunucu Yedekleme (Backups)
