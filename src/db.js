@@ -25,6 +25,35 @@ const inviteStatsCache = new Map();
 const mediaChannelsCache = new Map();
 let tableInitPromise = null;
 
+// ==========================================
+// YÜKSEK TRAFİK / HOT-PATH TTL ÖNBELLEK KATMANI
+// ==========================================
+const HOT_CACHE_TTL_MS = Math.max(5000, Number(process.env.DB_HOT_CACHE_TTL_MS) || 60000);
+const HOT_CACHE_MAX_ENTRIES = 5000;
+const hotCache = new Map();
+
+function getHotCache(key) {
+  const entry = hotCache.get(key);
+  if (!entry) return undefined;
+  if (Date.now() > entry.expiresAt) {
+    hotCache.delete(key);
+    return undefined;
+  }
+  return entry.value;
+}
+
+function setHotCache(key, value, ttlMs = HOT_CACHE_TTL_MS) {
+  if (hotCache.size >= HOT_CACHE_MAX_ENTRIES && !hotCache.has(key)) {
+    const oldestKey = hotCache.keys().next().value;
+    if (oldestKey !== undefined) hotCache.delete(oldestKey);
+  }
+  hotCache.set(key, { value, expiresAt: Date.now() + ttlMs });
+}
+
+function invalidateHotCache(key) {
+  hotCache.delete(key);
+}
+
 function getPool() {
   if (pool) return pool;
   if (!Pool) return null;
@@ -35,11 +64,18 @@ function getPool() {
   }
 
   try {
+    const maxConnections = Math.max(5, Math.min(100, Number(process.env.DB_POOL_MAX) || 25));
     pool = new Pool({
       connectionString,
-      max: 10,
+      max: maxConnections,
       idleTimeoutMillis: 30000,
-      connectionTimeoutMillis: 5000,
+      connectionTimeoutMillis: 8000,
+      keepAlive: true,
+      keepAliveInitialDelayMillis: 10000,
+      statement_timeout: 15000,
+      query_timeout: 18000,
+      lock_timeout: 5000,
+      idle_in_transaction_session_timeout: 10000,
     });
 
     pool.on('error', (err) => {
@@ -929,6 +965,24 @@ async function ensureTable(db) {
           );
         `);
 
+        // Yüksek trafikli sorgular için performans & kilit önleme indeksleri
+        const perfIndexes = [
+          'CREATE INDEX IF NOT EXISTS "idx_autoresponder_guild" ON "AutoResponder" ("guildId");',
+          'CREATE INDEX IF NOT EXISTS "idx_custommessage_guild" ON "CustomMessage" ("guildId");',
+          'CREATE INDEX IF NOT EXISTS "idx_buttonrole_guild" ON "ButtonRolePanel" ("guildId");',
+          'CREATE INDEX IF NOT EXISTS "idx_ticketcase_guild_user" ON "TicketCase" ("guildId", "userId");',
+          'CREATE INDEX IF NOT EXISTS "idx_ticketcase_channel" ON "TicketCase" ("channelId");',
+          'CREATE INDEX IF NOT EXISTS "idx_ticketcase_guild_status" ON "TicketCase" ("guildId", "status");',
+          'CREATE INDEX IF NOT EXISTS "idx_usereconomy_guild_user" ON "UserEconomy" ("guildId", "userId");',
+          'CREATE INDEX IF NOT EXISTS "idx_userlevel_guild_user" ON "UserLevel" ("guildId", "userId");',
+          'CREATE INDEX IF NOT EXISTS "idx_mediachannel_guild_channel" ON "MediaChannel" ("guildId", "channelId");',
+          'CREATE INDEX IF NOT EXISTS "idx_registerstaff_guild_staff" ON "RegisterStaffStat" ("guildId", "staffId");',
+          'CREATE INDEX IF NOT EXISTS "idx_usercustomrole_guild_user" ON "UserCustomRole" ("guildId", "userId");',
+        ];
+        for (const idxQuery of perfIndexes) {
+          await db.query(idxQuery).catch(() => {});
+        }
+
         logger.db('PostgreSQL bağlantısı aktif • 32/32 Tablo şeması başarıyla senkronize edildi.');
       } catch (err) {
         console.warn('⚠️ [PostgreSQL] AutoRole tablosu oluşturulurken hata:', err.message);
@@ -948,6 +1002,10 @@ function initDb() {
 
 async function getAutoRoleSettings(guildId) {
   if (!guildId) return null;
+
+  const cacheKey = `autorole:${guildId}`;
+  const cached = getHotCache(cacheKey);
+  if (cached !== undefined) return cached;
 
   const db = getPool();
   if (!db) {
@@ -989,8 +1047,10 @@ async function getAutoRoleSettings(guildId) {
         buttonUrl: row.buttonUrl || 'https://mrcaniwes.store',
       };
       memoryCache.set(guildId, normalized);
+      setHotCache(cacheKey, normalized);
       return normalized;
     }
+    setHotCache(cacheKey, null);
     return null;
   } catch (err) {
     console.warn(`[DB] getAutoRoleSettings (${guildId}) hata:`, err.message);
@@ -1101,6 +1161,7 @@ async function saveAutoRoleSettings(guildId, settings) {
     }
   }
 
+  setHotCache(`autorole:${guildId}`, normalized);
   return normalized;
 }
 
@@ -1152,6 +1213,10 @@ function getDefaultWelcomeSettings(guildId) {
 
 async function getWelcomeSettings(guildId) {
   if (!guildId) return null;
+
+  const cacheKey = `welcome:${guildId}`;
+  const cached = getHotCache(cacheKey);
+  if (cached !== undefined) return cached;
 
   const db = getPool();
   if (!db) {
@@ -1206,9 +1271,12 @@ async function getWelcomeSettings(guildId) {
         leaveButtonUrl: row.leaveButtonUrl || defaults.leaveButtonUrl,
       };
       welcomeMemoryCache.set(guildId, normalized);
+      setHotCache(cacheKey, normalized);
       return normalized;
     }
-    return welcomeMemoryCache.get(guildId) || getDefaultWelcomeSettings(guildId);
+    const def = welcomeMemoryCache.get(guildId) || getDefaultWelcomeSettings(guildId);
+    setHotCache(cacheKey, def);
+    return def;
   } catch (err) {
     console.warn(`[DB] getWelcomeSettings (${guildId}) hata:`, err.message);
     return welcomeMemoryCache.get(guildId) || getDefaultWelcomeSettings(guildId);
@@ -1345,11 +1413,16 @@ async function saveWelcomeSettings(guildId, settings) {
     }
   }
 
+  setHotCache(`welcome:${guildId}`, normalized);
   return normalized;
 }
 
 async function getAutoResponders(guildId) {
   if (!guildId) return [];
+
+  const cacheKey = `autoresponders:${guildId}`;
+  const cached = getHotCache(cacheKey);
+  if (cached !== undefined) return cached;
 
   const db = getPool();
   if (!db) {
@@ -1392,6 +1465,7 @@ async function getAutoResponders(guildId) {
       updatedAt: row.updatedAt,
     }));
     autoResponderMemoryCache.set(guildId, rows);
+    setHotCache(cacheKey, rows);
     return rows;
   } catch (err) {
     console.warn(`[DB] getAutoResponders (${guildId}) hata:`, err.message);
@@ -1442,6 +1516,7 @@ async function saveAutoResponders(guildId, items) {
     }
   }
 
+  setHotCache(`autoresponders:${guildId}`, items);
   return items;
 }
 
@@ -1593,6 +1668,10 @@ async function deleteCustomMessage(guildId, id) {
 async function getModLogSettings(guildId) {
   if (!guildId) return null;
 
+  const cacheKey = `modlog:${guildId}`;
+  const cached = getHotCache(cacheKey);
+  if (cached !== undefined) return cached;
+
   const db = getPool();
   if (!db) {
     return modLogMemoryCache.get(guildId) || null;
@@ -1624,8 +1703,11 @@ async function getModLogSettings(guildId) {
         updatedAt: row.updatedAt,
       };
       modLogMemoryCache.set(guildId, normalized);
+      setHotCache(cacheKey, normalized);
       return normalized;
     }
+    setHotCache(cacheKey, null);
+    return null;
   } catch (err) {
     console.warn(`[DB] getModLogSettings (${guildId}) hata:`, err.message);
   }
@@ -1704,6 +1786,7 @@ async function saveModLogSettings(guildId, settings) {
     }
   }
 
+  setHotCache(`modlog:${guildId}`, normalized);
   return normalized;
 }
 
@@ -2618,6 +2701,10 @@ const defaultGuardSettings = (guildId) => ({
 async function getGuardSettings(guildId) {
   if (!guildId) return null;
 
+  const cacheKey = `guard:${guildId}`;
+  const cached = getHotCache(cacheKey);
+  if (cached !== undefined) return cached;
+
   const db = getPool();
   if (!db) {
     return guardSettingsMemoryCache.get(guildId) || defaultGuardSettings(guildId);
@@ -2630,10 +2717,12 @@ async function getGuardSettings(guildId) {
       const row = res.rows[0];
       const merged = { ...defaultGuardSettings(guildId), ...row };
       guardSettingsMemoryCache.set(guildId, merged);
+      setHotCache(cacheKey, merged);
       return merged;
     }
     const def = defaultGuardSettings(guildId);
     guardSettingsMemoryCache.set(guildId, def);
+    setHotCache(cacheKey, def);
     return def;
   } catch (err) {
     console.warn(`⚠️ [DB] getGuardSettings hata (${guildId}):`, err.message);
@@ -2751,6 +2840,7 @@ async function saveGuardSettings(guildId, data) {
     }
   }
 
+  setHotCache(`guard:${guildId}`, normalized);
   return normalized;
 }
 
@@ -3498,6 +3588,11 @@ const DEFAULT_LEVEL_SETTINGS = {
 
 async function getLevelSettings(guildId) {
   if (!guildId) return { ...DEFAULT_LEVEL_SETTINGS, guildId };
+
+  const cacheKey = `levels:${guildId}`;
+  const cached = getHotCache(cacheKey);
+  if (cached !== undefined) return cached;
+
   const db = getPool();
   if (!db) {
     const data = readLocalJson('level-settings.json', {});
@@ -3508,7 +3603,7 @@ async function getLevelSettings(guildId) {
     const res = await db.query('SELECT * FROM "LevelSettings" WHERE "guildId" = $1 LIMIT 1', [guildId]);
     if (res.rows && res.rows.length > 0) {
       const row = res.rows[0];
-      return {
+      const mapped = {
         ...DEFAULT_LEVEL_SETTINGS,
         guildId: row.guildId,
         enabled: row.enabled ?? true,
@@ -3526,11 +3621,15 @@ async function getLevelSettings(guildId) {
         ignoredRoleIds: Array.isArray(row.ignoredRoleIds) ? row.ignoredRoleIds : [],
         boosterMultiplier: parseFloat(row.boosterMultiplier) || 1.5,
       };
+      setHotCache(cacheKey, mapped);
+      return mapped;
     }
   } catch (err) {
     console.warn('[DB] getLevelSettings hata:', err.message);
   }
-  return { ...DEFAULT_LEVEL_SETTINGS, guildId };
+  const def = { ...DEFAULT_LEVEL_SETTINGS, guildId };
+  setHotCache(cacheKey, def);
+  return def;
 }
 
 async function saveLevelSettings(guildId, settings) {
@@ -3589,6 +3688,7 @@ async function saveLevelSettings(guildId, settings) {
       JSON.stringify(merged.ignoredRoleIds || []),
       merged.boosterMultiplier,
     ]);
+    invalidateHotCache(`levels:${guildId}`);
     return res.rows[0];
   } catch (err) {
     console.error('[DB] saveLevelSettings hata:', err.message);
@@ -4641,6 +4741,11 @@ const DEFAULT_MEDIA_CHANNEL = {
 
 async function getMediaChannels(guildId) {
   if (!guildId) return [];
+
+  const cacheKey = `media:${guildId}`;
+  const cached = getHotCache(cacheKey);
+  if (cached !== undefined) return cached;
+
   const db = getPool();
   if (!db) {
     return Array.from(mediaChannelsCache.values()).filter((c) => c.guildId === guildId);
@@ -4649,7 +4754,9 @@ async function getMediaChannels(guildId) {
   await ensureTable(db);
   try {
     const res = await db.query('SELECT * FROM "MediaChannel" WHERE "guildId" = $1 ORDER BY "createdAt" ASC', [guildId]);
-    return res.rows;
+    const rows = res.rows || [];
+    setHotCache(cacheKey, rows);
+    return rows;
   } catch (err) {
     console.warn('[DB] getMediaChannels hata:', err.message);
     return Array.from(mediaChannelsCache.values()).filter((c) => c.guildId === guildId);
@@ -4658,23 +4765,8 @@ async function getMediaChannels(guildId) {
 
 async function getMediaChannel(guildId, channelId) {
   if (!guildId || !channelId) return null;
-  const key = `${guildId}_${channelId}`;
-  const db = getPool();
-  if (!db) {
-    return mediaChannelsCache.get(key) || null;
-  }
-
-  await ensureTable(db);
-  try {
-    const res = await db.query('SELECT * FROM "MediaChannel" WHERE "guildId" = $1 AND "channelId" = $2', [
-      guildId,
-      channelId,
-    ]);
-    return res.rows[0] || null;
-  } catch (err) {
-    console.warn('[DB] getMediaChannel hata:', err.message);
-    return mediaChannelsCache.get(key) || null;
-  }
+  const channels = await getMediaChannels(guildId);
+  return channels.find((c) => c.channelId === channelId) || null;
 }
 
 async function saveMediaChannel(guildId, data = {}) {
@@ -4731,9 +4823,11 @@ async function saveMediaChannel(guildId, data = {}) {
         record.exemptRoleIds,
       ]
     );
+    invalidateHotCache(`media:${guildId}`);
     return record;
   } catch (err) {
     console.error('[DB] saveMediaChannel hata:', err.message);
+    invalidateHotCache(`media:${guildId}`);
     return record;
   }
 }
@@ -4742,6 +4836,7 @@ async function deleteMediaChannel(guildId, channelId) {
   if (!guildId || !channelId) return false;
   const key = `${guildId}_${channelId}`;
   mediaChannelsCache.delete(key);
+  invalidateHotCache(`media:${guildId}`);
 
   const db = getPool();
   if (!db) return true;
@@ -4749,6 +4844,7 @@ async function deleteMediaChannel(guildId, channelId) {
   await ensureTable(db);
   try {
     await db.query('DELETE FROM "MediaChannel" WHERE "guildId" = $1 AND "channelId" = $2', [guildId, channelId]);
+    invalidateHotCache(`media:${guildId}`);
     return true;
   } catch (err) {
     console.error('[DB] deleteMediaChannel hata:', err.message);
@@ -6189,6 +6285,11 @@ function normalizeMiniGameRow(guildId, row = {}) {
 
 async function getMiniGameSettings(guildId) {
   if (!guildId) return defaultMiniGameSettings('');
+
+  const cacheKey = `minigames:${guildId}`;
+  const cached = getHotCache(cacheKey);
+  if (cached !== undefined) return cached;
+
   const db = getPool();
   if (!db) {
     return miniGameSettingsMemory.get(guildId) || defaultMiniGameSettings(guildId);
@@ -6202,12 +6303,15 @@ async function getMiniGameSettings(guildId) {
     if (res.rows[0]) {
       const normalized = normalizeMiniGameRow(guildId, res.rows[0]);
       miniGameSettingsMemory.set(guildId, normalized);
+      setHotCache(cacheKey, normalized);
       return normalized;
     }
   } catch (err) {
     console.warn('[DB] getMiniGameSettings hata:', err.message);
   }
-  return miniGameSettingsMemory.get(guildId) || defaultMiniGameSettings(guildId);
+  const def = miniGameSettingsMemory.get(guildId) || defaultMiniGameSettings(guildId);
+  setHotCache(cacheKey, def);
+  return def;
 }
 
 async function saveMiniGameSettings(guildId, data = {}) {
@@ -6289,6 +6393,7 @@ async function saveMiniGameSettings(guildId, data = {}) {
       console.warn('[DB] saveMiniGameSettings hata:', err.message);
     }
   }
+  setHotCache(`minigames:${guildId}`, merged);
   return merged;
 }
 
@@ -6342,6 +6447,91 @@ function getIstanbulDateKey(date = new Date()) {
   return fmt.format(date); // YYYY-MM-DD
 }
 
+const pendingDailyStats = new Map();
+let dailyStatsFlushTimer = null;
+let isFlushingDailyStats = false;
+let dailyStatsShutdownHookRegistered = false;
+
+async function flushPendingDailyStats() {
+  if (pendingDailyStats.size === 0 || isFlushingDailyStats) return 0;
+  const db = getPool();
+  if (!db) return 0;
+
+  isFlushingDailyStats = true;
+  const entries = Array.from(pendingDailyStats.entries());
+  pendingDailyStats.clear();
+
+  try {
+    await ensureTable(db);
+    const guildIds = [];
+    const dates = [];
+    const messages = [];
+    const voiceMinutes = [];
+    const joins = [];
+    const leaves = [];
+
+    for (const [, item] of entries) {
+      guildIds.push(item.guildId);
+      dates.push(item.date);
+      messages.push(item.messages);
+      voiceMinutes.push(item.voiceMinutes);
+      joins.push(item.joins);
+      leaves.push(item.leaves);
+    }
+
+    await db.query(
+      `INSERT INTO "GuildDailyStat" ("guildId", "date", "messages", "voiceMinutes", "joins", "leaves", "updatedAt")
+       SELECT g, d, m, v, j, l, CURRENT_TIMESTAMP
+       FROM UNNEST($1::text[], $2::text[], $3::int[], $4::int[], $5::int[], $6::int[]) AS t(g, d, m, v, j, l)
+       ON CONFLICT ("guildId", "date") DO UPDATE SET
+         "messages" = "GuildDailyStat"."messages" + EXCLUDED."messages",
+         "voiceMinutes" = "GuildDailyStat"."voiceMinutes" + EXCLUDED."voiceMinutes",
+         "joins" = "GuildDailyStat"."joins" + EXCLUDED."joins",
+         "leaves" = "GuildDailyStat"."leaves" + EXCLUDED."leaves",
+         "updatedAt" = CURRENT_TIMESTAMP`,
+      [guildIds, dates, messages, voiceMinutes, joins, leaves]
+    );
+
+    return entries.length;
+  } catch (err) {
+    console.warn('[DB] flushPendingDailyStats hata:', err.message);
+    // Başarısız olursa kayıp olmaması için birikenleri geri ekle
+    for (const [k, item] of entries) {
+      const cur = pendingDailyStats.get(k);
+      if (cur) {
+        cur.messages += item.messages;
+        cur.voiceMinutes += item.voiceMinutes;
+        cur.joins += item.joins;
+        cur.leaves += item.leaves;
+      } else {
+        pendingDailyStats.set(k, item);
+      }
+    }
+    return 0;
+  } finally {
+    isFlushingDailyStats = false;
+  }
+}
+
+function ensureDailyStatBatcher() {
+  if (!dailyStatsFlushTimer) {
+    dailyStatsFlushTimer = setInterval(() => {
+      flushPendingDailyStats().catch(() => {});
+    }, 10000);
+    if (typeof dailyStatsFlushTimer.unref === 'function') {
+      dailyStatsFlushTimer.unref();
+    }
+  }
+  if (!dailyStatsShutdownHookRegistered) {
+    dailyStatsShutdownHookRegistered = true;
+    const onShutdown = () => {
+      flushPendingDailyStats().catch(() => {});
+    };
+    process.once('SIGTERM', onShutdown);
+    process.once('SIGINT', onShutdown);
+  }
+}
+
 async function incrementGuildDailyStat(guildId, field, amount = 1) {
   if (!guildId || !ALLOWED_ANALYTICS_FIELDS.has(field)) return false;
   const delta = Math.max(1, Math.floor(Number(amount) || 1));
@@ -6361,18 +6551,21 @@ async function incrementGuildDailyStat(guildId, field, amount = 1) {
 
   const db = getPool();
   if (db) {
-    await ensureTable(db);
-    try {
-      await db.query(
-        `INSERT INTO "GuildDailyStat" ("guildId", "date", "${field}", "updatedAt")
-         VALUES ($1, $2, $3, CURRENT_TIMESTAMP)
-         ON CONFLICT ("guildId", "date") DO UPDATE SET
-           "${field}" = "GuildDailyStat"."${field}" + $3,
-           "updatedAt" = CURRENT_TIMESTAMP`,
-        [String(guildId), dateKey, delta]
-      );
-    } catch (err) {
-      console.warn('[DB] incrementGuildDailyStat hata:', err.message);
+    const batchKey = `${guildId}|${dateKey}`;
+    const pending = pendingDailyStats.get(batchKey) || {
+      guildId: String(guildId),
+      date: dateKey,
+      messages: 0,
+      voiceMinutes: 0,
+      joins: 0,
+      leaves: 0,
+    };
+    pending[field] += delta;
+    pendingDailyStats.set(batchKey, pending);
+    ensureDailyStatBatcher();
+
+    if (pendingDailyStats.size >= 250) {
+      flushPendingDailyStats().catch(() => {});
     }
   }
   return true;
@@ -6409,6 +6602,19 @@ async function getGuildAnalytics(guildId, days = 14) {
       }
     } catch (err) {
       console.warn('[DB] getGuildAnalytics hata:', err.message);
+    }
+    // Henüz veritabanına flush edilmemiş anlık sayaçları da yansıt
+    for (const dk of dateKeys) {
+      const pending = pendingDailyStats.get(`${guildId}|${dk}`);
+      if (pending) {
+        const cur = rowMap.get(dk) || { messages: 0, voiceMinutes: 0, joins: 0, leaves: 0 };
+        rowMap.set(dk, {
+          messages: cur.messages + pending.messages,
+          voiceMinutes: cur.voiceMinutes + pending.voiceMinutes,
+          joins: cur.joins + pending.joins,
+          leaves: cur.leaves + pending.leaves,
+        });
+      }
     }
   } else if (guildId) {
     for (const dk of dateKeys) {
@@ -6668,6 +6874,11 @@ function normalizeCaptchaSettings(guildId, row = {}) {
 
 async function getCaptchaSettings(guildId) {
   if (!guildId) return defaultCaptchaSettings('');
+
+  const cacheKey = `captcha:${guildId}`;
+  const cached = getHotCache(cacheKey);
+  if (cached !== undefined) return cached;
+
   const db = getPool();
   if (!db) {
     return captchaSettingsMemory.get(guildId) || defaultCaptchaSettings(guildId);
@@ -6681,12 +6892,15 @@ async function getCaptchaSettings(guildId) {
     if (res.rows[0]) {
       const normalized = normalizeCaptchaSettings(guildId, res.rows[0]);
       captchaSettingsMemory.set(guildId, normalized);
+      setHotCache(cacheKey, normalized);
       return normalized;
     }
   } catch (err) {
     console.warn('[DB] getCaptchaSettings hata:', err.message);
   }
-  return captchaSettingsMemory.get(guildId) || defaultCaptchaSettings(guildId);
+  const def = captchaSettingsMemory.get(guildId) || defaultCaptchaSettings(guildId);
+  setHotCache(cacheKey, def);
+  return def;
 }
 
 async function saveCaptchaSettings(guildId, data = {}) {
@@ -6748,6 +6962,7 @@ async function saveCaptchaSettings(guildId, data = {}) {
       console.warn('[DB] saveCaptchaSettings hata:', err.message);
     }
   }
+  setHotCache(`captcha:${guildId}`, merged);
   return merged;
 }
 
@@ -6760,6 +6975,7 @@ module.exports = {
   saveReactionRolePanel,
   deleteReactionRolePanel,
   incrementGuildDailyStat,
+  flushPendingDailyStats,
   getGuildAnalytics,
   getMiniGameSettings,
   saveMiniGameSettings,
