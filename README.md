@@ -24,21 +24,23 @@
 
 **Midnight Bot**; Discord sunucularınızı karmaşık komutlarla değil, tek bir **Carbon Dark** temalı modern web panelinden yönetmenizi sağlayan tam kapsamlı, açık kaynaklı bir Discord bot ve dashboard altyapısıdır.
 
-Yapay zeka destekli sunucu mimarından (AI Server Builder), sunucu yedekleme ve şablon marketplace'inden özelleştirilebilir bahis oyunlu ekonomiye, canlı yayın bildirimlerinden (Kick, Twitch, YouTube) çekilişlere ve gerçek zamanlı Web Music Player'a kadar 20'den fazla modülü tek bir çatı altında sunar.
+Yapay zeka destekli sunucu mimarından (AI Server Builder), sunucu yedekleme ve şablon marketplace'inden, çift modlu Captcha (PNG + Cloudflare Turnstile) güvenliğine, özelleştirilebilir bahis oyunlu ekonomiden canlı yayın bildirimlerine (Kick, Twitch, YouTube, TikTok) ve gerçek zamanlı Web Music Player'a kadar **23'ten fazla modülü** tek bir çatı altında sunar.
 
 ---
 
 ## Öne Çıkan Özellikler
 
 ### Yönetim & Topluluk
-- **Genel Bakış & Canlı İstatistikler:** Sunucu özeti, bot yetki kontrolü, modül entegrasyon durumu ve zirve liderleri.
+- **Genel Bakış, Analytics & Canlı İstatistikler:** Sunucu özeti, günlük mesaj/üye büyüme grafikleri, bot yetki kontrolü, modül entegrasyon durumu ve tamamen mobil uyumlu (responsive) panel.
 - **Sunucuya Özel Bot Profili:** Discord Per-Guild Member Profile ile her sunucu için ayrı bot adı ve avatarı (canlı önizlemeli).
+- **Emoji & Sticker Yöneticisi:** Web panelinden veya `/emoji`, `/sticker` slash komutlarıyla sunucuya özel emoji ve sticker yükleme, arama ve yönetme.
 - **Otorol & Kayıt Sistemi:** Yeni üyelere otomatik rol, cinsiyet/yaş tabanlı kayıt ve karşılama akışı.
-- **Buton Rol & Klan Tag Sistemi:** Tek tıkla rol alma panelleri ve kullanıcı adına göre otomatik klan rolü.
+- **Buton Rol, Emoji Rol (Reaction Roles) & Klan Tag Sistemi:** Tek tıkla buton veya emoji tepkisiyle rol alma/bırakma panelleri ve kullanıcı adına göre otomatik klan rolü.
 - **Davet Takip (Invite Tracker):** Sahte hesap filtreli davet sayacı ve liderlik tablosu.
 - **Doğum Günü & Özel Gün Takvimi:** `/dogumgunu` komutu ve web paneliyle otomatik kutlama duyurusu, 24 saatlik doğum günü rolü ve hediye coin.
 
 ### Güvenlik & Moderasyon
+- **Captcha Doğrulama Sistemi (Çift Modlu):** Yeni üyeler için kanal/DM üzerinden görsel (PNG) kod doğrulaması veya web üzerinden Discord OAuth2 + **Cloudflare Turnstile** ("Ben robot değilim") doğrulaması (`/verify/[guildId]`), otomatik rol atama ve süreli bildirim temizleme.
 - **Anti-Raid & Koruma:** Kanal/rol silme koruması, spam ve toplu giriş engelleme.
 - **Uyarı & Sicil Sistemi + Toplu Silme:** `/uyar`, `/sicil` ile eşik bazlı otomatik ceza kademeleri (Timeout/Jail) ve `/sil` ile filtreli toplu mesaj silme (1–100).
 - **Güvenlik & Mod-Log:** Mesaj silme/düzenleme, rol, kanal, yasaklama ve ses hareketlerini detaylı loglama.
@@ -48,7 +50,7 @@ Yapay zeka destekli sunucu mimarından (AI Server Builder), sunucu yedekleme ve 
 - **Sadece Medya Kanalları:** Belirli kanallarda yalnızca resim, yalnızca video veya resim+video paylaşımına izin verme, otomatik thread ve tepki ekleme.
 - **Özel Ses Odaları (Join-to-Create):** Tek tıkla geçici ses odası oluşturma ve oda yönetimi.
 - **Zamanlanmış Mesajlar & Oto Cevaplayıcı:** Periyodik duyurular, mesaj havuzu rotasyonu ve anahtar kelime tepkileri.
-- **Canlı Yayın & Video Bildirimleri:** Kick, Twitch ve YouTube kanalları için otomatik canlı yayın/video duyuruları.
+- **Canlı Yayın & Video Bildirimleri:** Kick, Twitch, YouTube ve **TikTok** kanalları için yayın/video kapak görselli (thumbnail) otomatik duyurular.
 
 ### Ekonomi, Seviye & Eğlence
 - **Dinamik Ekonomi & Mağaza:** Özelleştirilebilir meslekler, evlilik yüzükleri, yatırımlar, rol marketi ve büyülü tılsımlar.
@@ -110,6 +112,8 @@ cp .env.example .env
 | `SESSION_SECRET` | Oturum çerezlerini imzalamak için 32+ karakter rastgele anahtar |
 | `AI_BASE_URL` | OpenAI uyumlu AI endpoint adresi (opsiyonel) |
 | `AI_API_KEY` | AI sağlayıcısı API anahtarı (opsiyonel) |
+| `TURNSTILE_SITE_KEY` | Web Captcha doğrulaması için Cloudflare Turnstile Site Key (opsiyonel) |
+| `TURNSTILE_SECRET_KEY` | Web Captcha doğrulaması için Cloudflare Turnstile Secret Key (opsiyonel) |
 
 > **Discord OAuth2 Ayarı:** Discord Developer Portal → OAuth2 → Redirects bölümüne `${NEXT_PUBLIC_APP_URL}/api/auth/callback` adresini eklemeyi unutmayın.
 
