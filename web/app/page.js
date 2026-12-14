@@ -153,12 +153,25 @@ export default function HomePage() {
   const [activeTabId, setActiveTabId] = useState('overview');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [copiedCmd, setCopiedCmd] = useState(null);
+  const [botStats, setBotStats] = useState({ moduleCount: 22, commandCount: 44 });
 
   useEffect(() => {
     fetch('/api/auth/me')
       .then((res) => res.json())
       .then((data) => {
         if (data?.user) setUser(data.user);
+      })
+      .catch(() => {});
+
+    fetch('/api/public/stats')
+      .then((res) => res.json())
+      .then((data) => {
+        if (data?.moduleCount || data?.commandCount) {
+          setBotStats({
+            moduleCount: Number(data.moduleCount) || 22,
+            commandCount: Number(data.commandCount) || 44,
+          });
+        }
       })
       .catch(() => {});
   }, []);
@@ -360,7 +373,7 @@ export default function HomePage() {
         <section className="grid grid-cols-2 lg:grid-cols-4 rounded-2xl bg-[#111113] border border-white/[0.08] divide-y lg:divide-y-0 lg:divide-x divide-white/[0.06]">
           <div className="p-5">
             <div className="font-display text-2xl font-bold text-white tabular-nums">
-              21
+              {botStats.moduleCount}
             </div>
             <div className="text-xs font-medium text-zinc-200 mt-1">
               Yönetim &amp; Topluluk Modülü
@@ -372,7 +385,7 @@ export default function HomePage() {
 
           <div className="p-5">
             <div className="font-display text-2xl font-bold text-white tabular-nums">
-              44
+              {botStats.commandCount}
             </div>
             <div className="text-xs font-medium text-zinc-200 mt-1">
               Slash Komutu
@@ -384,7 +397,7 @@ export default function HomePage() {
 
           <div className="p-5">
             <div className="font-display text-2xl font-bold text-white">
-              PostgreSQL 16
+              Bulut Senkronizasyon
             </div>
             <div className="text-xs font-medium text-zinc-200 mt-1">
               Kalıcı Veri &amp; Yedekleme
@@ -583,7 +596,7 @@ export default function HomePage() {
               </h2>
             </div>
             <span className="text-xs font-mono text-zinc-400">
-              Toplam 44 Slash Komutu
+              Toplam {botStats.commandCount} Slash Komutu
             </span>
           </div>
 

@@ -566,6 +566,26 @@ function startApiServer(client, port = 4000) {
         });
       }
 
+      // 1.1. Genel Bot İstatistikleri (Ana Sayfa)
+      if (req.method === 'GET' && pathname === '/api/public/stats') {
+        let commandCount = client?.commands?.size || 0;
+        if (!commandCount) {
+          try {
+            const fs = require('node:fs');
+            const path = require('node:path');
+            const cmdDir = path.join(__dirname, 'commands');
+            commandCount = fs.readdirSync(cmdDir).filter((f) => f.endsWith('.js')).length;
+          } catch {
+            commandCount = 44;
+          }
+        }
+        return sendJson(res, 200, {
+          moduleCount: 22,
+          commandCount,
+          guildCount: client?.guilds?.cache?.size || 0,
+        });
+      }
+
       // 1.5. Dahili Yetki Doğrulama Uçları (Next.js Middleware & Sunucu Listesi)
       if (req.method === 'GET' && pathname === '/api/auth/check-guild') {
         const guildId = parsedUrl.searchParams.get('guildId');
