@@ -82,6 +82,9 @@ Yapay zeka destekli sunucu mimarından (AI Server Builder), sunucu yedekleme ve 
 ### Sunucuya Özel Bot Profili
 ![Bot Profili](docs/screenshots/bot-profile.png)
 
+### Web Captcha Doğrulama (Cloudflare Turnstile)
+![Web Captcha Doğrulama](docs/screenshots/captcha-verify.png)
+
 ---
 
 ## Hızlı Kurulum (Docker Compose)

@@ -81,6 +81,20 @@ const SHOWCASE_TABS = [
       'Sunucu kimliğine özel takma ad yönetimi',
     ],
   },
+  {
+    id: 'captcha-verify',
+    label: 'Captcha Doğrulama',
+    image: '/screenshots/captcha-verify.png',
+    alt: 'Midnight Bot Web Captcha ve Cloudflare Turnstile doğrulama sayfası',
+    title: 'Discord OAuth2 + Cloudflare Turnstile Koruması',
+    summary:
+      'Yeni üyeleri kanal içi PNG kodla veya özel web doğrulama sayfasında Discord girişi ve Cloudflare Turnstile ile doğrulayın.',
+    bullets: [
+      'Discord hesabı ve sunucu üyeliği doğrulaması',
+      'Cloudflare Turnstile ("Ben robot değilim") koruması',
+      'Doğrulama sonrası otomatik rol verme ve süreli bildirim temizliği',
+    ],
+  },
 ];
 
 const MODULE_GROUPS = [
