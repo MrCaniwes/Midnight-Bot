@@ -587,7 +587,7 @@ function startApiServer(client, port = 4000) {
           }
         }
         return sendJson(res, 200, {
-          moduleCount: 22,
+          moduleCount: 23,
           commandCount,
           guildCount: client?.guilds?.cache?.size || 0,
         });

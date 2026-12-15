@@ -49,8 +49,8 @@ const SHOWCASE_TABS = [
       'Metin komutuyla kategori, rol ve izin matrisini oluşturun veya mevcut sunucunuzu çekip yapay zekayla revize edin.',
     bullets: [
       'Mevcut sunucu yapısını çekip akıllı senkronizasyonla güncelleme',
-      'Sunucu başına 15 anlık yedek alma ve JSON dışa aktarma',
-      'MN-XXXXXX paylaşım koduyla Şablon Marketplace paylaşımı',
+      'Prompt ile 17+ bot modülünü açıp kapatma ve kanal/rol eşleştirme',
+      '15 anlık yedek alma ve MN-XXXXXX koduyla Şablon Marketplace paylaşımı',
     ],
   },
   {
@@ -103,7 +103,7 @@ const MODULE_GROUPS = [
     title: 'Yönetim & Güvenlik',
     icon: ShieldCheck,
     items: [
-      'Anti-Raid & Koruma (Spam, Küfür, Link, Caps)',
+      'Anti-Raid & Çift Modlu Captcha (PNG + Cloudflare Turnstile)',
       'Uyarı & Sicil Sistemi (Eşik bazlı Timeout / Jail)',
       'Güvenlik & Mod-Log (Mesaj, Rol, Kanal, Ses)',
       'Destek (Ticket) Sistemi & HTML Transkript',
@@ -115,10 +115,10 @@ const MODULE_GROUPS = [
     title: 'Topluluk & Otomasyon',
     icon: Users,
     items: [
-      'Otorol, Kayıt Sistemi & Klan Tag Rolü',
-      'Buton Rol Panelleri & Emoji/Sticker Yöneticisi',
-      'Özel Ses Odaları (Join-to-Create)',
-      'Kick, Twitch, YouTube & TikTok Yayın Bildirimi',
+      'Özel Slash Komutlar, BDFD Script & Değişken Veritabanı',
+      'Giriş / Çıkış / Mesaj Öneği Olay Tetikleyicileri',
+      'Otorol, Kayıt Sistemi, Buton Rol, Emoji Rol & Klan Tag',
+      'Özel Ses Odaları (JTC) & Kick/Twitch/YouTube/TikTok Bildirimi',
       'Davet Takip, Doğum Günü & Zamanlanmış Mesajlar',
     ],
   },

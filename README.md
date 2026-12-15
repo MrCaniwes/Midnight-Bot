@@ -24,7 +24,7 @@
 
 **Midnight Bot**; Discord sunucularınızı karmaşık komutlarla değil, tek bir **Carbon Dark** temalı modern web panelinden yönetmenizi sağlayan tam kapsamlı, açık kaynaklı bir Discord bot ve dashboard altyapısıdır.
 
-Yapay zeka destekli sunucu mimarından (AI Server Builder), sunucu yedekleme ve şablon marketplace'inden, çift modlu Captcha (PNG + Cloudflare Turnstile) güvenliğine, özelleştirilebilir bahis oyunlu ekonomiden canlı yayın bildirimlerine (Kick, Twitch, YouTube, TikTok) ve gerçek zamanlı Web Music Player'a kadar **23'ten fazla modülü** tek bir çatı altında sunar.
+Yapay zeka destekli sunucu mimarından (AI Server Builder), BDFD tarzı script destekli sunucuya özel slash komut ve değişken veritabanından, sunucu yedekleme ve şablon marketplace'inden, çift modlu Captcha (PNG + Cloudflare Turnstile) güvenliğine, özelleştirilebilir bahis oyunlu ekonomiden canlı yayın bildirimlerine (Kick, Twitch, YouTube, TikTok) ve gerçek zamanlı Web Music Player'a kadar **23'ten fazla modülü** tek bir çatı altında sunar.
 
 ---
 
@@ -47,6 +47,7 @@ Yapay zeka destekli sunucu mimarından (AI Server Builder), sunucu yedekleme ve 
 - **Destek (Ticket) Sistemi:** Çoklu kategori, özel karşılama mesajı ve transcript destekli talep sistemi.
 
 ### Sohbet, Medya & Otomasyon
+- **Özel Slash Komutlar, Olay Tetikleyicileri & BDFD Script Motoru:** Sunucuya özel `/komut`, mesaj öneki (`!abone @üye`) veya Üye Katıldı/Ayrıldı olayları tanımlama; güvenli **BDFD benzeri (`$title[...]`, `$random[...]`, `$if[...]`, `$giveRole[...]`, `$thumbnail[$authorAvatar/$targetAvatar]`)** script editörü ve izole sunucu/kullanıcı **Değişken Veritabanı** (`$getUserVar`, `$addUserVar`, `$topUserVar`, `$getServerVar`).
 - **Sadece Medya Kanalları:** Belirli kanallarda yalnızca resim, yalnızca video veya resim+video paylaşımına izin verme, otomatik thread ve tepki ekleme.
 - **Özel Ses Odaları (Join-to-Create):** Tek tıkla geçici ses odası oluşturma ve oda yönetimi.
 - **Zamanlanmış Mesajlar & Oto Cevaplayıcı:** Periyodik duyurular, mesaj havuzu rotasyonu ve anahtar kelime tepkileri.
@@ -61,10 +62,9 @@ Yapay zeka destekli sunucu mimarından (AI Server Builder), sunucu yedekleme ve 
 - **Canlı Web Music Player:** Tarayıcıdan şarkı arama, kuyruk yönetimi ve anlık oynatıcı kontrolü.
 
 ### Yapay Zeka & Mimari
-- **AI Sunucu Mimarı:** Prompt ile sıfırdan sunucu tasarlama, mevcut sunucuyu çekip AI ile düzenleme, `.json` şablon yükleme ve detaylı rol/kanal izin editörü.
+- **AI Sunucu Mimarı:** Prompt ile sıfırdan sunucu tasarlama, mevcut sunucuyu çekip AI ile düzenleme, `.json` şablon yükleme, detaylı rol/kanal izin editörü ve **bot modüllerini (Otorol, Mod-Log, Koruma, Oyunlar vb.) prompt ile açıp kapatıp kanal/rolleri otomatik eşleştirme**.
 - **Sunucu Yedekleri (Backups):** Canlı sunucunun rol, kategori, kanal ve izin yapısını tek tıkla yedekleme (sunucu başı 15 yedek), `.json` olarak dışa aktarma ve tek tıkla editörde açıp geri yükleme.
 - **Şablon Marketplace & Paylaşım:** Topluluğun paylaştığı sunucu tasarımlarını keşfetme, kategori/arama/sıralama filtreleri, beğeni, önizleme, `MN-XXXXXX` paylaşım kodu ile yükleme ve kendi şablonlarını yayınlama.
-- **Yapay Zeka Asistanı (AI Bot):** Sunucuya özel kişilik, hafıza (memory) yönetimi ve sohbet asistanı.
 
 ---
 
@@ -135,6 +135,7 @@ docker compose up -d --build
 - **İç API Kimlik Doğrulaması:** Web paneli ile bot arasındaki tüm istekler `BOT_API_SECRET` (`x-api-key`) başlığı ile doğrulanır.
 - **İmzalı Oturumlar:** Kullanıcı oturumları `HMAC-SHA256` ile imzalanmış `httpOnly` çerezlerde saklanır.
 - **Sunucu Yetki Doğrulaması:** Dashboard ve API rotaları, kullanıcının ilgili sunucuda `Yönetici` veya `Sunucuyu Yönet` yetkisine sahip olduğunu doğrular.
+- **Güvenli Script Sandbox & Yüksek Ölçek Performansı:** BDFD script motoru `eval`/VM olmadan adım, uzunluk, rol yetkisi ve `https://` sınırlarıyla çalışır; PostgreSQL katmanı havuz zaman aşımları, `hotCache` TTL önbellek ve toplu günlük istatistik yazımıyla yüksek trafikte kilitlenmeyi önler.
 
 ---
 

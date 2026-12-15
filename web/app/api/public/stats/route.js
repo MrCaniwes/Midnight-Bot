@@ -12,7 +12,7 @@ export async function GET() {
     if (res.ok) {
       const data = await res.json();
       return NextResponse.json({
-        moduleCount: Number(data.moduleCount) || 22,
+        moduleCount: Number(data.moduleCount) || 23,
         commandCount: Number(data.commandCount) || 44,
         guildCount: Number(data.guildCount) || 0,
       });
@@ -20,7 +20,7 @@ export async function GET() {
   } catch {}
 
   return NextResponse.json({
-    moduleCount: 22,
+    moduleCount: 23,
     commandCount: 44,
     guildCount: 0,
   });
