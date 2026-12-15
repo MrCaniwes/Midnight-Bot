@@ -998,6 +998,15 @@ module.exports = {
     const command = client.commands.get(interaction.commandName);
 
     if (!command) {
+      if (interaction.guildId) {
+        try {
+          const { handleCustomSlashCommand } = require('../customCommands');
+          const handled = await handleCustomSlashCommand(interaction);
+          if (handled) return;
+        } catch (customCmdErr) {
+          console.error(`/${interaction.commandName} özel komut hatası:`, customCmdErr);
+        }
+      }
       await interaction.reply({
         content: 'Bu komut bulunamadı.',
         flags: MessageFlags.Ephemeral,

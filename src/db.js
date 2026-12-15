@@ -11,6 +11,7 @@ let pool = null;
 const memoryCache = new Map();
 const welcomeMemoryCache = new Map();
 const autoResponderMemoryCache = new Map();
+const customSlashCommandMemoryCache = new Map();
 const customMessageMemoryCache = new Map();
 const modLogMemoryCache = new Map();
 const registerMemoryCache = new Map();
@@ -179,6 +180,31 @@ async function ensureTable(db) {
             "leaveButtonStyle" TEXT DEFAULT 'SECONDARY',
             "leaveButtonUrl" TEXT,
 
+            "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+          );
+        `);
+
+        // CustomSlashCommand tablosunu oluştur
+        await db.query(`
+          CREATE TABLE IF NOT EXISTS "CustomSlashCommand" (
+            "id" TEXT PRIMARY KEY,
+            "guildId" TEXT NOT NULL,
+            "name" TEXT NOT NULL,
+            "description" TEXT NOT NULL DEFAULT 'Özel sunucu komutu',
+            "enabled" BOOLEAN NOT NULL DEFAULT true,
+            "ephemeral" BOOLEAN NOT NULL DEFAULT false,
+            "messageType" TEXT NOT NULL DEFAULT 'EMBED',
+            "normalContent" TEXT DEFAULT '',
+            "embedTitle" TEXT DEFAULT '',
+            "embedDescription" TEXT DEFAULT '',
+            "embedColor" TEXT DEFAULT '#5865F2',
+            "embedFooter" TEXT DEFAULT '',
+            "containerTitle" TEXT DEFAULT '',
+            "containerText" TEXT DEFAULT '',
+            "containerSubText" TEXT DEFAULT '',
+            "allowedRoleIds" TEXT DEFAULT '',
+            "cooldownSeconds" INTEGER NOT NULL DEFAULT 0,
             "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
             "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
           );
@@ -968,6 +994,7 @@ async function ensureTable(db) {
         // Yüksek trafikli sorgular için performans & kilit önleme indeksleri
         const perfIndexes = [
           'CREATE INDEX IF NOT EXISTS "idx_autoresponder_guild" ON "AutoResponder" ("guildId");',
+          'CREATE INDEX IF NOT EXISTS "idx_customslashcommand_guild" ON "CustomSlashCommand" ("guildId");',
           'CREATE INDEX IF NOT EXISTS "idx_custommessage_guild" ON "CustomMessage" ("guildId");',
           'CREATE INDEX IF NOT EXISTS "idx_buttonrole_guild" ON "ButtonRolePanel" ("guildId");',
           'CREATE INDEX IF NOT EXISTS "idx_ticketcase_guild_user" ON "TicketCase" ("guildId", "userId");',
@@ -1518,6 +1545,141 @@ async function saveAutoResponders(guildId, items) {
 
   setHotCache(`autoresponders:${guildId}`, items);
   return items;
+}
+
+async function getCustomSlashCommands(guildId) {
+  if (!guildId) return [];
+
+  const cacheKey = `customcmds:${guildId}`;
+  const cached = getHotCache(cacheKey);
+  if (cached !== undefined) return cached;
+
+  const db = getPool();
+  if (!db) {
+    return customSlashCommandMemoryCache.get(guildId) || [];
+  }
+
+  await ensureTable(db);
+  try {
+    const res = await db.query(
+      'SELECT * FROM "CustomSlashCommand" WHERE "guildId" = $1 ORDER BY "createdAt" ASC',
+      [guildId]
+    );
+    const rows = (res.rows || []).map((row) => ({
+      id: row.id,
+      guildId: row.guildId,
+      name: String(row.name || '').toLowerCase(),
+      description: row.description || 'Özel sunucu komutu',
+      enabled: row.enabled !== false,
+      ephemeral: Boolean(row.ephemeral),
+      messageType: row.messageType || 'EMBED',
+      normalContent: row.normalContent ?? '',
+      embedTitle: row.embedTitle ?? '',
+      embedDescription: row.embedDescription ?? '',
+      embedColor: row.embedColor || '#5865F2',
+      embedFooter: row.embedFooter ?? '',
+      containerTitle: row.containerTitle ?? '',
+      containerText: row.containerText ?? '',
+      containerSubText: row.containerSubText ?? '',
+      allowedRoleIds: row.allowedRoleIds || '',
+      cooldownSeconds: Math.max(0, Math.min(3600, Number(row.cooldownSeconds) || 0)),
+      createdAt: row.createdAt,
+      updatedAt: row.updatedAt,
+    }));
+    customSlashCommandMemoryCache.set(guildId, rows);
+    setHotCache(cacheKey, rows);
+    return rows;
+  } catch (err) {
+    console.warn(`[DB] getCustomSlashCommands (${guildId}) hata:`, err.message);
+    return customSlashCommandMemoryCache.get(guildId) || [];
+  }
+}
+
+async function saveCustomSlashCommands(guildId, items) {
+  if (!guildId || !Array.isArray(items)) return [];
+
+  const seenNames = new Set();
+  const normalized = [];
+  for (const item of items.slice(0, 50)) {
+    const cleanName = String(item?.name || '')
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9_-]/g, '')
+      .slice(0, 32);
+    if (!cleanName || seenNames.has(cleanName)) continue;
+    seenNames.add(cleanName);
+
+    normalized.push({
+      id: item.id || `csc_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+      guildId,
+      name: cleanName,
+      description: String(item.description || 'Özel sunucu komutu').trim().slice(0, 100) || 'Özel sunucu komutu',
+      enabled: item.enabled !== false,
+      ephemeral: Boolean(item.ephemeral),
+      messageType: ['NORMAL', 'EMBED', 'CONTAINER'].includes(item.messageType) ? item.messageType : 'EMBED',
+      normalContent: String(item.normalContent ?? ''),
+      embedTitle: String(item.embedTitle ?? ''),
+      embedDescription: String(item.embedDescription ?? ''),
+      embedColor: /^#[0-9A-Fa-f]{6}$/.test(String(item.embedColor || '')) ? item.embedColor : '#5865F2',
+      embedFooter: String(item.embedFooter ?? ''),
+      containerTitle: String(item.containerTitle ?? ''),
+      containerText: String(item.containerText ?? ''),
+      containerSubText: String(item.containerSubText ?? ''),
+      allowedRoleIds: String(item.allowedRoleIds ?? ''),
+      cooldownSeconds: Math.max(0, Math.min(3600, Math.floor(Number(item.cooldownSeconds) || 0))),
+    });
+  }
+
+  customSlashCommandMemoryCache.set(guildId, normalized);
+  setHotCache(`customcmds:${guildId}`, normalized);
+
+  const db = getPool();
+  if (db) {
+    try {
+      await ensureTable(db);
+      await db.query('DELETE FROM "CustomSlashCommand" WHERE "guildId" = $1', [guildId]);
+
+      for (const item of normalized) {
+        await db.query(
+          `INSERT INTO "CustomSlashCommand" (
+            "id", "guildId", "name", "description", "enabled", "ephemeral",
+            "messageType", "normalContent", "embedTitle", "embedDescription",
+            "embedColor", "embedFooter", "containerTitle", "containerText",
+            "containerSubText", "allowedRoleIds", "cooldownSeconds", "createdAt", "updatedAt"
+          ) VALUES (
+            $1, $2, $3, $4, $5, $6,
+            $7, $8, $9, $10,
+            $11, $12, $13, $14,
+            $15, $16, $17, NOW(), NOW()
+          )`,
+          [
+            item.id,
+            guildId,
+            item.name,
+            item.description,
+            item.enabled,
+            item.ephemeral,
+            item.messageType,
+            item.normalContent,
+            item.embedTitle,
+            item.embedDescription,
+            item.embedColor,
+            item.embedFooter,
+            item.containerTitle,
+            item.containerText,
+            item.containerSubText,
+            item.allowedRoleIds,
+            item.cooldownSeconds,
+          ]
+        );
+      }
+      logger.db(`${normalized.length} adet Özel Slash Komut senkronize edildi (Guild: ${guildId})`);
+    } catch (err) {
+      console.warn(`⚠️ [DB] saveCustomSlashCommands hata:`, err.message);
+    }
+  }
+
+  return normalized;
 }
 
 async function getCustomMessages(guildId) {
@@ -7062,6 +7224,8 @@ module.exports = {
   saveWelcomeSettings,
   getAutoResponders,
   saveAutoResponders,
+  getCustomSlashCommands,
+  saveCustomSlashCommands,
   getCustomMessages,
   saveCustomMessage,
   deleteCustomMessage,

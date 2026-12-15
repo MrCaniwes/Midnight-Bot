@@ -66,6 +66,7 @@ export default function DashboardGuildLayout({ children }) {
   const [autoroleStatus, setAutoroleStatus] = useState(false);
   const [welcomeStatus, setWelcomeStatus] = useState(false);
   const [autoresponderStatus, setAutoresponderStatus] = useState(false);
+  const [customCommandsStatus, setCustomCommandsStatus] = useState(false);
   const [modlogStatus, setModlogStatus] = useState(false);
   const [registerStatus, setRegisterStatus] = useState(false);
   const [clanTagStatus, setClanTagStatus] = useState(false);
@@ -159,6 +160,15 @@ export default function DashboardGuildLayout({ children }) {
           .then((d) => {
             if (Array.isArray(d?.items) && d.items.some((it) => it.enabled)) {
               setAutoresponderStatus(true);
+            }
+          })
+          .catch(() => {});
+
+        fetch(`/api/guilds/${guildId}/custom-commands`)
+          .then((r) => r.json())
+          .then((d) => {
+            if (Array.isArray(d?.commands) && d.commands.some((x) => x.enabled)) {
+              setCustomCommandsStatus(true);
             }
           })
           .catch(() => {});
@@ -354,6 +364,7 @@ export default function DashboardGuildLayout({ children }) {
       autorole: setAutoroleStatus,
       welcome: setWelcomeStatus,
       autoresponder: setAutoresponderStatus,
+      'custom-commands': setCustomCommandsStatus,
       modlog: setModlogStatus,
       register: setRegisterStatus,
       clantag: setClanTagStatus,
@@ -562,6 +573,14 @@ export default function DashboardGuildLayout({ children }) {
           status: autoresponderStatus,
         },
         {
+          id: 'custom-commands',
+          name: 'Özel Slash Komutlar',
+          icon: Terminal,
+          href: `/dashboard/${guildId}/custom-commands`,
+          active: pathname.includes('/custom-commands'),
+          status: customCommandsStatus,
+        },
+        {
           id: 'media',
           name: 'Sadece Medya Kanalları',
           icon: ImageIcon,
@@ -693,6 +712,7 @@ export default function DashboardGuildLayout({ children }) {
     { name: 'Destek (Ticket) Sistemi', desc: 'Özel bilet destek kanalları oluşturma', href: `/dashboard/${guildId}/tickets`, icon: LifeBuoy, keywords: ['ticket', 'destek', 'bilet', 'yardım', 'talep'] },
     { name: 'Giriş & Çıkış Mesajları', desc: 'Hoş geldin ve ayrılış bildirim mesajları', href: `/dashboard/${guildId}/welcome`, icon: MessageSquare, keywords: ['hoş geldin', 'giriş', 'çıkış', 'ayrıldı', 'welcome', 'leave'] },
     { name: 'Oto Cevaplayıcı', desc: 'Tetikleyici kelimelere otomatik hazır yanıtlar', href: `/dashboard/${guildId}/autoresponder`, icon: MessageCircle, keywords: ['oto cevap', 'cevap', 'tetikleyici', 'oto yanıt', 'kelime'] },
+    { name: 'Özel Slash Komutlar', desc: 'Sunucuya özel /komut oluşturma ve yönetme', href: `/dashboard/${guildId}/custom-commands`, icon: Terminal, keywords: ['slash', 'komut', 'özel', 'custom', 'command'] },
     { name: 'Anti-Raid & Koruma', desc: 'Spam, küfür, reklam, caps ve bot koruması', href: `/dashboard/${guildId}/guard`, icon: ShieldCheck, keywords: ['guard', 'koruma', 'anti raid', 'spam', 'küfür', 'reklam', 'link', 'güvenlik'] },
     { name: 'Captcha Doğrulama', desc: 'Kanal/DM resimli kod ve Cloudflare Turnstile web doğrulama', href: `/dashboard/${guildId}/captcha`, icon: Shield, keywords: ['captcha', 'doğrulama', 'robot', 'turnstile', 'cloudflare', 'verify'] },
     { name: 'Zamanlanmış Mesajlar', desc: 'Döngülü duyurular ve periyodik havuz mesajları', href: `/dashboard/${guildId}/schedules`, icon: Clock, keywords: ['zamanlanmış', 'otomatik mesaj', 'duyuru', 'zamanlayıcı', 'schedule'] },

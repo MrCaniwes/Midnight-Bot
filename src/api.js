@@ -25,6 +25,8 @@ const {
   saveWelcomeSettings,
   getAutoResponders,
   saveAutoResponders,
+  getCustomSlashCommands,
+  saveCustomSlashCommands,
   getCustomMessages,
   saveCustomMessage,
   deleteCustomMessage,
@@ -127,6 +129,7 @@ const {
   endGiveaway,
   rerollGiveaway,
 } = require('./giveaways');
+const { syncGuildCustomCommands } = require('./customCommands');
 const { sendStreamNotification } = require('./streamAlerts');
 const { AVAILABLE_MODELS, testAiPrompt, AI_ASSISTANT_GLOBALLY_DISABLED, AI_DISABLED_MESSAGE } = require('./ai');
 const { triggerScheduledMessage } = require('./scheduler');
@@ -1372,6 +1375,56 @@ function startApiServer(client, port = 4000) {
       }
 
       // ==========================================
+      // 3.32.5. Sunucuya Özel Slash Komutlar (GET & POST)
+      if (req.method === 'GET' && pathname === '/api/custom-commands') {
+        const guildId = parsedUrl.searchParams.get('guildId');
+        if (!guildId) return sendJson(res, 400, { error: 'guildId gerekli.' });
+
+        const commands = await getCustomSlashCommands(guildId);
+        const guild = client.guilds.cache.get(guildId);
+        const roles = guild
+          ? guild.roles.cache
+              .filter((r) => !r.managed && r.id !== guild.id)
+              .sort((a, b) => b.position - a.position)
+              .map((r) => ({ id: r.id, name: r.name, color: r.hexColor }))
+          : [];
+        const reservedNames = client?.commands ? Array.from(client.commands.keys()) : [];
+
+        return sendJson(res, 200, { commands, roles, reservedNames });
+      }
+
+      if (req.method === 'POST' && pathname === '/api/custom-commands') {
+        const body = await parseBody(req);
+        const { guildId, commands } = body;
+        if (!guildId || !Array.isArray(commands)) {
+          return sendJson(res, 400, { error: 'guildId ve commands dizisi gerekli.' });
+        }
+        const actorCtx = await verifyGuildActor(client, req, res, guildId);
+        if (!actorCtx) return;
+
+        const saved = await saveCustomSlashCommands(guildId, commands);
+        let syncResult = { synced: 0, skipped: [] };
+        try {
+          syncResult = await syncGuildCustomCommands(client, guildId);
+        } catch (syncErr) {
+          logger.warn('CUSTOM_CMD', `Discord senkronizasyon hatası (${guildId}): ${syncErr.message}`);
+          return sendJson(res, 200, {
+            success: true,
+            commands: saved,
+            synced: 0,
+            skipped: [],
+            syncWarning: syncErr.message,
+          });
+        }
+
+        return sendJson(res, 200, {
+          success: true,
+          commands: saved,
+          synced: syncResult.synced,
+          skipped: syncResult.skipped,
+        });
+      }
+
       // 3.32f. Midnight AI (Yapay Zeka) GET
       // ==========================================
       if (req.method === 'GET' && pathname === '/api/ai') {
