@@ -11,6 +11,7 @@
 [![Discord.js](https://img.shields.io/badge/Discord.js-v14-18181b?style=for-the-badge&logo=discord&logoColor=white)](https://discord.js.org/)
 [![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-18181b?style=for-the-badge&logo=postgresql&logoColor=white)](https://www.postgresql.org/)
 [![Docker](https://img.shields.io/badge/Docker-Compose-18181b?style=for-the-badge&logo=docker&logoColor=white)](https://www.docker.com/)
+[![Destek Sunucusu](https://img.shields.io/badge/Destek%20Sunucusu-Discord-5865F2?style=for-the-badge&logo=discord&logoColor=white)](https://discord.gg/jgD83WChw)
 
 <br />
 

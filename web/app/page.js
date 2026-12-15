@@ -24,6 +24,7 @@ import {
 const BOT_INVITE_URL =
   'https://discord.com/oauth2/authorize?client_id=1358954913887031338&permissions=8&scope=bot%20applications.commands';
 const GITHUB_REPO_URL = 'https://github.com/MrCaniwes/Midnight-Bot';
+const SUPPORT_SERVER_URL = 'https://discord.gg/jgD83WChw';
 
 const SHOWCASE_TABS = [
   {
@@ -230,7 +231,16 @@ export default function HomePage() {
               className="hover:text-white transition-colors flex items-center gap-1.5"
             >
               <ExternalLink className="w-3.5 h-3.5 text-zinc-400" />
-              <span>GitHub (Açık Kaynak)</span>
+              <span>GitHub</span>
+            </a>
+            <a
+              href={SUPPORT_SERVER_URL}
+              target="_blank"
+              rel="noreferrer"
+              className="hover:text-white transition-colors flex items-center gap-1.5"
+            >
+              <ExternalLink className="w-3.5 h-3.5 text-zinc-400" />
+              <span>Destek Sunucusu</span>
             </a>
           </nav>
 
@@ -678,6 +688,15 @@ export default function HomePage() {
               <ExternalLink className="w-4 h-4 text-zinc-400" />
               <span>GitHub (Açık Kaynak)</span>
             </a>
+            <a
+              href={SUPPORT_SERVER_URL}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#18181b] hover:bg-[#222226] text-zinc-100 border border-white/[0.08] font-medium text-xs sm:text-sm transition-colors"
+            >
+              <ExternalLink className="w-4 h-4 text-zinc-400" />
+              <span>Destek Sunucusu</span>
+            </a>
           </div>
         </section>
       </main>
@@ -703,6 +722,14 @@ export default function HomePage() {
             className="hover:text-white transition-colors"
           >
             GitHub
+          </a>
+          <a
+            href={SUPPORT_SERVER_URL}
+            target="_blank"
+            rel="noreferrer"
+            className="hover:text-white transition-colors"
+          >
+            Destek Sunucusu
           </a>
           <a
             href={BOT_INVITE_URL}

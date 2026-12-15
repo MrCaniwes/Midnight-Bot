@@ -1163,6 +1163,15 @@ export default function DashboardGuildLayout({ children }) {
               <span className="hidden sm:inline">Botu Davet Et</span>
               <span className="sm:hidden">Davet</span>
             </a>
+            <a
+              href="https://discord.gg/jgD83WChw"
+              target="_blank"
+              rel="noreferrer"
+              className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg bg-[#141416] hover:bg-[#1c1c1f] text-zinc-300 hover:text-white text-xs font-medium border border-white/[0.08] transition-colors whitespace-nowrap shrink-0"
+            >
+              <LifeBuoy className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
+              <span className="hidden sm:inline">Destek</span>
+            </a>
           </div>
         </header>
 

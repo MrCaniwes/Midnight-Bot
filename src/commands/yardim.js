@@ -323,7 +323,12 @@ module.exports = {
           .setLabel('Botu Davet Et')
           .setStyle(ButtonStyle.Link)
           .setURL(`https://discord.com/oauth2/authorize?client_id=${interaction.client.user.id}&permissions=8&scope=bot%20applications.commands`)
-          .setEmoji('📩')
+          .setEmoji('📩'),
+        new ButtonBuilder()
+          .setLabel('Destek Sunucusu')
+          .setStyle(ButtonStyle.Link)
+          .setURL('https://discord.gg/jgD83WChw')
+          .setEmoji('💬')
       );
 
       container.addActionRowComponents(buttonsRow);
