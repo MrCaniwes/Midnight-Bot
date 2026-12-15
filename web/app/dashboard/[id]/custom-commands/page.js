@@ -19,7 +19,59 @@ import {
   ExternalLink,
   Mail,
   Shuffle,
+  Code2,
 } from 'lucide-react';
+
+const BDFD_TEMPLATES = [
+  {
+    label: '🎲 Zar / Şans',
+    code: `$title[🎲 Şans Zarı]
+$color[#5865F2]
+$description[Merhaba $mention, zar atıldı!
+Sonuç: **$random[1;6]** • $if[$random[1;6]>=4;Şanslı günün 🎉;Bir dahaki sefere 🍀]]
+$footer[$serverName • $time]`,
+  },
+  {
+    label: '✊ Taş-Kağıt-Makas',
+    code: `$title[✊ Taş - Kağıt - Makas]
+$color[#10B981]
+$description[$mention botun seçimi: **$randomText[🪨 Taş;📄 Kağıt;✂️ Makas]**!]
+$footer[$serverName]`,
+  },
+  {
+    label: '🪪 Kullanıcı Kartı',
+    code: `$title[🪪 $targetName Profili]
+$color[#8B5CF6]
+$addField[Kullanıcı;$targetMention;true]
+$addField[Sunucu;$serverName;true]
+$addField[Toplam Üye;$memberCount kişi;true]
+$footer[Tarih: $date $time]`,
+  },
+  {
+    label: '🏷️ Rol Alma',
+    code: `$ephemeral
+$toggleRole[ROL_ID_BURAYA]
+$title[🏷️ Rol Güncellendi]
+$color[#F59E0B]
+$description[$mention rol durumun başarıyla güncellendi!]`,
+  },
+];
+
+const BDFD_SNIPPETS = [
+  '$title[Başlık]',
+  '$description[Açıklama $mention]',
+  '$color[#5865F2]',
+  '$footer[$serverName]',
+  '$addField[Alan;Değer;true]',
+  '$random[1;100]',
+  '$randomText[Seçenek 1;Seçenek 2]',
+  '$if[a==b;Doğru;Yanlış]',
+  '$arg[secenek1]',
+  '$addButton[Site;https://example.com]',
+  '$addReactions[👍;👎]',
+  '$toggleRole[ROL_ID]',
+  '$ephemeral',
+];
 
 function createEmptyCommand() {
   return {
@@ -50,6 +102,7 @@ function createEmptyCommand() {
     actionRoleId: '',
     sendDm: false,
     randomReplies: false,
+    scriptCode: '',
   };
 }
 
@@ -300,47 +353,64 @@ export default function CustomCommandsPage() {
           </div>
 
           {/* Canlı Önizleme */}
-          {current && (
-            <div className="rounded-xl bg-[#111113] border border-white/[0.08] overflow-hidden">
-              <div className="px-3.5 py-2 bg-[#161618] border-b border-white/[0.06] flex items-center justify-between text-[11px] text-zinc-400">
-                <span className="font-semibold uppercase tracking-wider">Canlı Önizleme</span>
-                <span className="font-mono text-zinc-300">/{current.name}</span>
-              </div>
-              <div className="p-3.5 bg-[#1c1d22] space-y-2 text-xs">
-                {current.messageType === 'NORMAL' ? (
-                  <p className="text-zinc-200 whitespace-pre-wrap break-words">
-                    {(current.normalContent || 'Mesaj içeriği...').split('|||')[0]}
-                  </p>
-                ) : (
-                  <div
-                    className="rounded-lg bg-[#111113] p-3 border-l-4 space-y-1.5"
-                    style={{ borderColor: current.embedColor || '#5865F2' }}
-                  >
-                    {(current.messageType === 'EMBED' ? current.embedTitle : current.containerTitle) && (
-                      <div className="font-bold text-white text-xs">
-                        {current.messageType === 'EMBED' ? current.embedTitle : current.containerTitle}
+          {current && (() => {
+            const isScript = current.messageType === 'SCRIPT';
+            const sc = current.scriptCode || '';
+            const scMatch = (name) => sc.match(new RegExp(`\\$${name}\\[([^\\]]*)\\]`, 'i'))?.[1] || '';
+            const previewTitle = isScript
+              ? scMatch('title')
+              : current.messageType === 'EMBED'
+                ? current.embedTitle
+                : current.containerTitle;
+            const previewBody = isScript
+              ? scMatch('description') || sc
+              : current.messageType === 'EMBED'
+                ? current.embedDescription
+                : current.containerText;
+            const previewFooter = isScript
+              ? scMatch('footer')
+              : current.messageType === 'EMBED'
+                ? current.embedFooter
+                : current.containerSubText;
+            const previewColor = (isScript && /^#[0-9A-Fa-f]{6}$/.test(scMatch('color').trim()) ? scMatch('color').trim() : current.embedColor) || '#5865F2';
+
+            return (
+              <div className="rounded-xl bg-[#111113] border border-white/[0.08] overflow-hidden">
+                <div className="px-3.5 py-2 bg-[#161618] border-b border-white/[0.06] flex items-center justify-between text-[11px] text-zinc-400">
+                  <span className="font-semibold uppercase tracking-wider">Canlı Önizleme</span>
+                  <span className="font-mono text-zinc-300">/{current.name}</span>
+                </div>
+                <div className="p-3.5 bg-[#1c1d22] space-y-2 text-xs">
+                  {current.messageType === 'NORMAL' ? (
+                    <p className="text-zinc-200 whitespace-pre-wrap break-words">
+                      {(current.normalContent || 'Mesaj içeriği...').split('|||')[0]}
+                    </p>
+                  ) : (
+                    <div
+                      className="rounded-lg bg-[#111113] p-3 border-l-4 space-y-1.5"
+                      style={{ borderColor: previewColor }}
+                    >
+                      {previewTitle && (
+                        <div className="font-bold text-white text-xs">{previewTitle}</div>
+                      )}
+                      <div className="text-zinc-300 text-[11px] whitespace-pre-wrap break-words">
+                        {(previewBody || 'Yanıt açıklaması...').split('|||')[0]}
                       </div>
-                    )}
-                    <div className="text-zinc-300 text-[11px] whitespace-pre-wrap break-words">
-                      {((current.messageType === 'EMBED' ? current.embedDescription : current.containerText) ||
-                        'Yanıt açıklaması...').split('|||')[0]}
+                      {previewFooter && (
+                        <div className="text-[10px] text-zinc-500 pt-1">{previewFooter}</div>
+                      )}
                     </div>
-                    {(current.messageType === 'EMBED' ? current.embedFooter : current.containerSubText) && (
-                      <div className="text-[10px] text-zinc-500 pt-1">
-                        {current.messageType === 'EMBED' ? current.embedFooter : current.containerSubText}
-                      </div>
-                    )}
-                  </div>
-                )}
-                {current.buttonLabel && current.buttonUrl && (
-                  <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-[#2b2d31] text-zinc-200 text-[11px] font-medium">
-                    <span>{current.buttonLabel}</span>
-                    <ExternalLink className="w-3 h-3 text-zinc-400" />
-                  </div>
-                )}
+                  )}
+                  {current.buttonLabel && current.buttonUrl && (
+                    <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-[#2b2d31] text-zinc-200 text-[11px] font-medium">
+                      <span>{current.buttonLabel}</span>
+                      <ExternalLink className="w-3 h-3 text-zinc-400" />
+                    </div>
+                  )}
+                </div>
               </div>
-            </div>
-          )}
+            );
+          })()}
         </div>
 
         {/* Sağ Editör */}
@@ -533,11 +603,12 @@ export default function CustomCommandsPage() {
               {/* Yanıt Formatı */}
               <div className="space-y-3">
                 <label className="text-[11px] font-medium text-zinc-400">Yanıt Formatı</label>
-                <div className="grid grid-cols-3 gap-2">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                   {[
                     { id: 'NORMAL', label: 'Normal Metin' },
                     { id: 'EMBED', label: 'Embed Kartı' },
                     { id: 'CONTAINER', label: 'Components V2' },
+                    { id: 'SCRIPT', label: 'BDFD Script' },
                   ].map((t) => (
                     <button
                       key={t.id}
@@ -553,6 +624,74 @@ export default function CustomCommandsPage() {
                     </button>
                   ))}
                 </div>
+
+                {current.messageType === 'SCRIPT' && (
+                  <div className="space-y-3 p-3.5 rounded-xl bg-[#161618] border border-white/[0.06]">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 text-xs font-semibold text-zinc-200">
+                        <Code2 className="w-4 h-4 text-emerald-400" />
+                        <span>BDFD Script Editörü (Güvenli Sandbox)</span>
+                      </div>
+                      <span className="text-[11px] font-mono text-zinc-400">
+                        {(current.scriptCode || '').length} / 4000
+                      </span>
+                    </div>
+
+                    {/* Hazır Şablonlar */}
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-[10px] text-zinc-500 mr-1">Şablonlar:</span>
+                      {BDFD_TEMPLATES.map((tpl) => (
+                        <button
+                          key={tpl.label}
+                          type="button"
+                          onClick={() => updateCurrent({ scriptCode: tpl.code })}
+                          className="px-2 py-1 rounded-lg bg-[#111113] hover:bg-[#222226] border border-white/[0.08] text-[11px] text-zinc-200 cursor-pointer"
+                        >
+                          {tpl.label}
+                        </button>
+                      ))}
+                    </div>
+
+                    {/* Hızlı Fonksiyon Ekle */}
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-[10px] text-zinc-500 mr-1">Ekle:</span>
+                      {BDFD_SNIPPETS.map((sn) => (
+                        <button
+                          key={sn}
+                          type="button"
+                          onClick={() =>
+                            updateCurrent({
+                              scriptCode: ((current.scriptCode || '') + (current.scriptCode ? '\n' : '') + sn).slice(
+                                0,
+                                4000
+                              ),
+                            })
+                          }
+                          className="px-2 py-0.5 rounded bg-white/[0.04] hover:bg-white/[0.09] border border-white/[0.06] text-[10px] font-mono text-zinc-300 cursor-pointer"
+                        >
+                          {sn}
+                        </button>
+                      ))}
+                    </div>
+
+                    <textarea
+                      rows={9}
+                      spellCheck={false}
+                      value={current.scriptCode || ''}
+                      onChange={(e) => updateCurrent({ scriptCode: e.target.value.slice(0, 4000) })}
+                      placeholder={`$title[Başlık]\n$color[#5865F2]\n$description[Merhaba $mention, zar: $random[1;6]]`}
+                      className="w-full rounded-xl bg-[#0c0c0e] border border-white/[0.08] p-3 text-xs font-mono text-emerald-200 leading-relaxed outline-none"
+                    />
+
+                    <p className="text-[10px] text-zinc-500 leading-relaxed">
+                      Tokenlar: <code>$username</code>, <code>$mention</code>, <code>$targetMention</code>,{' '}
+                      <code>$serverName</code>, <code>$memberCount</code>, <code>$date</code>, <code>$time</code> •
+                      Matematik/Koşul: <code>$sum</code>, <code>$sub</code>, <code>$multi</code>, <code>$divide</code>,{' '}
+                      <code>$random</code>, <code>$randomText</code>, <code>$if</code>, <code>$hasRole</code> • Güvenli
+                      aksiyonlar: <code>$giveRole</code>, <code>$takeRole</code>, <code>$toggleRole</code>
+                    </p>
+                  </div>
+                )}
 
                 {current.messageType === 'NORMAL' && (
                   <textarea

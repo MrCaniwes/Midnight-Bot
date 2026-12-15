@@ -216,6 +216,7 @@ async function ensureTable(db) {
             "actionRoleId" TEXT DEFAULT '',
             "sendDm" BOOLEAN NOT NULL DEFAULT false,
             "randomReplies" BOOLEAN NOT NULL DEFAULT false,
+            "scriptCode" TEXT DEFAULT '',
             "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
             "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
           );
@@ -233,6 +234,7 @@ async function ensureTable(db) {
           'ALTER TABLE "CustomSlashCommand" ADD COLUMN IF NOT EXISTS "actionRoleId" TEXT DEFAULT \'\';',
           'ALTER TABLE "CustomSlashCommand" ADD COLUMN IF NOT EXISTS "sendDm" BOOLEAN NOT NULL DEFAULT false;',
           'ALTER TABLE "CustomSlashCommand" ADD COLUMN IF NOT EXISTS "randomReplies" BOOLEAN NOT NULL DEFAULT false;',
+          'ALTER TABLE "CustomSlashCommand" ADD COLUMN IF NOT EXISTS "scriptCode" TEXT DEFAULT \'\';',
         ];
         for (const q of customCmdAlterQueries) {
           await db.query(q).catch(() => {});
@@ -1661,6 +1663,7 @@ async function getCustomSlashCommands(guildId) {
       actionRoleId: String(row.actionRoleId || ''),
       sendDm: Boolean(row.sendDm),
       randomReplies: Boolean(row.randomReplies),
+      scriptCode: String(row.scriptCode ?? '').slice(0, 4000),
       createdAt: row.createdAt,
       updatedAt: row.updatedAt,
     }));
@@ -1694,7 +1697,7 @@ async function saveCustomSlashCommands(guildId, items) {
       description: String(item.description || 'Özel sunucu komutu').trim().slice(0, 100) || 'Özel sunucu komutu',
       enabled: item.enabled !== false,
       ephemeral: Boolean(item.ephemeral),
-      messageType: ['NORMAL', 'EMBED', 'CONTAINER'].includes(item.messageType) ? item.messageType : 'EMBED',
+      messageType: ['NORMAL', 'EMBED', 'CONTAINER', 'SCRIPT'].includes(item.messageType) ? item.messageType : 'EMBED',
       normalContent: String(item.normalContent ?? ''),
       embedTitle: String(item.embedTitle ?? ''),
       embedDescription: String(item.embedDescription ?? ''),
@@ -1718,6 +1721,7 @@ async function saveCustomSlashCommands(guildId, items) {
       actionRoleId: String(item.actionRoleId ?? '').trim(),
       sendDm: Boolean(item.sendDm),
       randomReplies: Boolean(item.randomReplies),
+      scriptCode: String(item.scriptCode ?? '').slice(0, 4000),
     });
   }
 
@@ -1739,7 +1743,7 @@ async function saveCustomSlashCommands(guildId, items) {
             "containerSubText", "allowedRoleIds", "cooldownSeconds",
             "options", "allowedChannelIds", "embedImage", "embedThumbnail",
             "buttonLabel", "buttonUrl", "autoReactions", "actionType",
-            "actionRoleId", "sendDm", "randomReplies", "createdAt", "updatedAt"
+            "actionRoleId", "sendDm", "randomReplies", "scriptCode", "createdAt", "updatedAt"
           ) VALUES (
             $1, $2, $3, $4, $5, $6,
             $7, $8, $9, $10,
@@ -1747,7 +1751,7 @@ async function saveCustomSlashCommands(guildId, items) {
             $15, $16, $17,
             $18::jsonb, $19, $20, $21,
             $22, $23, $24, $25,
-            $26, $27, $28, NOW(), NOW()
+            $26, $27, $28, $29, NOW(), NOW()
           )`,
           [
             item.id,
@@ -1778,6 +1782,7 @@ async function saveCustomSlashCommands(guildId, items) {
             item.actionRoleId,
             item.sendDm,
             item.randomReplies,
+            item.scriptCode,
           ]
         );
       }

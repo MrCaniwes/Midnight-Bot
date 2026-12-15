@@ -13,6 +13,7 @@ const {
   PermissionsBitField,
 } = Discord;
 const { getCustomSlashCommands } = require('./db');
+const { evaluateBdfdScript } = require('./bdfdEngine');
 const logger = require('./logger');
 
 const customCmdCooldowns = new Map();
@@ -261,8 +262,97 @@ async function handleCustomSlashCommand(interaction) {
   let replyPayload = { allowedMentions: { parse: ['users'] } };
   let dmEmbed = null;
   let dmText = '';
+  let effectiveSendDm = Boolean(cmd.sendDm);
+  let effectiveEphemeral = Boolean(cmd.ephemeral);
+  let extraReactions = [];
+  let effectiveLinkRow = linkRow;
 
-  if (cmd.messageType === 'NORMAL') {
+  if (cmd.messageType === 'SCRIPT') {
+    const scriptRes = evaluateBdfdScript(cmd.scriptCode || '', {
+      username: interaction.user.username,
+      userId: interaction.user.id,
+      targetName: targetUser?.username || interaction.user.username,
+      targetId: targetUser?.id || interaction.user.id,
+      serverName: interaction.guild?.name || 'Sunucu',
+      serverId: interaction.guildId,
+      memberCount: interaction.guild?.memberCount || 0,
+      channelName: interaction.channel?.name || 'kanal',
+      channelId: interaction.channelId,
+      optionMap,
+      memberRoleIds: interaction.member?.roles?.cache ? Array.from(interaction.member.roles.cache.keys()) : [],
+    });
+
+    if (scriptRes.ephemeral) effectiveEphemeral = true;
+    if (scriptRes.sendDm) effectiveSendDm = true;
+    if (scriptRes.reactions?.length) extraReactions = scriptRes.reactions;
+
+    // Script içi güvenli rol aksiyonları ($giveRole, $takeRole, $toggleRole)
+    if (Array.isArray(scriptRes.roleActions) && scriptRes.roleActions.length > 0) {
+      const me = interaction.guild.members.me || (await interaction.guild.members.fetchMe().catch(() => null));
+      const canTargetOther =
+        allowedRoles.length > 0 ||
+        interaction.member?.permissions?.has?.(PermissionsBitField.Flags.ManageRoles) ||
+        interaction.member?.permissions?.has?.(PermissionsBitField.Flags.Administrator);
+      const targetMember =
+        targetUser && canTargetOther
+          ? await interaction.guild.members.fetch(targetUser.id).catch(() => null)
+          : interaction.member;
+
+      for (const act of scriptRes.roleActions.slice(0, 2)) {
+        try {
+          const role = interaction.guild.roles.cache.get(act.roleId);
+          if (!isSafeRoleForAction(role, interaction.guild, me) || !targetMember?.roles) continue;
+          const hasRole = targetMember.roles.cache.has(role.id);
+          if (act.type === 'ADD_ROLE' || (act.type === 'TOGGLE_ROLE' && !hasRole)) {
+            if (!hasRole) await targetMember.roles.add(role, `BDFD Script: /${cmd.name}`);
+          } else if (act.type === 'REMOVE_ROLE' || (act.type === 'TOGGLE_ROLE' && hasRole)) {
+            if (hasRole) await targetMember.roles.remove(role, `BDFD Script: /${cmd.name}`);
+          }
+        } catch {}
+      }
+    }
+
+    const scriptHasEmbed =
+      scriptRes.embed &&
+      (scriptRes.embed.title ||
+        scriptRes.embed.description ||
+        scriptRes.embed.footer ||
+        scriptRes.embed.image ||
+        scriptRes.embed.thumbnail ||
+        scriptRes.embed.fields?.length > 0);
+
+    let scriptEmbed = null;
+    if (scriptHasEmbed) {
+      scriptEmbed = new EmbedBuilder().setColor(scriptRes.embed.color || cmd.embedColor || '#5865F2');
+      if (scriptRes.embed.title) scriptEmbed.setTitle(scriptRes.embed.title);
+      if (scriptRes.embed.description) scriptEmbed.setDescription(scriptRes.embed.description);
+      if (scriptRes.embed.footer) scriptEmbed.setFooter({ text: scriptRes.embed.footer });
+      if (scriptRes.embed.image) scriptEmbed.setImage(scriptRes.embed.image);
+      if (scriptRes.embed.thumbnail) scriptEmbed.setThumbnail(scriptRes.embed.thumbnail);
+      if (scriptRes.embed.fields?.length > 0) scriptEmbed.addFields(scriptRes.embed.fields);
+    }
+
+    if (scriptRes.buttons?.length > 0) {
+      effectiveLinkRow = new ActionRowBuilder().addComponents(
+        ...scriptRes.buttons
+          .slice(0, 2)
+          .map((b) => new ButtonBuilder().setStyle(ButtonStyle.Link).setLabel(b.label).setURL(b.url))
+      );
+    }
+
+    const finalFlags = effectiveEphemeral ? MessageFlags.Ephemeral : 0;
+    const textContent = scriptRes.content || (!scriptEmbed ? '✅ Komut çalıştırıldı.' : '');
+    dmEmbed = scriptEmbed;
+    dmText = textContent;
+
+    replyPayload = {
+      ...replyPayload,
+      ...(textContent ? { content: textContent } : {}),
+      ...(scriptEmbed ? { embeds: [scriptEmbed] } : {}),
+      ...(effectiveLinkRow ? { components: [effectiveLinkRow] } : {}),
+      ...(finalFlags ? { flags: finalFlags } : {}),
+    };
+  } else if (cmd.messageType === 'NORMAL') {
     const raw = pickVariant(cmd.normalContent || 'Merhaba <kullanıcıetiket>!', cmd.randomReplies);
     const content = applyPlaceholders(raw, interaction, phCtx).slice(0, 2000) || 'Merhaba!';
     dmText = content;
@@ -323,21 +413,27 @@ async function handleCustomSlashCommand(interaction) {
 
   await interaction.reply(replyPayload);
 
-  if (cmd.sendDm) {
+  if (effectiveSendDm) {
     const dmTarget = targetUser || interaction.user;
     if (dmTarget && !dmTarget.bot) {
       dmTarget
-        .send(dmEmbed ? { embeds: [dmEmbed], ...(linkRow ? { components: [linkRow] } : {}) } : { content: dmText })
+        .send(
+          dmEmbed
+            ? { embeds: [dmEmbed], ...(effectiveLinkRow ? { components: [effectiveLinkRow] } : {}) }
+            : { content: dmText }
+        )
         .catch(() => {});
     }
   }
 
-  if (cmd.autoReactions && !cmd.ephemeral) {
-    const emojis = String(cmd.autoReactions)
-      .split(',')
-      .map((e) => e.trim())
-      .filter(Boolean)
-      .slice(0, 3);
+  if ((cmd.autoReactions || extraReactions.length > 0) && !effectiveEphemeral) {
+    const emojis = [
+      ...extraReactions,
+      ...String(cmd.autoReactions || '')
+        .split(',')
+        .map((e) => e.trim())
+        .filter(Boolean),
+    ].slice(0, 3);
     if (emojis.length > 0) {
       interaction
         .fetchReply()

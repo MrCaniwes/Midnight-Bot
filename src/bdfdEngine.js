@@ -1,0 +1,313 @@
+const MAX_SCRIPT_LENGTH = 4000;
+const MAX_EVAL_STEPS = 60;
+
+function sanitizeHttpsUrl(rawUrl) {
+  const str = String(rawUrl || '').trim();
+  if (!str || str.length > 500) return '';
+  try {
+    const parsed = new URL(str);
+    if (parsed.protocol !== 'https:') return '';
+    const host = parsed.hostname.toLowerCase();
+    if (!host || host === 'localhost' || host === '127.0.0.1' || host === '::1') return '';
+    return parsed.toString();
+  } catch {
+    return '';
+  }
+}
+
+function neutralizeMentions(text) {
+  return String(text ?? '')
+    .replace(/@everyone/gi, '@\u200beveryone')
+    .replace(/@here/gi, '@\u200bhere');
+}
+
+function evaluateCondition(condRaw) {
+  const expr = String(condRaw || '').trim();
+  if (!expr || expr === 'false' || expr === '0') return false;
+  if (expr === 'true' || expr === '1') return true;
+
+  const ops = ['==', '!=', '>=', '<=', '>', '<'];
+  for (const op of ops) {
+    const idx = expr.indexOf(op);
+    if (idx !== -1) {
+      const leftRaw = expr.slice(0, idx).trim();
+      const rightRaw = expr.slice(idx + op.length).trim();
+      const leftNum = Number(leftRaw);
+      const rightNum = Number(rightRaw);
+      const bothNum =
+        leftRaw !== '' && rightRaw !== '' && Number.isFinite(leftNum) && Number.isFinite(rightNum);
+
+      const a = bothNum ? leftNum : leftRaw;
+      const b = bothNum ? rightNum : rightRaw;
+
+      if (op === '==') return a == b; // eslint-disable-line eqeqeq
+      if (op === '!=') return a != b; // eslint-disable-line eqeqeq
+      if (op === '>=') return a >= b;
+      if (op === '<=') return a <= b;
+      if (op === '>') return a > b;
+      if (op === '<') return a < b;
+    }
+  }
+  return Boolean(expr);
+}
+
+function replaceZeroArgTokens(text, ctx, flags) {
+  const now = new Date();
+  const trDate = now.toLocaleDateString('tr-TR');
+  const trTime = now.toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' });
+
+  let out = String(text || '');
+  if (/\$ephemeral\b/i.test(out)) {
+    flags.ephemeral = true;
+    out = out.replace(/\$ephemeral\b/gi, '');
+  }
+  if (/\$dm\b/i.test(out)) {
+    flags.sendDm = true;
+    out = out.replace(/\$dm\b/gi, '');
+  }
+
+  return out
+    .replace(/\$username\b/gi, ctx.username || 'Kullanıcı')
+    .replace(/\$mention\b/gi, ctx.userId ? `<@${ctx.userId}>` : '@kullanıcı')
+    .replace(/\$authorID\b/gi, ctx.userId || '')
+    .replace(/\$targetMention\b/gi, ctx.targetId ? `<@${ctx.targetId}>` : ctx.userId ? `<@${ctx.userId}>` : '')
+    .replace(/\$targetName\b/gi, ctx.targetName || ctx.username || 'Kullanıcı')
+    .replace(/\$targetID\b/gi, ctx.targetId || ctx.userId || '')
+    .replace(/\$serverName\b/gi, ctx.serverName || 'Sunucu')
+    .replace(/\$serverID\b/gi, ctx.serverId || '')
+    .replace(/\$memberCount\b/gi, String(ctx.memberCount || 0))
+    .replace(/\$channelName\b/gi, ctx.channelName || 'kanal')
+    .replace(/\$channelID\b/gi, ctx.channelId || '')
+    .replace(/\$date\b/gi, trDate)
+    .replace(/\$time\b/gi, trTime);
+}
+
+/**
+ * Güvenli BDFD benzeri ($fonksiyon[arg1;arg2]) mini script yorumlayıcısı.
+ * Eval, VM veya rastgele JS çalıştırmaz; adım, uzunluk ve URL sınırlarına tabidir.
+ */
+function evaluateBdfdScript(rawScript, ctx = {}) {
+  const result = {
+    content: '',
+    embed: {
+      title: '',
+      description: '',
+      color: '',
+      footer: '',
+      image: '',
+      thumbnail: '',
+      fields: [],
+    },
+    buttons: [],
+    reactions: [],
+    roleActions: [],
+    ephemeral: false,
+    sendDm: false,
+  };
+
+  let text = String(rawScript || '').slice(0, MAX_SCRIPT_LENGTH);
+  if (!text.trim()) return result;
+
+  // Önce argümansız token'ları çöz ki iç içe fonksiyonlarda ($if[$username==...]) kullanılabilsin
+  text = replaceZeroArgTokens(text, ctx, result);
+
+  const memberRoles = new Set(Array.isArray(ctx.memberRoleIds) ? ctx.memberRoleIds : []);
+  const optionMap = ctx.optionMap && typeof ctx.optionMap === 'object' ? ctx.optionMap : {};
+
+  // En içteki $[...] ifadesini bul ve adım sınırıyla yukarı doğru çöz
+  const funcPattern = /\$([a-zA-Z_][a-zA-Z0-9_]*)\[([^\[\]]*)\]/;
+  let steps = 0;
+
+  while (steps < MAX_EVAL_STEPS) {
+    const match = funcPattern.exec(text);
+    if (!match) break;
+    steps++;
+
+    const fn = match[1].toLowerCase();
+    const rawArgs = match[2];
+    const args = rawArgs.split(';');
+    let replacement = '';
+
+    switch (fn) {
+      case 'arg': {
+        const key = String(args[0] || '').trim().toLowerCase();
+        replacement = optionMap[key] !== undefined ? String(optionMap[key]) : '';
+        break;
+      }
+      case 'random': {
+        const min = Math.trunc(Number(args[0]) || 0);
+        const max = Math.trunc(Number(args[1]) || 100);
+        const lo = Math.min(min, max);
+        const hi = Math.max(min, max);
+        replacement = String(Math.floor(Math.random() * (hi - lo + 1)) + lo);
+        break;
+      }
+      case 'randomtext': {
+        const choices = args.map((a) => a.trim()).filter(Boolean);
+        replacement = choices.length ? choices[Math.floor(Math.random() * choices.length)] : '';
+        break;
+      }
+      case 'sum': {
+        const total = args.reduce((acc, v) => acc + (Number(v) || 0), 0);
+        replacement = Number.isFinite(total) ? String(total) : '0';
+        break;
+      }
+      case 'sub': {
+        const val = (Number(args[0]) || 0) - (Number(args[1]) || 0);
+        replacement = Number.isFinite(val) ? String(val) : '0';
+        break;
+      }
+      case 'multi': {
+        const val = (Number(args[0]) || 0) * (Number(args[1]) || 0);
+        replacement = Number.isFinite(val) ? String(val) : '0';
+        break;
+      }
+      case 'divide': {
+        const divisor = Number(args[1]) || 0;
+        const val = divisor !== 0 ? (Number(args[0]) || 0) / divisor : 0;
+        replacement = Number.isFinite(val) ? String(val) : '0';
+        break;
+      }
+      case 'round': {
+        const val = Math.round(Number(args[0]) || 0);
+        replacement = Number.isFinite(val) ? String(val) : '0';
+        break;
+      }
+      case 'touppercase': {
+        replacement = String(args.join(';') || '').toLocaleUpperCase('tr-TR');
+        break;
+      }
+      case 'tolowercase': {
+        replacement = String(args.join(';') || '').toLocaleLowerCase('tr-TR');
+        break;
+      }
+      case 'charcount': {
+        replacement = String(String(args.join(';') || '').length);
+        break;
+      }
+      case 'replacetext': {
+        const src = String(args[0] || '');
+        const find = String(args[1] || '');
+        const rep = String(args[2] || '');
+        replacement = find ? src.split(find).join(rep) : src;
+        break;
+      }
+      case 'hasrole': {
+        const roleId = String(args[0] || '').trim();
+        replacement = memberRoles.has(roleId) ? 'true' : 'false';
+        break;
+      }
+      case 'if': {
+        const cond = evaluateCondition(args[0]);
+        replacement = cond ? String(args[1] ?? '') : String(args[2] ?? '');
+        break;
+      }
+      case 'title': {
+        result.embed.title = String(args.join(';') || '').trim().slice(0, 256);
+        break;
+      }
+      case 'description': {
+        result.embed.description = String(args.join(';') || '').trim().slice(0, 4000);
+        break;
+      }
+      case 'color': {
+        const hex = String(args[0] || '').trim();
+        if (/^#[0-9A-Fa-f]{6}$/.test(hex)) result.embed.color = hex;
+        break;
+      }
+      case 'footer': {
+        result.embed.footer = String(args.join(';') || '').trim().slice(0, 2048);
+        break;
+      }
+      case 'image': {
+        const safe = sanitizeHttpsUrl(args[0]);
+        if (safe) result.embed.image = safe;
+        break;
+      }
+      case 'thumbnail': {
+        const safe = sanitizeHttpsUrl(args[0]);
+        if (safe) result.embed.thumbnail = safe;
+        break;
+      }
+      case 'addfield': {
+        if (result.embed.fields.length < 10) {
+          const name = String(args[0] || '').trim().slice(0, 256);
+          const value = String(args[1] || '').trim().slice(0, 1024);
+          const inline = String(args[2] || '').trim().toLowerCase() === 'true';
+          if (name && value) {
+            result.embed.fields.push({ name, value, inline });
+          }
+        }
+        break;
+      }
+      case 'addbutton': {
+        if (result.buttons.length < 2) {
+          const label = String(args[0] || '').trim().slice(0, 80);
+          const url = sanitizeHttpsUrl(args[1]);
+          if (label && url) result.buttons.push({ label, url });
+        }
+        break;
+      }
+      case 'addreactions': {
+        for (const rawEmoji of args) {
+          if (result.reactions.length >= 3) break;
+          const em = String(rawEmoji || '').trim();
+          if (em) result.reactions.push(em);
+        }
+        break;
+      }
+      case 'giverole': {
+        const roleId = String(args[0] || '').trim();
+        if (roleId && result.roleActions.length < 2) {
+          result.roleActions.push({ type: 'ADD_ROLE', roleId });
+        }
+        break;
+      }
+      case 'takerole': {
+        const roleId = String(args[0] || '').trim();
+        if (roleId && result.roleActions.length < 2) {
+          result.roleActions.push({ type: 'REMOVE_ROLE', roleId });
+        }
+        break;
+      }
+      case 'togglerole': {
+        const roleId = String(args[0] || '').trim();
+        if (roleId && result.roleActions.length < 2) {
+          result.roleActions.push({ type: 'TOGGLE_ROLE', roleId });
+        }
+        break;
+      }
+      default: {
+        replacement = '';
+        break;
+      }
+    }
+
+    text = text.slice(0, match.index) + replacement + text.slice(match.index + match[0].length);
+  }
+
+  // Değerlendirme sonrası $token veya $ephemeral/$dm kalmışsa tekrar temizle
+  text = replaceZeroArgTokens(text, ctx, result);
+
+  result.content = neutralizeMentions(text)
+    .replace(/\n{3,}/g, '\n\n')
+    .trim()
+    .slice(0, 2000);
+
+  if (result.embed.title) result.embed.title = neutralizeMentions(result.embed.title);
+  if (result.embed.description) result.embed.description = neutralizeMentions(result.embed.description);
+  if (result.embed.footer) result.embed.footer = neutralizeMentions(result.embed.footer);
+  result.embed.fields = result.embed.fields.map((f) => ({
+    name: neutralizeMentions(f.name),
+    value: neutralizeMentions(f.value),
+    inline: Boolean(f.inline),
+  }));
+
+  return result;
+}
+
+module.exports = {
+  evaluateBdfdScript,
+  MAX_SCRIPT_LENGTH,
+  MAX_EVAL_STEPS,
+};
