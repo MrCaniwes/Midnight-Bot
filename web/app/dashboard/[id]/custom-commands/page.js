@@ -135,7 +135,7 @@ export default function CustomCommandsPage() {
   }
 
   return (
-    <div className="space-y-5">
+    <div className="max-w-7xl mx-auto p-4 sm:p-6 lg:p-8 space-y-5">
       {/* Üst Başlık */}
       <div className="flex flex-wrap items-center justify-between gap-3 bg-[#111113] border border-white/[0.08] rounded-xl p-4">
         <div className="flex items-center gap-3">
