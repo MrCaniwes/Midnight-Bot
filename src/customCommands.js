@@ -18,6 +18,33 @@ const logger = require('./logger');
 
 const customCmdCooldowns = new Map();
 
+function getAvatarUrl(user) {
+  if (!user || typeof user.displayAvatarURL !== 'function') return '';
+  try {
+    return user.displayAvatarURL({ extension: 'png', size: 256 }) || '';
+  } catch {
+    return '';
+  }
+}
+
+function getGuildIconUrl(guild) {
+  if (!guild || typeof guild.iconURL !== 'function') return '';
+  try {
+    return guild.iconURL({ extension: 'png', size: 256 }) || '';
+  } catch {
+    return '';
+  }
+}
+
+function resolveThumbnailUrl(raw, { user, targetUser, guild }) {
+  const val = String(raw || '').trim();
+  if (!val) return '';
+  if (val === 'AUTHOR_AVATAR') return getAvatarUrl(user);
+  if (val === 'TARGET_AVATAR') return getAvatarUrl(targetUser) || getAvatarUrl(user);
+  if (val === 'SERVER_ICON') return getGuildIconUrl(guild);
+  return val;
+}
+
 const DANGEROUS_ROLE_PERMS = [
   PermissionsBitField.Flags.Administrator,
   PermissionsBitField.Flags.ManageGuild,
@@ -280,6 +307,9 @@ async function handleCustomSlashCommand(interaction) {
       memberCount: interaction.guild?.memberCount || 0,
       channelName: interaction.channel?.name || 'kanal',
       channelId: interaction.channelId,
+      authorAvatar: getAvatarUrl(interaction.user),
+      targetAvatar: getAvatarUrl(targetUser) || getAvatarUrl(interaction.user),
+      serverIcon: getGuildIconUrl(interaction.guild),
       optionMap,
       memberRoleIds: interaction.member?.roles?.cache ? Array.from(interaction.member.roles.cache.keys()) : [],
     });
@@ -409,7 +439,12 @@ async function handleCustomSlashCommand(interaction) {
       embed.setFooter({ text: applyPlaceholders(cmd.embedFooter, interaction, phCtx).slice(0, 2048) });
     }
     if (cmd.embedImage) embed.setImage(cmd.embedImage);
-    if (cmd.embedThumbnail) embed.setThumbnail(cmd.embedThumbnail);
+    const resolvedThumb = resolveThumbnailUrl(cmd.embedThumbnail, {
+      user: interaction.user,
+      targetUser,
+      guild: interaction.guild,
+    });
+    if (resolvedThumb) embed.setThumbnail(resolvedThumb);
 
     dmEmbed = embed;
     replyPayload = {
@@ -606,6 +641,9 @@ async function runEventScriptAndSend({
       memberCount: guild.memberCount || 0,
       channelName: channel?.name || 'kanal',
       channelId: channel?.id || '',
+      authorAvatar: getAvatarUrl(user),
+      targetAvatar: getAvatarUrl(targetUser) || getAvatarUrl(user),
+      serverIcon: getGuildIconUrl(guild),
       optionMap,
       memberRoleIds: member?.roles?.cache ? Array.from(member.roles.cache.keys()) : [],
     });
@@ -679,6 +717,10 @@ async function runEventScriptAndSend({
         const embed = new EmbedBuilder().setColor(cmd.embedColor || '#5865F2');
         if (title) embed.setTitle(title);
         if (desc) embed.setDescription(desc);
+        if (cmd.embedFooter) embed.setFooter({ text: applyPlaceholders(cmd.embedFooter, fakeInteraction, phCtx).slice(0, 2048) });
+        if (cmd.embedImage) embed.setImage(cmd.embedImage);
+        const resolvedThumb = resolveThumbnailUrl(cmd.embedThumbnail, { user, targetUser, guild });
+        if (resolvedThumb) embed.setThumbnail(resolvedThumb);
         payload.embeds = [embed];
       }
     }

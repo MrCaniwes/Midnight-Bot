@@ -92,6 +92,10 @@ function replaceZeroArgTokens(text, ctx, flags) {
     .replace(/\$memberCount\b/gi, String(ctx.memberCount || 0))
     .replace(/\$channelName\b/gi, ctx.channelName || 'kanal')
     .replace(/\$channelID\b/gi, ctx.channelId || '')
+    .replace(/\$authorAvatar\b/gi, ctx.authorAvatar || '')
+    .replace(/\$userAvatar\b/gi, ctx.authorAvatar || '')
+    .replace(/\$targetAvatar\b/gi, ctx.targetAvatar || ctx.authorAvatar || '')
+    .replace(/\$serverIcon\b/gi, ctx.serverIcon || '')
     .replace(/\$date\b/gi, trDate)
     .replace(/\$time\b/gi, trTime);
 }

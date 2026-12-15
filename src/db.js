@@ -1611,6 +1611,13 @@ function sanitizeCustomCmdHttpsUrl(rawUrl) {
   }
 }
 
+const THUMBNAIL_PRESETS = new Set(['AUTHOR_AVATAR', 'TARGET_AVATAR', 'SERVER_ICON']);
+function sanitizeCustomCmdThumbnail(rawVal) {
+  const trimmed = String(rawVal || '').trim();
+  if (THUMBNAIL_PRESETS.has(trimmed)) return trimmed;
+  return sanitizeCustomCmdHttpsUrl(trimmed);
+}
+
 function sanitizeCustomCmdOptions(rawOptions) {
   if (!Array.isArray(rawOptions)) return [];
   const allowedTypes = new Set(['STRING', 'USER', 'INTEGER', 'CHANNEL']);
@@ -1673,7 +1680,7 @@ async function getCustomSlashCommands(guildId) {
       options: sanitizeCustomCmdOptions(row.options),
       allowedChannelIds: row.allowedChannelIds || '',
       embedImage: sanitizeCustomCmdHttpsUrl(row.embedImage),
-      embedThumbnail: sanitizeCustomCmdHttpsUrl(row.embedThumbnail),
+      embedThumbnail: sanitizeCustomCmdThumbnail(row.embedThumbnail),
       buttonLabel: String(row.buttonLabel || '').slice(0, 80),
       buttonUrl: sanitizeCustomCmdHttpsUrl(row.buttonUrl),
       autoReactions: String(row.autoReactions || '').slice(0, 100),
@@ -1749,7 +1756,7 @@ async function saveCustomSlashCommands(guildId, items) {
       options: sanitizeCustomCmdOptions(item.options),
       allowedChannelIds: String(item.allowedChannelIds ?? ''),
       embedImage: sanitizeCustomCmdHttpsUrl(item.embedImage),
-      embedThumbnail: sanitizeCustomCmdHttpsUrl(item.embedThumbnail),
+      embedThumbnail: sanitizeCustomCmdThumbnail(item.embedThumbnail),
       buttonLabel: String(item.buttonLabel ?? '').trim().slice(0, 80),
       buttonUrl: sanitizeCustomCmdHttpsUrl(item.buttonUrl),
       autoReactions: String(item.autoReactions ?? '').trim().slice(0, 100),

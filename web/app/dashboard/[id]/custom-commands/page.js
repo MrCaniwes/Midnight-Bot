@@ -95,6 +95,8 @@ const BDFD_SNIPPETS = [
   '$arg[secenek1]',
   '$addButton[Site;https://example.com]',
   '$addReactions[👍;👎]',
+  '$thumbnail[$authorAvatar]',
+  '$thumbnail[$targetAvatar]',
   '$ephemeral',
 ];
 
@@ -812,13 +814,34 @@ export default function CustomCommandsPage() {
                           placeholder="Büyük Görsel (https://...)"
                           className="rounded-lg bg-[#161618] border border-white/[0.08] px-3 py-1.5 text-xs text-white outline-none"
                         />
-                        <input
-                          type="url"
-                          value={current.embedThumbnail || ''}
-                          onChange={(e) => updateCurrent({ embedThumbnail: e.target.value })}
-                          placeholder="Küçük Görsel (https://...)"
-                          className="rounded-lg bg-[#161618] border border-white/[0.08] px-3 py-1.5 text-xs text-white outline-none"
-                        />
+                        <div className="space-y-1.5">
+                          <select
+                            value={
+                              ['AUTHOR_AVATAR', 'TARGET_AVATAR', 'SERVER_ICON'].includes(current.embedThumbnail)
+                                ? current.embedThumbnail
+                                : '__URL__'
+                            }
+                            onChange={(e) => {
+                              const v = e.target.value;
+                              updateCurrent({ embedThumbnail: v === '__URL__' ? '' : v });
+                            }}
+                            className="w-full rounded-lg bg-[#161618] border border-white/[0.08] px-2.5 py-1.5 text-xs text-white outline-none"
+                          >
+                            <option value="__URL__">Thumbnail: Özel URL</option>
+                            <option value="AUTHOR_AVATAR">Thumbnail: Kullanan / Giren Avatarı</option>
+                            <option value="TARGET_AVATAR">Thumbnail: Etiketlenen Avatarı</option>
+                            <option value="SERVER_ICON">Thumbnail: Sunucu İkonu</option>
+                          </select>
+                          {!['AUTHOR_AVATAR', 'TARGET_AVATAR', 'SERVER_ICON'].includes(current.embedThumbnail) && (
+                            <input
+                              type="url"
+                              value={current.embedThumbnail || ''}
+                              onChange={(e) => updateCurrent({ embedThumbnail: e.target.value })}
+                              placeholder="Thumbnail URL (https://...)"
+                              className="w-full rounded-lg bg-[#161618] border border-white/[0.08] px-3 py-1.5 text-xs text-white outline-none"
+                            />
+                          )}
+                        </div>
                       </div>
                     </div>
                   )}
