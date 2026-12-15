@@ -129,7 +129,7 @@ const {
   endGiveaway,
   rerollGiveaway,
 } = require('./giveaways');
-const { syncGuildCustomCommands } = require('./customCommands');
+const { syncGuildCustomCommands, isSafeRoleForAction } = require('./customCommands');
 const { sendStreamNotification } = require('./streamAlerts');
 const { AVAILABLE_MODELS, testAiPrompt, AI_ASSISTANT_GLOBALLY_DISABLED, AI_DISABLED_MESSAGE } = require('./ai');
 const { triggerScheduledMessage } = require('./scheduler');
@@ -1382,15 +1382,27 @@ function startApiServer(client, port = 4000) {
 
         const commands = await getCustomSlashCommands(guildId);
         const guild = client.guilds.cache.get(guildId);
+        const me = guild?.members?.me || null;
         const roles = guild
           ? guild.roles.cache
               .filter((r) => !r.managed && r.id !== guild.id)
               .sort((a, b) => b.position - a.position)
-              .map((r) => ({ id: r.id, name: r.name, color: r.hexColor }))
+              .map((r) => ({
+                id: r.id,
+                name: r.name,
+                color: r.hexColor,
+                safeForAction: isSafeRoleForAction(r, guild, me),
+              }))
+          : [];
+        const channels = guild
+          ? guild.channels.cache
+              .filter((c) => c.isTextBased && c.isTextBased() && !c.isThread?.())
+              .map((c) => ({ id: c.id, name: c.name }))
+              .sort((a, b) => a.name.localeCompare(b.name))
           : [];
         const reservedNames = client?.commands ? Array.from(client.commands.keys()) : [];
 
-        return sendJson(res, 200, { commands, roles, reservedNames });
+        return sendJson(res, 200, { commands, roles, channels, reservedNames });
       }
 
       if (req.method === 'POST' && pathname === '/api/custom-commands') {

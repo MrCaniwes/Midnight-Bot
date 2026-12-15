@@ -205,10 +205,38 @@ async function ensureTable(db) {
             "containerSubText" TEXT DEFAULT '',
             "allowedRoleIds" TEXT DEFAULT '',
             "cooldownSeconds" INTEGER NOT NULL DEFAULT 0,
+            "options" JSONB NOT NULL DEFAULT '[]'::jsonb,
+            "allowedChannelIds" TEXT DEFAULT '',
+            "embedImage" TEXT DEFAULT '',
+            "embedThumbnail" TEXT DEFAULT '',
+            "buttonLabel" TEXT DEFAULT '',
+            "buttonUrl" TEXT DEFAULT '',
+            "autoReactions" TEXT DEFAULT '',
+            "actionType" TEXT NOT NULL DEFAULT 'NONE',
+            "actionRoleId" TEXT DEFAULT '',
+            "sendDm" BOOLEAN NOT NULL DEFAULT false,
+            "randomReplies" BOOLEAN NOT NULL DEFAULT false,
             "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
             "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
           );
         `);
+
+        const customCmdAlterQueries = [
+          'ALTER TABLE "CustomSlashCommand" ADD COLUMN IF NOT EXISTS "options" JSONB NOT NULL DEFAULT \'[]\'::jsonb;',
+          'ALTER TABLE "CustomSlashCommand" ADD COLUMN IF NOT EXISTS "allowedChannelIds" TEXT DEFAULT \'\';',
+          'ALTER TABLE "CustomSlashCommand" ADD COLUMN IF NOT EXISTS "embedImage" TEXT DEFAULT \'\';',
+          'ALTER TABLE "CustomSlashCommand" ADD COLUMN IF NOT EXISTS "embedThumbnail" TEXT DEFAULT \'\';',
+          'ALTER TABLE "CustomSlashCommand" ADD COLUMN IF NOT EXISTS "buttonLabel" TEXT DEFAULT \'\';',
+          'ALTER TABLE "CustomSlashCommand" ADD COLUMN IF NOT EXISTS "buttonUrl" TEXT DEFAULT \'\';',
+          'ALTER TABLE "CustomSlashCommand" ADD COLUMN IF NOT EXISTS "autoReactions" TEXT DEFAULT \'\';',
+          'ALTER TABLE "CustomSlashCommand" ADD COLUMN IF NOT EXISTS "actionType" TEXT NOT NULL DEFAULT \'NONE\';',
+          'ALTER TABLE "CustomSlashCommand" ADD COLUMN IF NOT EXISTS "actionRoleId" TEXT DEFAULT \'\';',
+          'ALTER TABLE "CustomSlashCommand" ADD COLUMN IF NOT EXISTS "sendDm" BOOLEAN NOT NULL DEFAULT false;',
+          'ALTER TABLE "CustomSlashCommand" ADD COLUMN IF NOT EXISTS "randomReplies" BOOLEAN NOT NULL DEFAULT false;',
+        ];
+        for (const q of customCmdAlterQueries) {
+          await db.query(q).catch(() => {});
+        }
 
         // AutoResponder tablosunu oluştur
         await db.query(`
@@ -1547,6 +1575,43 @@ async function saveAutoResponders(guildId, items) {
   return items;
 }
 
+function sanitizeCustomCmdHttpsUrl(rawUrl) {
+  const str = String(rawUrl || '').trim();
+  if (!str || str.length > 500) return '';
+  try {
+    const parsed = new URL(str);
+    if (parsed.protocol !== 'https:') return '';
+    const host = parsed.hostname.toLowerCase();
+    if (!host || host === 'localhost' || host === '127.0.0.1' || host === '::1') return '';
+    return parsed.toString();
+  } catch {
+    return '';
+  }
+}
+
+function sanitizeCustomCmdOptions(rawOptions) {
+  if (!Array.isArray(rawOptions)) return [];
+  const allowedTypes = new Set(['STRING', 'USER', 'INTEGER', 'CHANNEL']);
+  const seen = new Set();
+  const out = [];
+  for (const opt of rawOptions.slice(0, 3)) {
+    const name = String(opt?.name || '')
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9_-]/g, '')
+      .slice(0, 32);
+    if (!name || seen.has(name)) continue;
+    seen.add(name);
+    out.push({
+      name,
+      description: String(opt?.description || 'Seçenek değeri').trim().slice(0, 100) || 'Seçenek değeri',
+      type: allowedTypes.has(opt?.type) ? opt.type : 'STRING',
+      required: Boolean(opt?.required),
+    });
+  }
+  return out;
+}
+
 async function getCustomSlashCommands(guildId) {
   if (!guildId) return [];
 
@@ -1583,6 +1648,19 @@ async function getCustomSlashCommands(guildId) {
       containerSubText: row.containerSubText ?? '',
       allowedRoleIds: row.allowedRoleIds || '',
       cooldownSeconds: Math.max(0, Math.min(3600, Number(row.cooldownSeconds) || 0)),
+      options: sanitizeCustomCmdOptions(row.options),
+      allowedChannelIds: row.allowedChannelIds || '',
+      embedImage: sanitizeCustomCmdHttpsUrl(row.embedImage),
+      embedThumbnail: sanitizeCustomCmdHttpsUrl(row.embedThumbnail),
+      buttonLabel: String(row.buttonLabel || '').slice(0, 80),
+      buttonUrl: sanitizeCustomCmdHttpsUrl(row.buttonUrl),
+      autoReactions: String(row.autoReactions || '').slice(0, 100),
+      actionType: ['NONE', 'ADD_ROLE', 'REMOVE_ROLE', 'TOGGLE_ROLE'].includes(row.actionType)
+        ? row.actionType
+        : 'NONE',
+      actionRoleId: String(row.actionRoleId || ''),
+      sendDm: Boolean(row.sendDm),
+      randomReplies: Boolean(row.randomReplies),
       createdAt: row.createdAt,
       updatedAt: row.updatedAt,
     }));
@@ -1600,7 +1678,7 @@ async function saveCustomSlashCommands(guildId, items) {
 
   const seenNames = new Set();
   const normalized = [];
-  for (const item of items.slice(0, 50)) {
+  for (const item of items.slice(0, 25)) {
     const cleanName = String(item?.name || '')
       .trim()
       .toLowerCase()
@@ -1627,6 +1705,19 @@ async function saveCustomSlashCommands(guildId, items) {
       containerSubText: String(item.containerSubText ?? ''),
       allowedRoleIds: String(item.allowedRoleIds ?? ''),
       cooldownSeconds: Math.max(0, Math.min(3600, Math.floor(Number(item.cooldownSeconds) || 0))),
+      options: sanitizeCustomCmdOptions(item.options),
+      allowedChannelIds: String(item.allowedChannelIds ?? ''),
+      embedImage: sanitizeCustomCmdHttpsUrl(item.embedImage),
+      embedThumbnail: sanitizeCustomCmdHttpsUrl(item.embedThumbnail),
+      buttonLabel: String(item.buttonLabel ?? '').trim().slice(0, 80),
+      buttonUrl: sanitizeCustomCmdHttpsUrl(item.buttonUrl),
+      autoReactions: String(item.autoReactions ?? '').trim().slice(0, 100),
+      actionType: ['NONE', 'ADD_ROLE', 'REMOVE_ROLE', 'TOGGLE_ROLE'].includes(item.actionType)
+        ? item.actionType
+        : 'NONE',
+      actionRoleId: String(item.actionRoleId ?? '').trim(),
+      sendDm: Boolean(item.sendDm),
+      randomReplies: Boolean(item.randomReplies),
     });
   }
 
@@ -1645,12 +1736,18 @@ async function saveCustomSlashCommands(guildId, items) {
             "id", "guildId", "name", "description", "enabled", "ephemeral",
             "messageType", "normalContent", "embedTitle", "embedDescription",
             "embedColor", "embedFooter", "containerTitle", "containerText",
-            "containerSubText", "allowedRoleIds", "cooldownSeconds", "createdAt", "updatedAt"
+            "containerSubText", "allowedRoleIds", "cooldownSeconds",
+            "options", "allowedChannelIds", "embedImage", "embedThumbnail",
+            "buttonLabel", "buttonUrl", "autoReactions", "actionType",
+            "actionRoleId", "sendDm", "randomReplies", "createdAt", "updatedAt"
           ) VALUES (
             $1, $2, $3, $4, $5, $6,
             $7, $8, $9, $10,
             $11, $12, $13, $14,
-            $15, $16, $17, NOW(), NOW()
+            $15, $16, $17,
+            $18::jsonb, $19, $20, $21,
+            $22, $23, $24, $25,
+            $26, $27, $28, NOW(), NOW()
           )`,
           [
             item.id,
@@ -1670,6 +1767,17 @@ async function saveCustomSlashCommands(guildId, items) {
             item.containerSubText,
             item.allowedRoleIds,
             item.cooldownSeconds,
+            JSON.stringify(item.options),
+            item.allowedChannelIds,
+            item.embedImage,
+            item.embedThumbnail,
+            item.buttonLabel,
+            item.buttonUrl,
+            item.autoReactions,
+            item.actionType,
+            item.actionRoleId,
+            item.sendDm,
+            item.randomReplies,
           ]
         );
       }

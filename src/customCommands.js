@@ -2,6 +2,9 @@ const Discord = require('discord.js');
 const {
   SlashCommandBuilder,
   EmbedBuilder,
+  ActionRowBuilder,
+  ButtonBuilder,
+  ButtonStyle,
   ContainerBuilder,
   TextDisplayBuilder,
   SeparatorBuilder,
@@ -14,22 +17,65 @@ const logger = require('./logger');
 
 const customCmdCooldowns = new Map();
 
-function applyPlaceholders(text, interaction) {
+const DANGEROUS_ROLE_PERMS = [
+  PermissionsBitField.Flags.Administrator,
+  PermissionsBitField.Flags.ManageGuild,
+  PermissionsBitField.Flags.ManageRoles,
+  PermissionsBitField.Flags.BanMembers,
+  PermissionsBitField.Flags.KickMembers,
+  PermissionsBitField.Flags.ManageChannels,
+  PermissionsBitField.Flags.ManageWebhooks,
+];
+
+function isSafeRoleForAction(role, guild, me) {
+  if (!role || role.managed || role.id === guild?.id) return false;
+  if (me && role.position >= me.roles.highest.position) return false;
+  return !DANGEROUS_ROLE_PERMS.some((perm) => role.permissions.has(perm));
+}
+
+function sanitizeArgValue(str) {
+  return String(str ?? '')
+    .replace(/@everyone/gi, '@\u200beveryone')
+    .replace(/@here/gi, '@\u200bhere');
+}
+
+function pickVariant(text, randomReplies) {
+  const str = String(text || '');
+  if (!randomReplies || !str.includes('|||')) return str;
+  const parts = str
+    .split('|||')
+    .map((p) => p.trim())
+    .filter(Boolean);
+  if (parts.length === 0) return str;
+  return parts[Math.floor(Math.random() * parts.length)];
+}
+
+function applyPlaceholders(text, interaction, { optionMap = {}, targetUser = null, actionSummary = '' } = {}) {
   if (!text) return '';
   const guild = interaction.guild;
   const user = interaction.user;
   const channelName = interaction.channel?.name ? `#${interaction.channel.name}` : '#kanal';
-  return String(text)
+
+  let out = String(text)
     .replace(/<kullanıcıetiket>/gi, `<@${user.id}>`)
     .replace(/<kullanıcı>/gi, `<@${user.id}>`)
     .replace(/<kullanıcıadı>/gi, user.username)
     .replace(/<sunucuadı>/gi, guild?.name || 'Sunucu')
     .replace(/<üyesayısı>/gi, String(guild?.memberCount || 0))
-    .replace(/<kanaladı>/gi, channelName);
+    .replace(/<kanaladı>/gi, channelName)
+    .replace(/<hedefetiket>/gi, targetUser ? `<@${targetUser.id}>` : `<@${user.id}>`)
+    .replace(/<hedefadı>/gi, targetUser ? targetUser.username : user.username)
+    .replace(/<aksiyon>/gi, actionSummary || '');
+
+  for (const [optName, optVal] of Object.entries(optionMap)) {
+    const escaped = optName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    out = out.replace(new RegExp(`\\{arg:${escaped}\\}|<secenek:${escaped}>`, 'gi'), optVal);
+  }
+  return out;
 }
 
 /**
- * Sunucuya özel aktif slash komutlarını Discord'a anında senkronize eder.
+ * Sunucuya özel aktif slash komutlarını ve seçeneklerini Discord'a anında senkronize eder.
  */
 async function syncGuildCustomCommands(client, guildId) {
   if (!client || !guildId) return { synced: 0, skipped: [] };
@@ -53,6 +99,25 @@ async function syncGuildCustomCommands(client, guildId) {
       const builder = new SlashCommandBuilder()
         .setName(cmd.name)
         .setDescription((cmd.description || 'Özel sunucu komutu').slice(0, 100));
+
+      const opts = Array.isArray(cmd.options) ? cmd.options.slice(0, 3) : [];
+      for (const opt of opts) {
+        if (!opt?.name) continue;
+        const optDesc = (opt.description || 'Seçenek değeri').slice(0, 100);
+        const req = Boolean(opt.required);
+        if (opt.type === 'USER') {
+          builder.addUserOption((o) => o.setName(opt.name).setDescription(optDesc).setRequired(req));
+        } else if (opt.type === 'INTEGER') {
+          builder.addIntegerOption((o) => o.setName(opt.name).setDescription(optDesc).setRequired(req));
+        } else if (opt.type === 'CHANNEL') {
+          builder.addChannelOption((o) => o.setName(opt.name).setDescription(optDesc).setRequired(req));
+        } else {
+          builder.addStringOption((o) =>
+            o.setName(opt.name).setDescription(optDesc).setRequired(req).setMaxLength(300)
+          );
+        }
+      }
+
       payload.push(builder.toJSON());
     } catch {
       skipped.push(cmd.name);
@@ -65,7 +130,7 @@ async function syncGuildCustomCommands(client, guildId) {
 }
 
 /**
- * Sunucuya özel slash komutu çalıştırır. Eşleşme yoksa false döner.
+ * Sunucuya özel slash komutu güvenli sınırlarla çalıştırır. Eşleşme yoksa false döner.
  */
 async function handleCustomSlashCommand(interaction) {
   if (!interaction?.guildId || !interaction.commandName) return false;
@@ -74,7 +139,20 @@ async function handleCustomSlashCommand(interaction) {
   const cmd = commands.find((c) => c.enabled && c.name === interaction.commandName);
   if (!cmd) return false;
 
-  // Rol yetkisi kontrolü
+  // 1. Kanal kısıtlaması kontrolü
+  const allowedChannels = String(cmd.allowedChannelIds || '')
+    .split(',')
+    .map((c) => c.trim())
+    .filter(Boolean);
+  if (allowedChannels.length > 0 && !allowedChannels.includes(interaction.channelId)) {
+    await interaction.reply({
+      content: '🚫 Bu komut bu kanalda kullanılamaz.',
+      flags: MessageFlags.Ephemeral,
+    });
+    return true;
+  }
+
+  // 2. Rol yetkisi kontrolü
   const allowedRoles = String(cmd.allowedRoleIds || '')
     .split(',')
     .map((r) => r.trim())
@@ -92,37 +170,114 @@ async function handleCustomSlashCommand(interaction) {
     }
   }
 
-  // Bekleme süresi (Cooldown)
-  if (cmd.cooldownSeconds > 0) {
-    const cdKey = `${interaction.guildId}_${cmd.name}_${interaction.user.id}`;
-    const now = Date.now();
-    const expiresAt = customCmdCooldowns.get(cdKey) || 0;
-    if (now < expiresAt) {
-      const left = Math.ceil((expiresAt - now) / 1000);
-      await interaction.reply({
-        content: `⏳ Bu komutu tekrar kullanmak için **${left} saniye** bekleyin.`,
-        flags: MessageFlags.Ephemeral,
-      });
-      return true;
+  // 3. Anti-spam bekleme süresi (en az 2 saniye)
+  const effectiveCooldown = Math.max(2, Number(cmd.cooldownSeconds) || 0);
+  const cdKey = `${interaction.guildId}_${cmd.name}_${interaction.user.id}`;
+  const now = Date.now();
+  if (customCmdCooldowns.size > 2000) {
+    for (const [k, exp] of customCmdCooldowns.entries()) {
+      if (now >= exp) customCmdCooldowns.delete(k);
     }
-    customCmdCooldowns.set(cdKey, now + cmd.cooldownSeconds * 1000);
   }
-
-  const baseFlags = cmd.ephemeral ? MessageFlags.Ephemeral : 0;
-
-  if (cmd.messageType === 'NORMAL') {
-    const content = applyPlaceholders(cmd.normalContent || 'Merhaba <kullanıcıetiket>!', interaction).slice(0, 2000);
+  const expiresAt = customCmdCooldowns.get(cdKey) || 0;
+  if (now < expiresAt) {
+    const left = Math.ceil((expiresAt - now) / 1000);
     await interaction.reply({
-      content: content || 'Merhaba!',
-      ...(baseFlags ? { flags: baseFlags } : {}),
+      content: `⏳ Bu komutu tekrar kullanmak için **${left} saniye** bekleyin.`,
+      flags: MessageFlags.Ephemeral,
     });
     return true;
   }
+  customCmdCooldowns.set(cdKey, now + effectiveCooldown * 1000);
 
-  if (cmd.messageType === 'CONTAINER' && typeof ContainerBuilder !== 'undefined') {
-    const title = applyPlaceholders(cmd.containerTitle || `/${cmd.name}`, interaction);
-    const body = applyPlaceholders(cmd.containerText || 'Özel komut yanıtı.', interaction);
-    const sub = applyPlaceholders(cmd.containerSubText || '', interaction);
+  // 4. Parametreleri topla
+  const optionMap = {};
+  let targetUser = null;
+  for (const opt of Array.isArray(cmd.options) ? cmd.options : []) {
+    if (!opt?.name) continue;
+    if (opt.type === 'USER') {
+      const u = interaction.options.getUser(opt.name);
+      if (u) {
+        if (!targetUser) targetUser = u;
+        optionMap[opt.name] = `<@${u.id}>`;
+      } else {
+        optionMap[opt.name] = '';
+      }
+    } else if (opt.type === 'CHANNEL') {
+      const ch = interaction.options.getChannel(opt.name);
+      optionMap[opt.name] = ch ? `<#${ch.id}>` : '';
+    } else if (opt.type === 'INTEGER') {
+      const num = interaction.options.getInteger(opt.name);
+      optionMap[opt.name] = num !== null && num !== undefined ? String(num) : '';
+    } else {
+      const str = interaction.options.getString(opt.name);
+      optionMap[opt.name] = str ? sanitizeArgValue(str) : '';
+    }
+  }
+
+  // 5. Güvenli Rol Aksiyonu (Administrator/yetkili rolleri engeller)
+  let actionSummary = '';
+  if (cmd.actionType && cmd.actionType !== 'NONE' && cmd.actionRoleId) {
+    try {
+      const me = interaction.guild.members.me || (await interaction.guild.members.fetchMe().catch(() => null));
+      const role = interaction.guild.roles.cache.get(cmd.actionRoleId);
+      if (!isSafeRoleForAction(role, interaction.guild, me)) {
+        actionSummary = '⚠️ Seçili rol güvenlik gereği bu komutla verilemez/alınamaz.';
+      } else {
+        const canTargetOther =
+          allowedRoles.length > 0 ||
+          interaction.member?.permissions?.has?.(PermissionsBitField.Flags.ManageRoles) ||
+          interaction.member?.permissions?.has?.(PermissionsBitField.Flags.Administrator);
+        const targetMember =
+          targetUser && canTargetOther
+            ? await interaction.guild.members.fetch(targetUser.id).catch(() => null)
+            : interaction.member;
+
+        if (targetMember?.roles) {
+          const hasRole = targetMember.roles.cache.has(role.id);
+          if (cmd.actionType === 'ADD_ROLE' || (cmd.actionType === 'TOGGLE_ROLE' && !hasRole)) {
+            if (!hasRole) await targetMember.roles.add(role, `Özel Slash Komut: /${cmd.name}`);
+            actionSummary = `✅ <@${targetMember.id}> kullanıcısına <@&${role.id}> rolü verildi.`;
+          } else if (cmd.actionType === 'REMOVE_ROLE' || (cmd.actionType === 'TOGGLE_ROLE' && hasRole)) {
+            if (hasRole) await targetMember.roles.remove(role, `Özel Slash Komut: /${cmd.name}`);
+            actionSummary = `➖ <@${targetMember.id}> kullanıcısından <@&${role.id}> rolü alındı.`;
+          }
+        }
+      }
+    } catch {
+      actionSummary = '⚠️ Rol işlemi sırasında yetki hatası oluştu.';
+    }
+  }
+
+  const phCtx = { optionMap, targetUser, actionSummary };
+  const baseFlags = cmd.ephemeral ? MessageFlags.Ephemeral : 0;
+  const linkRow =
+    cmd.buttonLabel && cmd.buttonUrl
+      ? new ActionRowBuilder().addComponents(
+          new ButtonBuilder().setStyle(ButtonStyle.Link).setLabel(cmd.buttonLabel.slice(0, 80)).setURL(cmd.buttonUrl)
+        )
+      : null;
+
+  let replyPayload = { allowedMentions: { parse: ['users'] } };
+  let dmEmbed = null;
+  let dmText = '';
+
+  if (cmd.messageType === 'NORMAL') {
+    const raw = pickVariant(cmd.normalContent || 'Merhaba <kullanıcıetiket>!', cmd.randomReplies);
+    const content = applyPlaceholders(raw, interaction, phCtx).slice(0, 2000) || 'Merhaba!';
+    dmText = content;
+    replyPayload = {
+      ...replyPayload,
+      content,
+      ...(linkRow ? { components: [linkRow] } : {}),
+      ...(baseFlags ? { flags: baseFlags } : {}),
+    };
+  } else if (cmd.messageType === 'CONTAINER' && typeof ContainerBuilder !== 'undefined') {
+    const title = applyPlaceholders(cmd.containerTitle || `/${cmd.name}`, interaction, phCtx);
+    const rawBody = pickVariant(cmd.containerText || 'Özel komut yanıtı.', cmd.randomReplies);
+    const body = applyPlaceholders(rawBody, interaction, phCtx);
+    const sub = applyPlaceholders(cmd.containerSubText || '', interaction, phCtx);
+    dmText = `**${title}**\n${body}`;
 
     const container = new ContainerBuilder()
       .setAccentColor(parseInt((cmd.embedColor || '#5865F2').replace('#', ''), 16) || 0x5865f2)
@@ -133,34 +288,73 @@ async function handleCustomSlashCommand(interaction) {
     if (sub) {
       container.addTextDisplayComponents(new TextDisplayBuilder().setContent(`-# ${sub}`));
     }
+    if (linkRow && typeof container.addActionRowComponents === 'function') {
+      container.addActionRowComponents(linkRow);
+    }
 
-    await interaction.reply({
+    replyPayload = {
+      ...replyPayload,
       components: [container],
       flags: MessageFlags.IsComponentsV2 | baseFlags,
-    });
-    return true;
+    };
+  } else {
+    const rawDesc = pickVariant(cmd.embedDescription || 'Özel komut yanıtı.', cmd.randomReplies);
+    const embed = new EmbedBuilder()
+      .setColor(cmd.embedColor || '#5865F2')
+      .setDescription(applyPlaceholders(rawDesc, interaction, phCtx).slice(0, 4000));
+
+    if (cmd.embedTitle) {
+      embed.setTitle(applyPlaceholders(cmd.embedTitle, interaction, phCtx).slice(0, 256));
+    }
+    if (cmd.embedFooter) {
+      embed.setFooter({ text: applyPlaceholders(cmd.embedFooter, interaction, phCtx).slice(0, 2048) });
+    }
+    if (cmd.embedImage) embed.setImage(cmd.embedImage);
+    if (cmd.embedThumbnail) embed.setThumbnail(cmd.embedThumbnail);
+
+    dmEmbed = embed;
+    replyPayload = {
+      ...replyPayload,
+      embeds: [embed],
+      ...(linkRow ? { components: [linkRow] } : {}),
+      ...(baseFlags ? { flags: baseFlags } : {}),
+    };
   }
 
-  // Varsayılan: EMBED
-  const embed = new EmbedBuilder()
-    .setColor(cmd.embedColor || '#5865F2')
-    .setDescription(applyPlaceholders(cmd.embedDescription || 'Özel komut yanıtı.', interaction).slice(0, 4000));
+  await interaction.reply(replyPayload);
 
-  if (cmd.embedTitle) {
-    embed.setTitle(applyPlaceholders(cmd.embedTitle, interaction).slice(0, 256));
-  }
-  if (cmd.embedFooter) {
-    embed.setFooter({ text: applyPlaceholders(cmd.embedFooter, interaction).slice(0, 2048) });
+  if (cmd.sendDm) {
+    const dmTarget = targetUser || interaction.user;
+    if (dmTarget && !dmTarget.bot) {
+      dmTarget
+        .send(dmEmbed ? { embeds: [dmEmbed], ...(linkRow ? { components: [linkRow] } : {}) } : { content: dmText })
+        .catch(() => {});
+    }
   }
 
-  await interaction.reply({
-    embeds: [embed],
-    ...(baseFlags ? { flags: baseFlags } : {}),
-  });
+  if (cmd.autoReactions && !cmd.ephemeral) {
+    const emojis = String(cmd.autoReactions)
+      .split(',')
+      .map((e) => e.trim())
+      .filter(Boolean)
+      .slice(0, 3);
+    if (emojis.length > 0) {
+      interaction
+        .fetchReply()
+        .then(async (msg) => {
+          for (const em of emojis) {
+            await msg.react(em).catch(() => {});
+          }
+        })
+        .catch(() => {});
+    }
+  }
+
   return true;
 }
 
 module.exports = {
   syncGuildCustomCommands,
   handleCustomSlashCommand,
+  isSafeRoleForAction,
 };

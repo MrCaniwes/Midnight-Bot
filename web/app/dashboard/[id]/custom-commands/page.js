@@ -13,6 +13,12 @@ import {
   EyeOff,
   Clock,
   Shield,
+  Sliders,
+  Hash,
+  Sparkles,
+  ExternalLink,
+  Mail,
+  Shuffle,
 } from 'lucide-react';
 
 function createEmptyCommand() {
@@ -32,7 +38,18 @@ function createEmptyCommand() {
     containerText: 'Merhaba <kullanıcıetiket>!\n---\n• **Sunucu:** <sunucuadı>\n• **Üye Sayısı:** <üyesayısı>',
     containerSubText: '*Özel Sunucu Komutu*',
     allowedRoleIds: '',
-    cooldownSeconds: 0,
+    allowedChannelIds: '',
+    cooldownSeconds: 2,
+    options: [],
+    embedImage: '',
+    embedThumbnail: '',
+    buttonLabel: '',
+    buttonUrl: '',
+    autoReactions: '',
+    actionType: 'NONE',
+    actionRoleId: '',
+    sendDm: false,
+    randomReplies: false,
   };
 }
 
@@ -44,6 +61,7 @@ export default function CustomCommandsPage() {
   const [saving, setSaving] = useState(false);
   const [commands, setCommands] = useState([]);
   const [roles, setRoles] = useState([]);
+  const [channels, setChannels] = useState([]);
   const [reservedNames, setReservedNames] = useState([]);
   const [selectedIdx, setSelectedIdx] = useState(0);
   const [successMsg, setSuccessMsg] = useState('');
@@ -61,6 +79,7 @@ export default function CustomCommandsPage() {
         }
         setCommands(Array.isArray(data.commands) ? data.commands : []);
         setRoles(Array.isArray(data.roles) ? data.roles : []);
+        setChannels(Array.isArray(data.channels) ? data.channels : []);
         setReservedNames(Array.isArray(data.reservedNames) ? data.reservedNames : []);
       })
       .catch(() => setErrorMsg('Özel komutlar yüklenemedi.'))
@@ -74,6 +93,10 @@ export default function CustomCommandsPage() {
   };
 
   const handleAdd = () => {
+    if (commands.length >= 25) {
+      setErrorMsg('Bir sunucu için en fazla 25 özel slash komutu tanımlanabilir.');
+      return;
+    }
     const next = createEmptyCommand();
     let suffix = 1;
     const existing = new Set(commands.map((c) => c.name));
@@ -87,6 +110,33 @@ export default function CustomCommandsPage() {
   const handleRemove = (idx) => {
     setCommands((prev) => prev.filter((_, i) => i !== idx));
     setSelectedIdx((prev) => Math.max(0, prev >= idx ? prev - 1 : prev));
+  };
+
+  const handleAddOption = () => {
+    if (!current) return;
+    const opts = Array.isArray(current.options) ? [...current.options] : [];
+    if (opts.length >= 3) return;
+    opts.push({
+      name: `secenek${opts.length + 1}`,
+      description: 'Seçenek değeri',
+      type: 'STRING',
+      required: false,
+    });
+    updateCurrent({ options: opts });
+  };
+
+  const handleUpdateOption = (optIdx, patch) => {
+    if (!current) return;
+    const opts = (Array.isArray(current.options) ? current.options : []).map((o, i) =>
+      i === optIdx ? { ...o, ...patch } : o
+    );
+    updateCurrent({ options: opts });
+  };
+
+  const handleRemoveOption = (optIdx) => {
+    if (!current) return;
+    const opts = (Array.isArray(current.options) ? current.options : []).filter((_, i) => i !== optIdx);
+    updateCurrent({ options: opts });
   };
 
   const handleSave = async () => {
@@ -134,6 +184,8 @@ export default function CustomCommandsPage() {
     );
   }
 
+  const safeRolesForAction = roles.filter((r) => r.safeForAction !== false);
+
   return (
     <div className="p-6 max-w-[1400px] mx-auto w-full space-y-5 animate-fadeIn text-zinc-100">
       {/* Üst Başlık */}
@@ -145,7 +197,7 @@ export default function CustomCommandsPage() {
           <div>
             <h1 className="text-sm font-bold text-white">Sunucuya Özel Slash Komutlar</h1>
             <p className="text-xs text-zinc-400">
-              Yalnızca bu sunucuda geçerli <code>/komut</code> yanıtları oluşturun ve anında Discord&apos;a yayınlayın.
+              Parametre destekli, rol aksiyonlu ve güvenli <code>/komut</code> yanıtları oluşturun ({commands.length}/25).
             </p>
           </div>
         </div>
@@ -154,7 +206,8 @@ export default function CustomCommandsPage() {
           <button
             type="button"
             onClick={handleAdd}
-            className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#18181b] hover:bg-[#222226] border border-white/[0.08] text-zinc-200 text-xs font-medium cursor-pointer"
+            disabled={commands.length >= 25}
+            className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#18181b] hover:bg-[#222226] border border-white/[0.08] text-zinc-200 text-xs font-medium cursor-pointer disabled:opacity-40"
           >
             <Plus className="w-3.5 h-3.5" />
             <span>Yeni Komut</span>
@@ -187,51 +240,106 @@ export default function CustomCommandsPage() {
       )}
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-        {/* Sol Liste */}
-        <div className="lg:col-span-4 space-y-2">
-          {commands.length === 0 ? (
-            <div className="p-6 rounded-xl bg-[#111113] border border-white/[0.08] text-center space-y-2">
-              <p className="text-xs text-zinc-400">Henüz özel slash komutu eklenmemiş.</p>
-              <button
-                type="button"
-                onClick={handleAdd}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white text-zinc-950 text-xs font-semibold cursor-pointer"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                <span>İlk Komutu Ekle</span>
-              </button>
-            </div>
-          ) : (
-            commands.map((cmd, idx) => (
-              <div
-                key={cmd.id || idx}
-                onClick={() => setSelectedIdx(idx)}
-                className={`p-3 rounded-xl border transition-colors cursor-pointer flex items-center justify-between gap-2 ${
-                  selectedIdx === idx
-                    ? 'bg-[#18181b] border-white/20'
-                    : 'bg-[#111113] border-white/[0.08] hover:border-white/15'
-                }`}
-              >
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2">
-                    <span className={`w-2 h-2 rounded-full ${cmd.enabled ? 'bg-emerald-400' : 'bg-zinc-600'}`} />
-                    <span className="text-xs font-mono font-semibold text-white truncate">/{cmd.name}</span>
-                  </div>
-                  <p className="text-[11px] text-zinc-400 truncate mt-0.5">{cmd.description}</p>
-                </div>
-
+        {/* Sol Sütun: Komut Listesi + Canlı Önizleme */}
+        <div className="lg:col-span-4 space-y-4">
+          <div className="space-y-2">
+            {commands.length === 0 ? (
+              <div className="p-6 rounded-xl bg-[#111113] border border-white/[0.08] text-center space-y-2">
+                <p className="text-xs text-zinc-400">Henüz özel slash komutu eklenmemiş.</p>
                 <button
                   type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    handleRemove(idx);
-                  }}
-                  className="p-1.5 rounded-lg text-zinc-500 hover:text-rose-400 hover:bg-rose-500/10 cursor-pointer"
+                  onClick={handleAdd}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white text-zinc-950 text-xs font-semibold cursor-pointer"
                 >
-                  <Trash2 className="w-3.5 h-3.5" />
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>İlk Komutu Ekle</span>
                 </button>
               </div>
-            ))
+            ) : (
+              commands.map((cmd, idx) => (
+                <div
+                  key={cmd.id || idx}
+                  onClick={() => setSelectedIdx(idx)}
+                  className={`p-3 rounded-xl border transition-colors cursor-pointer flex items-center justify-between gap-2 ${
+                    selectedIdx === idx
+                      ? 'bg-[#18181b] border-white/20'
+                      : 'bg-[#111113] border-white/[0.08] hover:border-white/15'
+                  }`}
+                >
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className={`w-2 h-2 rounded-full ${cmd.enabled ? 'bg-emerald-400' : 'bg-zinc-600'}`} />
+                      <span className="text-xs font-mono font-semibold text-white truncate">/{cmd.name}</span>
+                      {(cmd.options?.length || 0) > 0 && (
+                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-white/[0.06] text-zinc-300">
+                          {cmd.options.length} param
+                        </span>
+                      )}
+                      {cmd.actionType && cmd.actionType !== 'NONE' && (
+                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300">
+                          Rol
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-[11px] text-zinc-400 truncate mt-0.5">{cmd.description}</p>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      handleRemove(idx);
+                    }}
+                    className="p-1.5 rounded-lg text-zinc-500 hover:text-rose-400 hover:bg-rose-500/10 cursor-pointer shrink-0"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              ))
+            )}
+          </div>
+
+          {/* Canlı Önizleme */}
+          {current && (
+            <div className="rounded-xl bg-[#111113] border border-white/[0.08] overflow-hidden">
+              <div className="px-3.5 py-2 bg-[#161618] border-b border-white/[0.06] flex items-center justify-between text-[11px] text-zinc-400">
+                <span className="font-semibold uppercase tracking-wider">Canlı Önizleme</span>
+                <span className="font-mono text-zinc-300">/{current.name}</span>
+              </div>
+              <div className="p-3.5 bg-[#1c1d22] space-y-2 text-xs">
+                {current.messageType === 'NORMAL' ? (
+                  <p className="text-zinc-200 whitespace-pre-wrap break-words">
+                    {(current.normalContent || 'Mesaj içeriği...').split('|||')[0]}
+                  </p>
+                ) : (
+                  <div
+                    className="rounded-lg bg-[#111113] p-3 border-l-4 space-y-1.5"
+                    style={{ borderColor: current.embedColor || '#5865F2' }}
+                  >
+                    {(current.messageType === 'EMBED' ? current.embedTitle : current.containerTitle) && (
+                      <div className="font-bold text-white text-xs">
+                        {current.messageType === 'EMBED' ? current.embedTitle : current.containerTitle}
+                      </div>
+                    )}
+                    <div className="text-zinc-300 text-[11px] whitespace-pre-wrap break-words">
+                      {((current.messageType === 'EMBED' ? current.embedDescription : current.containerText) ||
+                        'Yanıt açıklaması...').split('|||')[0]}
+                    </div>
+                    {(current.messageType === 'EMBED' ? current.embedFooter : current.containerSubText) && (
+                      <div className="text-[10px] text-zinc-500 pt-1">
+                        {current.messageType === 'EMBED' ? current.embedFooter : current.containerSubText}
+                      </div>
+                    )}
+                  </div>
+                )}
+                {current.buttonLabel && current.buttonUrl && (
+                  <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-[#2b2d31] text-zinc-200 text-[11px] font-medium">
+                    <span>{current.buttonLabel}</span>
+                    <ExternalLink className="w-3 h-3 text-zinc-400" />
+                  </div>
+                )}
+              </div>
+            </div>
           )}
         </div>
 
@@ -242,7 +350,8 @@ export default function CustomCommandsPage() {
               Düzenlemek için soldan bir komut seçin veya yeni komut ekleyin.
             </div>
           ) : (
-            <div className="bg-[#111113] border border-white/[0.08] rounded-xl p-5 space-y-4">
+            <div className="bg-[#111113] border border-white/[0.08] rounded-xl p-5 space-y-5">
+              {/* Temel Bilgiler */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div className="space-y-1">
                   <label className="text-[11px] font-medium text-zinc-400">Komut Adı (küçük harf, boşluksuz)</label>
@@ -279,8 +388,9 @@ export default function CustomCommandsPage() {
                 </div>
               </div>
 
-              <div className="flex flex-wrap items-center gap-3 pt-1">
-                <label className="flex items-center gap-2 text-xs text-zinc-300 cursor-pointer">
+              {/* Hızlı Seçenekler */}
+              <div className="flex flex-wrap items-center gap-4 pt-1 text-xs">
+                <label className="flex items-center gap-2 text-zinc-300 cursor-pointer">
                   <input
                     type="checkbox"
                     checked={Boolean(current.enabled)}
@@ -290,7 +400,7 @@ export default function CustomCommandsPage() {
                   <span>Komut Aktif</span>
                 </label>
 
-                <label className="flex items-center gap-2 text-xs text-zinc-300 cursor-pointer">
+                <label className="flex items-center gap-2 text-zinc-300 cursor-pointer">
                   <input
                     type="checkbox"
                     checked={Boolean(current.ephemeral)}
@@ -298,7 +408,29 @@ export default function CustomCommandsPage() {
                     className="accent-white"
                   />
                   <EyeOff className="w-3.5 h-3.5 text-zinc-400" />
-                  <span>Sadece Kullanan Görsün (Ephemeral)</span>
+                  <span>Gizli Yanıt (Ephemeral)</span>
+                </label>
+
+                <label className="flex items-center gap-2 text-zinc-300 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(current.sendDm)}
+                    onChange={(e) => updateCurrent({ sendDm: e.target.checked })}
+                    className="accent-white"
+                  />
+                  <Mail className="w-3.5 h-3.5 text-zinc-400" />
+                  <span>DM&apos;e de Gönder</span>
+                </label>
+
+                <label className="flex items-center gap-2 text-zinc-300 cursor-pointer" title="Metinleri ||| ile ayırarak rastgele yanıt seç">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(current.randomReplies)}
+                    onChange={(e) => updateCurrent({ randomReplies: e.target.checked })}
+                    className="accent-white"
+                  />
+                  <Shuffle className="w-3.5 h-3.5 text-zinc-400" />
+                  <span>Rastgele Yanıt Havuzu (|||)</span>
                 </label>
 
                 <div className="flex items-center gap-1.5 ml-auto">
@@ -306,17 +438,100 @@ export default function CustomCommandsPage() {
                   <span className="text-[11px] text-zinc-400">Bekleme (sn):</span>
                   <input
                     type="number"
-                    min={0}
+                    min={2}
                     max={3600}
-                    value={current.cooldownSeconds || 0}
-                    onChange={(e) => updateCurrent({ cooldownSeconds: Math.max(0, Number(e.target.value) || 0) })}
+                    value={current.cooldownSeconds ?? 2}
+                    onChange={(e) => updateCurrent({ cooldownSeconds: Math.max(2, Number(e.target.value) || 2) })}
                     className="w-16 rounded-lg bg-[#161618] border border-white/[0.08] px-2 py-1 text-xs text-white outline-none"
                   />
                 </div>
               </div>
 
-              {/* Mesaj Tipi */}
-              <div className="space-y-2">
+              {/* Parametreler (Slash Options) */}
+              <div className="p-3.5 rounded-xl bg-[#161618] border border-white/[0.06] space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2 text-xs font-semibold text-zinc-200">
+                    <Sliders className="w-3.5 h-3.5 text-zinc-400" />
+                    <span>Komut Parametreleri (Seçenekler — maks. 3)</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleAddOption}
+                    disabled={(current.options?.length || 0) >= 3}
+                    className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#111113] hover:bg-[#222226] border border-white/[0.08] text-[11px] text-zinc-200 cursor-pointer disabled:opacity-40"
+                  >
+                    <Plus className="w-3 h-3" />
+                    <span>Parametre Ekle</span>
+                  </button>
+                </div>
+
+                {(current.options?.length || 0) === 0 ? (
+                  <p className="text-[11px] text-zinc-500">
+                    Kullanıcıdan ek bilgi (ör. hedef üye, kanal, mesaj veya sayı) almak için parametre ekleyin.
+                  </p>
+                ) : (
+                  <div className="space-y-2">
+                    {current.options.map((opt, oIdx) => (
+                      <div key={oIdx} className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center bg-[#111113] p-2 rounded-lg border border-white/[0.06]">
+                        <input
+                          type="text"
+                          value={opt.name}
+                          onChange={(e) =>
+                            handleUpdateOption(oIdx, {
+                              name: e.target.value.toLowerCase().replace(/[^a-z0-9_-]/g, '').slice(0, 32),
+                            })
+                          }
+                          placeholder="ad"
+                          className="sm:col-span-3 rounded bg-[#161618] border border-white/[0.08] px-2 py-1.5 text-[11px] font-mono text-white outline-none"
+                        />
+                        <input
+                          type="text"
+                          value={opt.description}
+                          onChange={(e) => handleUpdateOption(oIdx, { description: e.target.value.slice(0, 100) })}
+                          placeholder="Açıklama"
+                          className="sm:col-span-4 rounded bg-[#161618] border border-white/[0.08] px-2 py-1.5 text-[11px] text-white outline-none"
+                        />
+                        <select
+                          value={opt.type || 'STRING'}
+                          onChange={(e) => handleUpdateOption(oIdx, { type: e.target.value })}
+                          className="sm:col-span-2 rounded bg-[#161618] border border-white/[0.08] px-2 py-1.5 text-[11px] text-white outline-none"
+                        >
+                          <option value="STRING">Metin</option>
+                          <option value="USER">Üye</option>
+                          <option value="INTEGER">Sayı</option>
+                          <option value="CHANNEL">Kanal</option>
+                        </select>
+                        <label className="sm:col-span-2 flex items-center gap-1.5 text-[11px] text-zinc-300 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={Boolean(opt.required)}
+                            onChange={(e) => handleUpdateOption(oIdx, { required: e.target.checked })}
+                            className="accent-white"
+                          />
+                          <span>Zorunlu</span>
+                        </label>
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveOption(oIdx)}
+                          className="sm:col-span-1 p-1 text-zinc-500 hover:text-rose-400 justify-self-end cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    ))}
+                    <p className="text-[10px] text-zinc-400">
+                      Metin içinde kullanım:{' '}
+                      {current.options.map((o) => (
+                        <code key={o.name} className="mr-1.5 text-zinc-200">{`{arg:${o.name}}`}</code>
+                      ))}
+                      • İlk üye parametresi için: <code className="text-zinc-200">&lt;hedefetiket&gt;</code>
+                    </p>
+                  </div>
+                )}
+              </div>
+
+              {/* Yanıt Formatı */}
+              <div className="space-y-3">
                 <label className="text-[11px] font-medium text-zinc-400">Yanıt Formatı</label>
                 <div className="grid grid-cols-3 gap-2">
                   {[
@@ -338,145 +553,246 @@ export default function CustomCommandsPage() {
                     </button>
                   ))}
                 </div>
-              </div>
 
-              {current.messageType === 'NORMAL' && (
-                <div className="space-y-1">
-                  <label className="text-[11px] font-medium text-zinc-400">Mesaj İçeriği</label>
+                {current.messageType === 'NORMAL' && (
                   <textarea
                     rows={4}
                     value={current.normalContent}
                     onChange={(e) => updateCurrent({ normalContent: e.target.value })}
                     className="w-full rounded-lg bg-[#161618] border border-white/[0.08] p-3 text-xs text-white outline-none"
                   />
-                </div>
-              )}
+                )}
 
-              {current.messageType === 'EMBED' && (
-                <div className="space-y-3">
-                  <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
-                    <div className="sm:col-span-3 space-y-1">
-                      <label className="text-[11px] font-medium text-zinc-400">Embed Başlığı</label>
-                      <input
-                        type="text"
-                        value={current.embedTitle}
-                        onChange={(e) => updateCurrent({ embedTitle: e.target.value })}
-                        className="w-full rounded-lg bg-[#161618] border border-white/[0.08] px-3 py-2 text-xs text-white outline-none"
-                      />
+                {current.messageType === 'EMBED' && (
+                  <div className="space-y-3">
+                    <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+                      <div className="sm:col-span-3 space-y-1">
+                        <label className="text-[11px] font-medium text-zinc-400">Embed Başlığı</label>
+                        <input
+                          type="text"
+                          value={current.embedTitle}
+                          onChange={(e) => updateCurrent({ embedTitle: e.target.value })}
+                          className="w-full rounded-lg bg-[#161618] border border-white/[0.08] px-3 py-2 text-xs text-white outline-none"
+                        />
+                      </div>
+                      <div className="space-y-1">
+                        <label className="text-[11px] font-medium text-zinc-400">Renk</label>
+                        <input
+                          type="color"
+                          value={current.embedColor || '#5865F2'}
+                          onChange={(e) => updateCurrent({ embedColor: e.target.value })}
+                          className="w-full h-9 rounded-lg bg-[#161618] border border-white/[0.08] p-1 cursor-pointer"
+                        />
+                      </div>
                     </div>
-                    <div className="space-y-1">
-                      <label className="text-[11px] font-medium text-zinc-400">Renk</label>
-                      <input
-                        type="color"
-                        value={current.embedColor || '#5865F2'}
-                        onChange={(e) => updateCurrent({ embedColor: e.target.value })}
-                        className="w-full h-9 rounded-lg bg-[#161618] border border-white/[0.08] p-1 cursor-pointer"
-                      />
-                    </div>
-                  </div>
-                  <div className="space-y-1">
-                    <label className="text-[11px] font-medium text-zinc-400">Açıklama</label>
                     <textarea
                       rows={4}
                       value={current.embedDescription}
                       onChange={(e) => updateCurrent({ embedDescription: e.target.value })}
                       className="w-full rounded-lg bg-[#161618] border border-white/[0.08] p-3 text-xs text-white outline-none"
                     />
-                  </div>
-                  <div className="space-y-1">
-                    <label className="text-[11px] font-medium text-zinc-400">Alt Bilgi (Footer)</label>
-                    <input
-                      type="text"
-                      value={current.embedFooter}
-                      onChange={(e) => updateCurrent({ embedFooter: e.target.value })}
-                      className="w-full rounded-lg bg-[#161618] border border-white/[0.08] px-3 py-2 text-xs text-white outline-none"
-                    />
-                  </div>
-                </div>
-              )}
-
-              {current.messageType === 'CONTAINER' && (
-                <div className="space-y-3">
-                  <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
-                    <div className="sm:col-span-3 space-y-1">
-                      <label className="text-[11px] font-medium text-zinc-400">Container Başlığı</label>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                       <input
                         type="text"
-                        value={current.containerTitle}
-                        onChange={(e) => updateCurrent({ containerTitle: e.target.value })}
-                        className="w-full rounded-lg bg-[#161618] border border-white/[0.08] px-3 py-2 text-xs text-white outline-none"
+                        value={current.embedFooter}
+                        onChange={(e) => updateCurrent({ embedFooter: e.target.value })}
+                        placeholder="Alt bilgi (Footer)"
+                        className="rounded-lg bg-[#161618] border border-white/[0.08] px-3 py-2 text-xs text-white outline-none"
                       />
-                    </div>
-                    <div className="space-y-1">
-                      <label className="text-[11px] font-medium text-zinc-400">Vurgu Rengi</label>
                       <input
-                        type="color"
-                        value={current.embedColor || '#5865F2'}
-                        onChange={(e) => updateCurrent({ embedColor: e.target.value })}
-                        className="w-full h-9 rounded-lg bg-[#161618] border border-white/[0.08] p-1 cursor-pointer"
+                        type="url"
+                        value={current.embedImage || ''}
+                        onChange={(e) => updateCurrent({ embedImage: e.target.value })}
+                        placeholder="Büyük Görsel URL (https://...)"
+                        className="rounded-lg bg-[#161618] border border-white/[0.08] px-3 py-2 text-xs text-white outline-none"
+                      />
+                      <input
+                        type="url"
+                        value={current.embedThumbnail || ''}
+                        onChange={(e) => updateCurrent({ embedThumbnail: e.target.value })}
+                        placeholder="Küçük Görsel URL (https://...)"
+                        className="rounded-lg bg-[#161618] border border-white/[0.08] px-3 py-2 text-xs text-white outline-none"
                       />
                     </div>
                   </div>
-                  <div className="space-y-1">
-                    <label className="text-[11px] font-medium text-zinc-400">Container Metni</label>
+                )}
+
+                {current.messageType === 'CONTAINER' && (
+                  <div className="space-y-3">
+                    <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+                      <div className="sm:col-span-3 space-y-1">
+                        <label className="text-[11px] font-medium text-zinc-400">Container Başlığı</label>
+                        <input
+                          type="text"
+                          value={current.containerTitle}
+                          onChange={(e) => updateCurrent({ containerTitle: e.target.value })}
+                          className="w-full rounded-lg bg-[#161618] border border-white/[0.08] px-3 py-2 text-xs text-white outline-none"
+                        />
+                      </div>
+                      <div className="space-y-1">
+                        <label className="text-[11px] font-medium text-zinc-400">Vurgu Rengi</label>
+                        <input
+                          type="color"
+                          value={current.embedColor || '#5865F2'}
+                          onChange={(e) => updateCurrent({ embedColor: e.target.value })}
+                          className="w-full h-9 rounded-lg bg-[#161618] border border-white/[0.08] p-1 cursor-pointer"
+                        />
+                      </div>
+                    </div>
                     <textarea
                       rows={4}
                       value={current.containerText}
                       onChange={(e) => updateCurrent({ containerText: e.target.value })}
                       className="w-full rounded-lg bg-[#161618] border border-white/[0.08] p-3 text-xs text-white outline-none"
                     />
-                  </div>
-                  <div className="space-y-1">
-                    <label className="text-[11px] font-medium text-zinc-400">Alt Metin</label>
                     <input
                       type="text"
                       value={current.containerSubText}
                       onChange={(e) => updateCurrent({ containerSubText: e.target.value })}
+                      placeholder="Alt metin"
                       className="w-full rounded-lg bg-[#161618] border border-white/[0.08] px-3 py-2 text-xs text-white outline-none"
                     />
                   </div>
-                </div>
-              )}
+                )}
+              </div>
 
-              {/* İzinli Roller */}
-              <div className="space-y-1.5 pt-2 border-t border-white/[0.06]">
-                <div className="flex items-center gap-1.5 text-[11px] font-medium text-zinc-400">
-                  <Shield className="w-3.5 h-3.5" />
-                  <span>Kullanabilecek Roller (Boş bırakılırsa herkes kullanabilir)</span>
+              {/* Link Butonu & Oto Tepkiler */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2 border-t border-white/[0.06]">
+                <input
+                  type="text"
+                  value={current.buttonLabel || ''}
+                  onChange={(e) => updateCurrent({ buttonLabel: e.target.value.slice(0, 80) })}
+                  placeholder="Buton Yazısı (opsiyonel)"
+                  className="rounded-lg bg-[#161618] border border-white/[0.08] px-3 py-2 text-xs text-white outline-none"
+                />
+                <input
+                  type="url"
+                  value={current.buttonUrl || ''}
+                  onChange={(e) => updateCurrent({ buttonUrl: e.target.value })}
+                  placeholder="Buton Linki (https://...)"
+                  className="rounded-lg bg-[#161618] border border-white/[0.08] px-3 py-2 text-xs text-white outline-none"
+                />
+                <input
+                  type="text"
+                  value={current.autoReactions || ''}
+                  onChange={(e) => updateCurrent({ autoReactions: e.target.value.slice(0, 100) })}
+                  placeholder="Oto Tepkiler (örn: 👍,👎)"
+                  className="rounded-lg bg-[#161618] border border-white/[0.08] px-3 py-2 text-xs text-white outline-none"
+                />
+              </div>
+
+              {/* Güvenli Rol Aksiyonu */}
+              <div className="p-3.5 rounded-xl bg-[#161618] border border-white/[0.06] space-y-2.5">
+                <div className="flex items-center justify-between flex-wrap gap-2">
+                  <div className="flex items-center gap-2 text-xs font-semibold text-zinc-200">
+                    <Sparkles className="w-3.5 h-3.5 text-emerald-400" />
+                    <span>Güvenli Rol Aksiyonu</span>
+                  </div>
+                  <span className="text-[10px] text-zinc-500">
+                    Güvenlik gereği yönetici/moderasyon yetkili roller listelenmez.
+                  </span>
                 </div>
-                <div className="flex flex-wrap gap-1.5 max-h-28 overflow-y-auto subtle-scroll">
-                  {roles.map((r) => {
-                    const selected = String(current.allowedRoleIds || '')
-                      .split(',')
-                      .map((x) => x.trim())
-                      .filter(Boolean);
-                    const active = selected.includes(r.id);
-                    return (
-                      <button
-                        key={r.id}
-                        type="button"
-                        onClick={() => {
-                          const next = active
-                            ? selected.filter((x) => x !== r.id)
-                            : [...selected, r.id];
-                          updateCurrent({ allowedRoleIds: next.join(',') });
-                        }}
-                        className={`px-2.5 py-1 rounded-lg text-[11px] border cursor-pointer ${
-                          active
-                            ? 'bg-white text-zinc-950 border-white font-semibold'
-                            : 'bg-[#161618] text-zinc-300 border-white/[0.08]'
-                        }`}
-                      >
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <select
+                    value={current.actionType || 'NONE'}
+                    onChange={(e) => updateCurrent({ actionType: e.target.value })}
+                    className="rounded-lg bg-[#111113] border border-white/[0.08] px-3 py-2 text-xs text-white outline-none"
+                  >
+                    <option value="NONE">Rol İşlemi Yok</option>
+                    <option value="ADD_ROLE">Rol Ver</option>
+                    <option value="REMOVE_ROLE">Rol Al</option>
+                    <option value="TOGGLE_ROLE">Rol Değiştir (Varsa Al / Yoksa Ver)</option>
+                  </select>
+
+                  <select
+                    value={current.actionRoleId || ''}
+                    disabled={!current.actionType || current.actionType === 'NONE'}
+                    onChange={(e) => updateCurrent({ actionRoleId: e.target.value })}
+                    className="rounded-lg bg-[#111113] border border-white/[0.08] px-3 py-2 text-xs text-white outline-none disabled:opacity-40"
+                  >
+                    <option value="">Hedef Rol Seçin...</option>
+                    {safeRolesForAction.map((r) => (
+                      <option key={r.id} value={r.id}>
                         @{r.name}
-                      </button>
-                    );
-                  })}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              {/* Kanal & Rol Kısıtlamaları */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2 border-t border-white/[0.06]">
+                <div className="space-y-1.5">
+                  <div className="flex items-center gap-1.5 text-[11px] font-medium text-zinc-400">
+                    <Hash className="w-3.5 h-3.5" />
+                    <span>İzinli Kanallar (Boş = tüm kanallar)</span>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5 max-h-24 overflow-y-auto subtle-scroll">
+                    {channels.map((c) => {
+                      const selected = String(current.allowedChannelIds || '')
+                        .split(',')
+                        .map((x) => x.trim())
+                        .filter(Boolean);
+                      const active = selected.includes(c.id);
+                      return (
+                        <button
+                          key={c.id}
+                          type="button"
+                          onClick={() => {
+                            const next = active ? selected.filter((x) => x !== c.id) : [...selected, c.id];
+                            updateCurrent({ allowedChannelIds: next.join(',') });
+                          }}
+                          className={`px-2 py-1 rounded-lg text-[11px] border cursor-pointer ${
+                            active
+                              ? 'bg-white text-zinc-950 border-white font-semibold'
+                              : 'bg-[#161618] text-zinc-300 border-white/[0.08]'
+                          }`}
+                        >
+                          #{c.name}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <div className="flex items-center gap-1.5 text-[11px] font-medium text-zinc-400">
+                    <Shield className="w-3.5 h-3.5" />
+                    <span>Kullanabilecek Roller (Boş = herkes)</span>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5 max-h-24 overflow-y-auto subtle-scroll">
+                    {roles.map((r) => {
+                      const selected = String(current.allowedRoleIds || '')
+                        .split(',')
+                        .map((x) => x.trim())
+                        .filter(Boolean);
+                      const active = selected.includes(r.id);
+                      return (
+                        <button
+                          key={r.id}
+                          type="button"
+                          onClick={() => {
+                            const next = active ? selected.filter((x) => x !== r.id) : [...selected, r.id];
+                            updateCurrent({ allowedRoleIds: next.join(',') });
+                          }}
+                          className={`px-2 py-1 rounded-lg text-[11px] border cursor-pointer ${
+                            active
+                              ? 'bg-white text-zinc-950 border-white font-semibold'
+                              : 'bg-[#161618] text-zinc-300 border-white/[0.08]'
+                          }`}
+                        >
+                          @{r.name}
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
               </div>
 
               <div className="text-[11px] text-zinc-500 pt-1">
                 Değişkenler: <code>&lt;kullanıcıetiket&gt;</code>, <code>&lt;kullanıcıadı&gt;</code>,{' '}
-                <code>&lt;sunucuadı&gt;</code>, <code>&lt;üyesayısı&gt;</code>, <code>&lt;kanaladı&gt;</code>
+                <code>&lt;sunucuadı&gt;</code>, <code>&lt;üyesayısı&gt;</code>, <code>&lt;kanaladı&gt;</code>,{' '}
+                <code>&lt;aksiyon&gt;</code>
               </div>
             </div>
           )}
