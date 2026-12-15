@@ -21,6 +21,8 @@ import {
   Shuffle,
   Code2,
   MessageSquare,
+  Database,
+  RefreshCw,
 } from 'lucide-react';
 
 const BDFD_TEMPLATES = [
@@ -144,8 +146,27 @@ export default function CustomCommandsPage() {
   const [reservedNames, setReservedNames] = useState([]);
   const [selectedIdx, setSelectedIdx] = useState(0);
   const [editorTab, setEditorTab] = useState('content');
+  const [guildVars, setGuildVars] = useState([]);
+  const [varsLoading, setVarsLoading] = useState(false);
+  const [varSaving, setVarSaving] = useState(false);
+  const [newVar, setNewVar] = useState({ scope: 'SERVER', targetId: '', varKey: '', value: '0' });
   const [successMsg, setSuccessMsg] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
+
+  const loadGuildVars = async () => {
+    if (!guildId) return;
+    setVarsLoading(true);
+    try {
+      const res = await fetch(`/api/guilds/${guildId}/custom-commands/vars`, { cache: 'no-store' });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && Array.isArray(data.vars)) {
+        setGuildVars(data.vars);
+      }
+    } catch {}
+    finally {
+      setVarsLoading(false);
+    }
+  };
 
   useEffect(() => {
     if (!guildId) return;
@@ -164,7 +185,64 @@ export default function CustomCommandsPage() {
       })
       .catch(() => setErrorMsg('Özel komutlar yüklenemedi.'))
       .finally(() => setLoading(false));
+    loadGuildVars();
   }, [guildId]);
+
+  const handleSaveVar = async (e) => {
+    e?.preventDefault?.();
+    const cleanKey = String(newVar.varKey || '').trim().toLowerCase().replace(/[^a-z0-9_]/g, '');
+    if (!cleanKey) {
+      setErrorMsg('Değişken adı yalnızca küçük harf, rakam ve alt çizgi (_) içermelidir.');
+      return;
+    }
+    if (newVar.scope === 'USER' && !String(newVar.targetId || '').trim()) {
+      setErrorMsg('Kullanıcı bazlı değişkenler için geçerli bir Kullanıcı ID girin.');
+      return;
+    }
+    setVarSaving(true);
+    setErrorMsg('');
+    setSuccessMsg('');
+    try {
+      const res = await fetch(`/api/guilds/${guildId}/custom-commands/vars`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          scope: newVar.scope,
+          targetId: newVar.scope === 'SERVER' ? '' : String(newVar.targetId).trim(),
+          varKey: cleanKey,
+          value: String(newVar.value ?? '0'),
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.success) {
+        setErrorMsg(data.error || 'Değişken kaydedilemedi.');
+        return;
+      }
+      setGuildVars(Array.isArray(data.vars) ? data.vars : []);
+      setNewVar({ scope: newVar.scope, targetId: '', varKey: '', value: '0' });
+      setSuccessMsg(`"${cleanKey}" değişkeni veritabanına kaydedildi.`);
+    } catch {
+      setErrorMsg('Değişken kaydedilirken hata oluştu.');
+    } finally {
+      setVarSaving(false);
+    }
+  };
+
+  const handleDeleteVar = async (v) => {
+    setErrorMsg('');
+    try {
+      const res = await fetch(
+        `/api/guilds/${guildId}/custom-commands/vars?scope=${encodeURIComponent(
+          v.scope
+        )}&targetId=${encodeURIComponent(v.targetId || '')}&varKey=${encodeURIComponent(v.varKey)}`,
+        { method: 'DELETE' }
+      );
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && Array.isArray(data.vars)) {
+        setGuildVars(data.vars);
+      }
+    } catch {}
+  };
 
   const current = commands[selectedIdx] || null;
 
@@ -595,6 +673,17 @@ export default function CustomCommandsPage() {
                     Yetki &amp; Kanallar ({selectedAllowedChannels.length + selectedAllowedRoles.length})
                   </span>
                 </button>
+
+                <button
+                  type="button"
+                  onClick={() => setEditorTab('vars')}
+                  className={`flex-1 min-w-[120px] flex items-center justify-center gap-1.5 py-1.5 px-3 rounded-lg text-xs font-medium cursor-pointer transition-colors ${
+                    editorTab === 'vars' ? 'bg-white text-zinc-950 font-semibold' : 'text-zinc-400 hover:text-zinc-200'
+                  }`}
+                >
+                  <Database className="w-3.5 h-3.5" />
+                  <span>Değişkenler ({guildVars.length})</span>
+                </button>
               </div>
 
               {/* SEKME 1: YANIT & BDFD SCRIPT */}
@@ -1021,6 +1110,146 @@ export default function CustomCommandsPage() {
                           </button>
                         );
                       })}
+                    </div>
+                  </div>
+                </div>
+              )}
+              {/* SEKME 4: DEĞİŞKENLER (VERİTABANI) */}
+              {editorTab === 'vars' && (
+                <div className="space-y-3">
+                  <form
+                    onSubmit={handleSaveVar}
+                    className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-end p-3 rounded-xl bg-[#161618] border border-white/[0.06]"
+                  >
+                    <div className="sm:col-span-2 space-y-1">
+                      <label className="text-[10px] text-zinc-400">Kapsam</label>
+                      <select
+                        value={newVar.scope}
+                        onChange={(e) => setNewVar({ ...newVar, scope: e.target.value })}
+                        className="w-full rounded-lg bg-[#111113] border border-white/[0.08] px-2 py-1.5 text-xs text-white outline-none"
+                      >
+                        <option value="SERVER">Sunucu Geneli</option>
+                        <option value="USER">Kullanıcı</option>
+                      </select>
+                    </div>
+
+                    {newVar.scope === 'USER' && (
+                      <div className="sm:col-span-3 space-y-1">
+                        <label className="text-[10px] text-zinc-400">Kullanıcı ID</label>
+                        <input
+                          type="text"
+                          value={newVar.targetId}
+                          onChange={(e) => setNewVar({ ...newVar, targetId: e.target.value.replace(/\D/g, '') })}
+                          placeholder="1234567890..."
+                          className="w-full rounded-lg bg-[#111113] border border-white/[0.08] px-2.5 py-1.5 text-xs font-mono text-white outline-none"
+                        />
+                      </div>
+                    )}
+
+                    <div className={`${newVar.scope === 'USER' ? 'sm:col-span-3' : 'sm:col-span-4'} space-y-1`}>
+                      <label className="text-[10px] text-zinc-400">Değişken Adı</label>
+                      <input
+                        type="text"
+                        value={newVar.varKey}
+                        onChange={(e) =>
+                          setNewVar({
+                            ...newVar,
+                            varKey: e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, '').slice(0, 32),
+                          })
+                        }
+                        placeholder="abonesayisi veya para"
+                        className="w-full rounded-lg bg-[#111113] border border-white/[0.08] px-2.5 py-1.5 text-xs font-mono text-white outline-none"
+                      />
+                    </div>
+
+                    <div className={`${newVar.scope === 'USER' ? 'sm:col-span-2' : 'sm:col-span-4'} space-y-1`}>
+                      <label className="text-[10px] text-zinc-400">Değer (Metin veya Sayı)</label>
+                      <input
+                        type="text"
+                        value={newVar.value}
+                        onChange={(e) => setNewVar({ ...newVar, value: e.target.value.slice(0, 200) })}
+                        placeholder="0 veya VIP"
+                        className="w-full rounded-lg bg-[#111113] border border-white/[0.08] px-2.5 py-1.5 text-xs text-white outline-none"
+                      />
+                    </div>
+
+                    <div className="sm:col-span-2 flex gap-1.5">
+                      <button
+                        type="submit"
+                        disabled={varSaving}
+                        className="flex-1 py-1.5 px-2.5 rounded-lg bg-white hover:bg-zinc-200 text-zinc-950 text-xs font-semibold cursor-pointer disabled:opacity-50"
+                      >
+                        {varSaving ? '...' : 'Kaydet'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={loadGuildVars}
+                        title="Yenile"
+                        className="p-1.5 rounded-lg bg-[#111113] border border-white/[0.08] text-zinc-300 hover:text-white cursor-pointer"
+                      >
+                        <RefreshCw className={`w-3.5 h-3.5 ${varsLoading ? 'animate-spin' : ''}`} />
+                      </button>
+                    </div>
+                  </form>
+
+                  <div className="rounded-xl bg-[#161618] border border-white/[0.06] overflow-hidden">
+                    <div className="max-h-[240px] overflow-y-auto subtle-scroll divide-y divide-white/[0.05]">
+                      {guildVars.length === 0 ? (
+                        <div className="p-5 text-center text-xs text-zinc-500">
+                          Henüz kayıtlı değişken yok. Yukarıdan ekleyebilir veya BDFD Script ile oluşturabilirsiniz.
+                        </div>
+                      ) : (
+                        guildVars.map((v, i) => (
+                          <div
+                            key={`${v.scope}_${v.targetId}_${v.varKey}_${i}`}
+                            onClick={() =>
+                              setNewVar({
+                                scope: v.scope,
+                                targetId: v.targetId || '',
+                                varKey: v.varKey,
+                                value: v.value,
+                              })
+                            }
+                            className="px-3 py-2 flex items-center justify-between gap-2 text-xs hover:bg-white/[0.03] cursor-pointer"
+                          >
+                            <div className="flex items-center gap-2 min-w-0">
+                              <span
+                                className={`text-[10px] px-1.5 py-0.5 rounded font-semibold shrink-0 ${
+                                  v.scope === 'SERVER'
+                                    ? 'bg-violet-500/15 text-violet-300'
+                                    : 'bg-emerald-500/15 text-emerald-300'
+                                }`}
+                              >
+                                {v.scope === 'SERVER' ? 'SUNUCU' : 'ÜYE'}
+                              </span>
+                              <span className="font-mono text-zinc-200 truncate">
+                                {v.scope === 'SERVER' ? `$getServerVar[${v.varKey}]` : `$getUserVar[${v.varKey}]`}
+                              </span>
+                              {v.targetId && (
+                                <span className="text-[10px] font-mono text-zinc-500 shrink-0">
+                                  ({v.targetId})
+                                </span>
+                              )}
+                            </div>
+
+                            <div className="flex items-center gap-2 shrink-0">
+                              <span className="px-2 py-0.5 rounded bg-[#111113] border border-white/[0.06] text-xs font-mono text-amber-300 max-w-[160px] truncate">
+                                {v.value}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  handleDeleteVar(v);
+                                }}
+                                className="p-1 text-zinc-500 hover:text-rose-400 cursor-pointer"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          </div>
+                        ))
+                      )}
                     </div>
                   </div>
                 </div>

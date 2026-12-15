@@ -2008,6 +2008,75 @@ async function getTopCustomUserVars(guildId, varKey, limit = 5) {
   }
 }
 
+async function listCustomVars(guildId, limit = 100) {
+  if (!guildId) return [];
+  const safeLimit = Math.max(1, Math.min(200, Math.floor(Number(limit) || 100)));
+
+  const db = getPool();
+  if (!db) {
+    const out = [];
+    for (const [k, v] of customGuildVarMemory.entries()) {
+      if (k.startsWith(`${guildId}:`)) {
+        const parts = k.split(':');
+        out.push({
+          scope: parts[1],
+          targetId: parts[2] || '',
+          varKey: parts[3],
+          value: String(v ?? ''),
+          updatedAt: new Date().toISOString(),
+        });
+      }
+    }
+    return out.slice(0, safeLimit);
+  }
+
+  await ensureTable(db);
+  try {
+    const res = await db.query(
+      `SELECT "scope", "targetId", "varKey", "value", "updatedAt"
+       FROM "CustomGuildVar"
+       WHERE "guildId" = $1
+       ORDER BY "updatedAt" DESC
+       LIMIT $2`,
+      [String(guildId), safeLimit]
+    );
+    return (res.rows || []).map((r) => ({
+      scope: r.scope,
+      targetId: r.targetId || '',
+      varKey: r.varKey,
+      value: String(r.value ?? ''),
+      updatedAt: r.updatedAt,
+    }));
+  } catch (err) {
+    console.warn('[DB] listCustomVars hata:', err.message);
+    return [];
+  }
+}
+
+async function deleteCustomVar(guildId, scope = 'USER', targetId = '', varKey = '') {
+  const cleanKey = sanitizeCustomVarKey(varKey);
+  if (!guildId || !cleanKey) return false;
+  const cleanScope = scope === 'SERVER' ? 'SERVER' : 'USER';
+  const cleanTarget = cleanScope === 'SERVER' ? '' : String(targetId || '');
+  const memKey = `${guildId}:${cleanScope}:${cleanTarget}:${cleanKey}`;
+  customGuildVarMemory.delete(memKey);
+
+  const db = getPool();
+  if (!db) return true;
+
+  await ensureTable(db);
+  try {
+    await db.query(
+      'DELETE FROM "CustomGuildVar" WHERE "guildId" = $1 AND "scope" = $2 AND "targetId" = $3 AND "varKey" = $4',
+      [String(guildId), cleanScope, cleanTarget, cleanKey]
+    );
+    return true;
+  } catch (err) {
+    console.warn('[DB] deleteCustomVar hata:', err.message);
+    return false;
+  }
+}
+
 async function getCustomMessages(guildId) {
   if (!guildId) return [];
 
@@ -7556,6 +7625,8 @@ module.exports = {
   setCustomVar,
   addCustomVar,
   getTopCustomUserVars,
+  listCustomVars,
+  deleteCustomVar,
   getCustomMessages,
   saveCustomMessage,
   deleteCustomMessage,

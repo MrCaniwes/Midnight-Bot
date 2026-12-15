@@ -27,6 +27,10 @@ const {
   saveAutoResponders,
   getCustomSlashCommands,
   saveCustomSlashCommands,
+  getCustomVar,
+  setCustomVar,
+  listCustomVars,
+  deleteCustomVar,
   getCustomMessages,
   saveCustomMessage,
   deleteCustomMessage,
@@ -1435,6 +1439,44 @@ function startApiServer(client, port = 4000) {
           synced: syncResult.synced,
           skipped: syncResult.skipped,
         });
+      }
+
+      // 3.32.6. Özel Komut Değişken Veritabanı (CustomGuildVar GET / POST / DELETE)
+      if (req.method === 'GET' && pathname === '/api/custom-commands/vars') {
+        const guildId = parsedUrl.searchParams.get('guildId');
+        if (!guildId) return sendJson(res, 400, { error: 'guildId gerekli.' });
+        const vars = await listCustomVars(guildId, 150);
+        return sendJson(res, 200, { vars });
+      }
+
+      if (req.method === 'POST' && pathname === '/api/custom-commands/vars') {
+        const body = await parseBody(req);
+        const { guildId, scope, targetId, varKey, value } = body;
+        if (!guildId || !varKey) {
+          return sendJson(res, 400, { error: 'guildId ve varKey gerekli.' });
+        }
+        const actorCtx = await verifyGuildActor(client, req, res, guildId);
+        if (!actorCtx) return;
+
+        await setCustomVar(guildId, scope || 'SERVER', targetId || '', varKey, value ?? '0');
+        const vars = await listCustomVars(guildId, 150);
+        return sendJson(res, 200, { success: true, vars });
+      }
+
+      if (req.method === 'DELETE' && pathname === '/api/custom-commands/vars') {
+        const guildId = parsedUrl.searchParams.get('guildId');
+        const scope = parsedUrl.searchParams.get('scope') || 'SERVER';
+        const targetId = parsedUrl.searchParams.get('targetId') || '';
+        const varKey = parsedUrl.searchParams.get('varKey') || '';
+        if (!guildId || !varKey) {
+          return sendJson(res, 400, { error: 'guildId ve varKey gerekli.' });
+        }
+        const actorCtx = await verifyGuildActor(client, req, res, guildId);
+        if (!actorCtx) return;
+
+        await deleteCustomVar(guildId, scope, targetId, varKey);
+        const vars = await listCustomVars(guildId, 150);
+        return sendJson(res, 200, { success: true, vars });
       }
 
       // 3.32f. Midnight AI (Yapay Zeka) GET
