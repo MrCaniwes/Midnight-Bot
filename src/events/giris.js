@@ -519,5 +519,16 @@ module.exports = {
     } catch (err) {
       console.error(`❌ [Giriş Event] Hata:`, err);
     }
+
+    if (!member.user?.bot) {
+      try {
+        const { handleCustomEventTrigger } = require('../customCommands');
+        await handleCustomEventTrigger(client, 'MEMBER_JOIN', {
+          guild: member.guild,
+          member,
+          user: member.user,
+        });
+      } catch {}
+    }
   },
 };

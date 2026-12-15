@@ -217,8 +217,24 @@ async function ensureTable(db) {
             "sendDm" BOOLEAN NOT NULL DEFAULT false,
             "randomReplies" BOOLEAN NOT NULL DEFAULT false,
             "scriptCode" TEXT DEFAULT '',
+            "triggerType" TEXT NOT NULL DEFAULT 'SLASH',
+            "triggerValue" TEXT DEFAULT '',
+            "targetChannelId" TEXT DEFAULT '',
             "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
             "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+          );
+        `);
+
+        // CustomGuildVar tablosunu oluştur (Özel Komut / BDFD Değişken Veritabanı)
+        await db.query(`
+          CREATE TABLE IF NOT EXISTS "CustomGuildVar" (
+            "guildId" TEXT NOT NULL,
+            "scope" TEXT NOT NULL DEFAULT 'USER',
+            "targetId" TEXT NOT NULL DEFAULT '',
+            "varKey" TEXT NOT NULL,
+            "value" TEXT NOT NULL DEFAULT '0',
+            "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            PRIMARY KEY ("guildId", "scope", "targetId", "varKey")
           );
         `);
 
@@ -235,6 +251,9 @@ async function ensureTable(db) {
           'ALTER TABLE "CustomSlashCommand" ADD COLUMN IF NOT EXISTS "sendDm" BOOLEAN NOT NULL DEFAULT false;',
           'ALTER TABLE "CustomSlashCommand" ADD COLUMN IF NOT EXISTS "randomReplies" BOOLEAN NOT NULL DEFAULT false;',
           'ALTER TABLE "CustomSlashCommand" ADD COLUMN IF NOT EXISTS "scriptCode" TEXT DEFAULT \'\';',
+          'ALTER TABLE "CustomSlashCommand" ADD COLUMN IF NOT EXISTS "triggerType" TEXT NOT NULL DEFAULT \'SLASH\';',
+          'ALTER TABLE "CustomSlashCommand" ADD COLUMN IF NOT EXISTS "triggerValue" TEXT DEFAULT \'\';',
+          'ALTER TABLE "CustomSlashCommand" ADD COLUMN IF NOT EXISTS "targetChannelId" TEXT DEFAULT \'\';',
         ];
         for (const q of customCmdAlterQueries) {
           await db.query(q).catch(() => {});
@@ -1025,6 +1044,7 @@ async function ensureTable(db) {
         const perfIndexes = [
           'CREATE INDEX IF NOT EXISTS "idx_autoresponder_guild" ON "AutoResponder" ("guildId");',
           'CREATE INDEX IF NOT EXISTS "idx_customslashcommand_guild" ON "CustomSlashCommand" ("guildId");',
+          'CREATE INDEX IF NOT EXISTS "idx_customguildvar_lookup" ON "CustomGuildVar" ("guildId", "scope", "varKey");',
           'CREATE INDEX IF NOT EXISTS "idx_custommessage_guild" ON "CustomMessage" ("guildId");',
           'CREATE INDEX IF NOT EXISTS "idx_buttonrole_guild" ON "ButtonRolePanel" ("guildId");',
           'CREATE INDEX IF NOT EXISTS "idx_ticketcase_guild_user" ON "TicketCase" ("guildId", "userId");',
@@ -1664,6 +1684,11 @@ async function getCustomSlashCommands(guildId) {
       sendDm: Boolean(row.sendDm),
       randomReplies: Boolean(row.randomReplies),
       scriptCode: String(row.scriptCode ?? '').slice(0, 4000),
+      triggerType: ['SLASH', 'MESSAGE_PREFIX', 'MEMBER_JOIN', 'MEMBER_LEAVE'].includes(row.triggerType)
+        ? row.triggerType
+        : 'SLASH',
+      triggerValue: String(row.triggerValue ?? '').slice(0, 40),
+      targetChannelId: String(row.targetChannelId ?? ''),
       createdAt: row.createdAt,
       updatedAt: row.updatedAt,
     }));
@@ -1679,16 +1704,29 @@ async function getCustomSlashCommands(guildId) {
 async function saveCustomSlashCommands(guildId, items) {
   if (!guildId || !Array.isArray(items)) return [];
 
-  const seenNames = new Set();
+  const seenKeys = new Set();
   const normalized = [];
   for (const item of items.slice(0, 25)) {
-    const cleanName = String(item?.name || '')
+    const triggerType = ['SLASH', 'MESSAGE_PREFIX', 'MEMBER_JOIN', 'MEMBER_LEAVE'].includes(item?.triggerType)
+      ? item.triggerType
+      : 'SLASH';
+    const fallbackName =
+      triggerType === 'MEMBER_JOIN'
+        ? 'uye_katildi'
+        : triggerType === 'MEMBER_LEAVE'
+          ? 'uye_ayrildi'
+          : triggerType === 'MESSAGE_PREFIX'
+            ? String(item?.triggerValue || 'komut').replace(/^!/, '')
+            : '';
+    const cleanName = String(item?.name || fallbackName)
       .trim()
       .toLowerCase()
       .replace(/[^a-z0-9_-]/g, '')
       .slice(0, 32);
-    if (!cleanName || seenNames.has(cleanName)) continue;
-    seenNames.add(cleanName);
+    if (!cleanName) continue;
+    const dedupKey = `${triggerType}:${cleanName}:${String(item?.triggerValue || '').trim().toLowerCase()}`;
+    if (triggerType === 'SLASH' && seenKeys.has(`SLASH:${cleanName}`)) continue;
+    seenKeys.add(triggerType === 'SLASH' ? `SLASH:${cleanName}` : dedupKey);
 
     normalized.push({
       id: item.id || `csc_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
@@ -1722,6 +1760,9 @@ async function saveCustomSlashCommands(guildId, items) {
       sendDm: Boolean(item.sendDm),
       randomReplies: Boolean(item.randomReplies),
       scriptCode: String(item.scriptCode ?? '').slice(0, 4000),
+      triggerType,
+      triggerValue: String(item.triggerValue ?? '').trim().slice(0, 40),
+      targetChannelId: String(item.targetChannelId ?? '').trim(),
     });
   }
 
@@ -1743,7 +1784,8 @@ async function saveCustomSlashCommands(guildId, items) {
             "containerSubText", "allowedRoleIds", "cooldownSeconds",
             "options", "allowedChannelIds", "embedImage", "embedThumbnail",
             "buttonLabel", "buttonUrl", "autoReactions", "actionType",
-            "actionRoleId", "sendDm", "randomReplies", "scriptCode", "createdAt", "updatedAt"
+            "actionRoleId", "sendDm", "randomReplies", "scriptCode",
+            "triggerType", "triggerValue", "targetChannelId", "createdAt", "updatedAt"
           ) VALUES (
             $1, $2, $3, $4, $5, $6,
             $7, $8, $9, $10,
@@ -1751,7 +1793,8 @@ async function saveCustomSlashCommands(guildId, items) {
             $15, $16, $17,
             $18::jsonb, $19, $20, $21,
             $22, $23, $24, $25,
-            $26, $27, $28, $29, NOW(), NOW()
+            $26, $27, $28, $29,
+            $30, $31, $32, NOW(), NOW()
           )`,
           [
             item.id,
@@ -1783,6 +1826,9 @@ async function saveCustomSlashCommands(guildId, items) {
             item.sendDm,
             item.randomReplies,
             item.scriptCode,
+            item.triggerType,
+            item.triggerValue,
+            item.targetChannelId,
           ]
         );
       }
@@ -1793,6 +1839,173 @@ async function saveCustomSlashCommands(guildId, items) {
   }
 
   return normalized;
+}
+
+// ==========================================
+// 3.12b. ÖZEL KOMUT DEĞİŞKEN VERİTABANI (CustomGuildVar)
+// ==========================================
+const customGuildVarMemory = new Map();
+
+function sanitizeCustomVarKey(key) {
+  return String(key || '')
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9_]/g, '')
+    .slice(0, 32);
+}
+
+async function getCustomVar(guildId, scope = 'USER', targetId = '', varKey = '', defaultVal = '0') {
+  const cleanKey = sanitizeCustomVarKey(varKey);
+  if (!guildId || !cleanKey) return String(defaultVal);
+  const cleanScope = scope === 'SERVER' ? 'SERVER' : 'USER';
+  const cleanTarget = cleanScope === 'SERVER' ? '' : String(targetId || '');
+  const memKey = `${guildId}:${cleanScope}:${cleanTarget}:${cleanKey}`;
+
+  const db = getPool();
+  if (!db) {
+    return customGuildVarMemory.has(memKey) ? customGuildVarMemory.get(memKey) : String(defaultVal);
+  }
+
+  await ensureTable(db);
+  try {
+    const res = await db.query(
+      'SELECT "value" FROM "CustomGuildVar" WHERE "guildId" = $1 AND "scope" = $2 AND "targetId" = $3 AND "varKey" = $4 LIMIT 1',
+      [String(guildId), cleanScope, cleanTarget, cleanKey]
+    );
+    if (res.rows[0]) {
+      const val = String(res.rows[0].value ?? defaultVal);
+      customGuildVarMemory.set(memKey, val);
+      return val;
+    }
+  } catch (err) {
+    console.warn('[DB] getCustomVar hata:', err.message);
+  }
+  return customGuildVarMemory.has(memKey) ? customGuildVarMemory.get(memKey) : String(defaultVal);
+}
+
+async function setCustomVar(guildId, scope = 'USER', targetId = '', varKey = '', value = '0') {
+  const cleanKey = sanitizeCustomVarKey(varKey);
+  if (!guildId || !cleanKey) return '0';
+  const cleanScope = scope === 'SERVER' ? 'SERVER' : 'USER';
+  const cleanTarget = cleanScope === 'SERVER' ? '' : String(targetId || '');
+  const cleanVal = String(value ?? '').slice(0, 200);
+  const memKey = `${guildId}:${cleanScope}:${cleanTarget}:${cleanKey}`;
+
+  const db = getPool();
+  if (!db) {
+    const existingKeys = new Set();
+    for (const k of customGuildVarMemory.keys()) {
+      if (k.startsWith(`${guildId}:`)) existingKeys.add(k.split(':')[3]);
+    }
+    if (!existingKeys.has(cleanKey) && existingKeys.size >= 50) return cleanVal;
+    customGuildVarMemory.set(memKey, cleanVal);
+    return cleanVal;
+  }
+
+  await ensureTable(db);
+  try {
+    const keyCountRes = await db.query(
+      'SELECT COUNT(DISTINCT "varKey")::int AS cnt FROM "CustomGuildVar" WHERE "guildId" = $1',
+      [String(guildId)]
+    );
+    const hasKeyRes = await db.query(
+      'SELECT 1 FROM "CustomGuildVar" WHERE "guildId" = $1 AND "varKey" = $2 LIMIT 1',
+      [String(guildId), cleanKey]
+    );
+    if (hasKeyRes.rowCount === 0 && Number(keyCountRes.rows[0]?.cnt || 0) >= 50) {
+      return cleanVal;
+    }
+
+    await db.query(
+      `INSERT INTO "CustomGuildVar" ("guildId", "scope", "targetId", "varKey", "value", "updatedAt")
+       VALUES ($1, $2, $3, $4, $5, CURRENT_TIMESTAMP)
+       ON CONFLICT ("guildId", "scope", "targetId", "varKey") DO UPDATE SET
+         "value" = EXCLUDED."value",
+         "updatedAt" = CURRENT_TIMESTAMP`,
+      [String(guildId), cleanScope, cleanTarget, cleanKey, cleanVal]
+    );
+    customGuildVarMemory.set(memKey, cleanVal);
+  } catch (err) {
+    console.warn('[DB] setCustomVar hata:', err.message);
+  }
+  return cleanVal;
+}
+
+async function addCustomVar(guildId, scope = 'USER', targetId = '', varKey = '', delta = 1) {
+  const cleanKey = sanitizeCustomVarKey(varKey);
+  if (!guildId || !cleanKey) return '0';
+  const cleanScope = scope === 'SERVER' ? 'SERVER' : 'USER';
+  const cleanTarget = cleanScope === 'SERVER' ? '' : String(targetId || '');
+  const d = Math.trunc(Number(delta) || 0);
+  const memKey = `${guildId}:${cleanScope}:${cleanTarget}:${cleanKey}`;
+
+  const db = getPool();
+  if (!db) {
+    const cur = Math.trunc(Number(customGuildVarMemory.get(memKey) || 0)) || 0;
+    const next = String(Math.max(-999999999, Math.min(999999999, cur + d)));
+    customGuildVarMemory.set(memKey, next);
+    return next;
+  }
+
+  await ensureTable(db);
+  try {
+    const res = await db.query(
+      `INSERT INTO "CustomGuildVar" ("guildId", "scope", "targetId", "varKey", "value", "updatedAt")
+       VALUES ($1, $2, $3, $4, $5::text, CURRENT_TIMESTAMP)
+       ON CONFLICT ("guildId", "scope", "targetId", "varKey") DO UPDATE SET
+         "value" = (
+           GREATEST(-999999999, LEAST(999999999,
+             (CASE WHEN "CustomGuildVar"."value" ~ '^-?[0-9]+$' THEN "CustomGuildVar"."value"::bigint ELSE 0 END) + $5::bigint
+           ))
+         )::text,
+         "updatedAt" = CURRENT_TIMESTAMP
+       RETURNING "value"`,
+      [String(guildId), cleanScope, cleanTarget, cleanKey, d]
+    );
+    const next = String(res.rows[0]?.value ?? d);
+    customGuildVarMemory.set(memKey, next);
+    return next;
+  } catch (err) {
+    console.warn('[DB] addCustomVar hata:', err.message);
+    return '0';
+  }
+}
+
+async function getTopCustomUserVars(guildId, varKey, limit = 5) {
+  const cleanKey = sanitizeCustomVarKey(varKey);
+  if (!guildId || !cleanKey) return [];
+  const safeLimit = Math.max(1, Math.min(10, Math.floor(Number(limit) || 5)));
+
+  const db = getPool();
+  if (!db) {
+    const prefix = `${guildId}:USER:`;
+    const list = [];
+    for (const [k, v] of customGuildVarMemory.entries()) {
+      if (k.startsWith(prefix) && k.endsWith(`:${cleanKey}`)) {
+        const parts = k.split(':');
+        const targetId = parts[2];
+        const num = Number(v);
+        if (targetId && Number.isFinite(num)) list.push({ targetId, value: num });
+      }
+    }
+    return list.sort((a, b) => b.value - a.value).slice(0, safeLimit);
+  }
+
+  await ensureTable(db);
+  try {
+    const res = await db.query(
+      `SELECT "targetId", "value"
+       FROM "CustomGuildVar"
+       WHERE "guildId" = $1 AND "scope" = 'USER' AND "varKey" = $2 AND "value" ~ '^-?[0-9]+$'
+       ORDER BY ("value"::bigint) DESC
+       LIMIT $3`,
+      [String(guildId), cleanKey, safeLimit]
+    );
+    return (res.rows || []).map((r) => ({ targetId: r.targetId, value: Number(r.value) || 0 }));
+  } catch (err) {
+    console.warn('[DB] getTopCustomUserVars hata:', err.message);
+    return [];
+  }
 }
 
 async function getCustomMessages(guildId) {
@@ -7339,6 +7552,10 @@ module.exports = {
   saveAutoResponders,
   getCustomSlashCommands,
   saveCustomSlashCommands,
+  getCustomVar,
+  setCustomVar,
+  addCustomVar,
+  getTopCustomUserVars,
   getCustomMessages,
   saveCustomMessage,
   deleteCustomMessage,

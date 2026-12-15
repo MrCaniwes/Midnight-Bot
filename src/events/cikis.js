@@ -282,5 +282,16 @@ module.exports = {
     } catch (err) {
       console.error(`❌ [Çıkış Event] Hata:`, err);
     }
+
+    if (!member.user?.bot) {
+      try {
+        const { handleCustomEventTrigger } = require('../customCommands');
+        await handleCustomEventTrigger(client, 'MEMBER_LEAVE', {
+          guild: member.guild,
+          member,
+          user: member.user,
+        });
+      } catch {}
+    }
   },
 };

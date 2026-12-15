@@ -1,5 +1,19 @@
 const MAX_SCRIPT_LENGTH = 4000;
 const MAX_EVAL_STEPS = 60;
+const MAX_VAR_OPS = 10;
+
+let dbModule = null;
+function getVarStore(ctx) {
+  if (ctx?.varStore) return ctx.varStore;
+  if (!dbModule) {
+    try {
+      dbModule = require('./db');
+    } catch {
+      dbModule = {};
+    }
+  }
+  return dbModule;
+}
 
 function sanitizeHttpsUrl(rawUrl) {
   const str = String(rawUrl || '').trim();
@@ -84,9 +98,9 @@ function replaceZeroArgTokens(text, ctx, flags) {
 
 /**
  * Güvenli BDFD benzeri ($fonksiyon[arg1;arg2]) mini script yorumlayıcısı.
- * Eval, VM veya rastgele JS çalıştırmaz; adım, uzunluk ve URL sınırlarına tabidir.
+ * Eval, VM veya rastgele JS çalıştırmaz; adım, değişken, uzunluk ve URL sınırlarına tabidir.
  */
-function evaluateBdfdScript(rawScript, ctx = {}) {
+async function evaluateBdfdScript(rawScript, ctx = {}) {
   const result = {
     content: '',
     embed: {
@@ -116,7 +130,9 @@ function evaluateBdfdScript(rawScript, ctx = {}) {
 
   // En içteki $[...] ifadesini bul ve adım sınırıyla yukarı doğru çöz
   const funcPattern = /\$([a-zA-Z_][a-zA-Z0-9_]*)\[([^\[\]]*)\]/;
+  const store = getVarStore(ctx);
   let steps = 0;
+  let varOps = 0;
 
   while (steps < MAX_EVAL_STEPS) {
     const match = funcPattern.exec(text);
@@ -258,22 +274,90 @@ function evaluateBdfdScript(rawScript, ctx = {}) {
       }
       case 'giverole': {
         const roleId = String(args[0] || '').trim();
+        const targetUserId = String(args[1] || '').trim();
         if (roleId && result.roleActions.length < 2) {
-          result.roleActions.push({ type: 'ADD_ROLE', roleId });
+          result.roleActions.push({ type: 'ADD_ROLE', roleId, ...(targetUserId ? { targetUserId } : {}) });
         }
         break;
       }
       case 'takerole': {
         const roleId = String(args[0] || '').trim();
+        const targetUserId = String(args[1] || '').trim();
         if (roleId && result.roleActions.length < 2) {
-          result.roleActions.push({ type: 'REMOVE_ROLE', roleId });
+          result.roleActions.push({ type: 'REMOVE_ROLE', roleId, ...(targetUserId ? { targetUserId } : {}) });
         }
         break;
       }
       case 'togglerole': {
         const roleId = String(args[0] || '').trim();
+        const targetUserId = String(args[1] || '').trim();
         if (roleId && result.roleActions.length < 2) {
-          result.roleActions.push({ type: 'TOGGLE_ROLE', roleId });
+          result.roleActions.push({ type: 'TOGGLE_ROLE', roleId, ...(targetUserId ? { targetUserId } : {}) });
+        }
+        break;
+      }
+      case 'getuservar': {
+        if (varOps < MAX_VAR_OPS && typeof store.getCustomVar === 'function' && ctx.serverId) {
+          varOps++;
+          const uid = String(args[1] || ctx.userId || '').trim();
+          replacement = await store.getCustomVar(ctx.serverId, 'USER', uid, args[0], '0');
+        } else {
+          replacement = '0';
+        }
+        break;
+      }
+      case 'setuservar': {
+        if (varOps < MAX_VAR_OPS && typeof store.setCustomVar === 'function' && ctx.serverId) {
+          varOps++;
+          const uid = String(args[2] || ctx.userId || '').trim();
+          await store.setCustomVar(ctx.serverId, 'USER', uid, args[0], args[1] ?? '0');
+        }
+        break;
+      }
+      case 'adduservar': {
+        if (varOps < MAX_VAR_OPS && typeof store.addCustomVar === 'function' && ctx.serverId) {
+          varOps++;
+          const uid = String(args[2] || ctx.userId || '').trim();
+          replacement = await store.addCustomVar(ctx.serverId, 'USER', uid, args[0], args[1] ?? 1);
+        } else {
+          replacement = '0';
+        }
+        break;
+      }
+      case 'getservervar': {
+        if (varOps < MAX_VAR_OPS && typeof store.getCustomVar === 'function' && ctx.serverId) {
+          varOps++;
+          replacement = await store.getCustomVar(ctx.serverId, 'SERVER', '', args[0], '0');
+        } else {
+          replacement = '0';
+        }
+        break;
+      }
+      case 'setservervar': {
+        if (varOps < MAX_VAR_OPS && typeof store.setCustomVar === 'function' && ctx.serverId) {
+          varOps++;
+          await store.setCustomVar(ctx.serverId, 'SERVER', '', args[0], args[1] ?? '0');
+        }
+        break;
+      }
+      case 'addservervar': {
+        if (varOps < MAX_VAR_OPS && typeof store.addCustomVar === 'function' && ctx.serverId) {
+          varOps++;
+          replacement = await store.addCustomVar(ctx.serverId, 'SERVER', '', args[0], args[1] ?? 1);
+        } else {
+          replacement = '0';
+        }
+        break;
+      }
+      case 'topuservar': {
+        if (varOps < MAX_VAR_OPS && typeof store.getTopCustomUserVars === 'function' && ctx.serverId) {
+          varOps++;
+          const rows = await store.getTopCustomUserVars(ctx.serverId, args[0], args[1] || 5);
+          replacement = rows.length
+            ? rows.map((r, i) => `${i + 1}. <@${r.targetId}> — **${r.value}**`).join('\n')
+            : 'Henüz kayıt yok.';
+        } else {
+          replacement = 'Henüz kayıt yok.';
         }
         break;
       }

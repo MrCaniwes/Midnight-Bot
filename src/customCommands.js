@@ -86,7 +86,7 @@ async function syncGuildCustomCommands(client, guildId) {
   }
 
   const allCmds = await getCustomSlashCommands(guildId);
-  const activeCmds = allCmds.filter((c) => c.enabled);
+  const activeCmds = allCmds.filter((c) => c.enabled && (c.triggerType || 'SLASH') === 'SLASH');
 
   const payload = [];
   const skipped = [];
@@ -137,7 +137,9 @@ async function handleCustomSlashCommand(interaction) {
   if (!interaction?.guildId || !interaction.commandName) return false;
 
   const commands = await getCustomSlashCommands(interaction.guildId);
-  const cmd = commands.find((c) => c.enabled && c.name === interaction.commandName);
+  const cmd = commands.find(
+    (c) => c.enabled && (c.triggerType || 'SLASH') === 'SLASH' && c.name === interaction.commandName
+  );
   if (!cmd) return false;
 
   // 1. Kanal kısıtlaması kontrolü
@@ -268,7 +270,7 @@ async function handleCustomSlashCommand(interaction) {
   let effectiveLinkRow = linkRow;
 
   if (cmd.messageType === 'SCRIPT') {
-    const scriptRes = evaluateBdfdScript(cmd.scriptCode || '', {
+    const scriptRes = await evaluateBdfdScript(cmd.scriptCode || '', {
       username: interaction.user.username,
       userId: interaction.user.id,
       targetName: targetUser?.username || interaction.user.username,
@@ -293,14 +295,21 @@ async function handleCustomSlashCommand(interaction) {
         allowedRoles.length > 0 ||
         interaction.member?.permissions?.has?.(PermissionsBitField.Flags.ManageRoles) ||
         interaction.member?.permissions?.has?.(PermissionsBitField.Flags.Administrator);
-      const targetMember =
-        targetUser && canTargetOther
-          ? await interaction.guild.members.fetch(targetUser.id).catch(() => null)
-          : interaction.member;
 
       for (const act of scriptRes.roleActions.slice(0, 2)) {
         try {
           const role = interaction.guild.roles.cache.get(act.roleId);
+          const wantedUid =
+            act.targetUserId && canTargetOther
+              ? act.targetUserId
+              : targetUser && canTargetOther
+                ? targetUser.id
+                : interaction.user.id;
+          const targetMember =
+            wantedUid === interaction.user.id
+              ? interaction.member
+              : await interaction.guild.members.fetch(wantedUid).catch(() => null);
+
           if (!isSafeRoleForAction(role, interaction.guild, me) || !targetMember?.roles) continue;
           const hasRole = targetMember.roles.cache.has(role.id);
           if (act.type === 'ADD_ROLE' || (act.type === 'TOGGLE_ROLE' && !hasRole)) {
@@ -449,8 +458,255 @@ async function handleCustomSlashCommand(interaction) {
   return true;
 }
 
+/**
+ * Olay tabanlı özel komutları (MEMBER_JOIN, MEMBER_LEAVE, MESSAGE_PREFIX) güvenli şekilde çalıştırır.
+ */
+async function handleCustomEventTrigger(client, triggerType, eventCtx = {}) {
+  const guild = eventCtx.guild;
+  if (!guild?.id || !triggerType) return false;
+  const user = eventCtx.user || eventCtx.member?.user;
+  if (user?.bot) return false;
+
+  const allCmds = await getCustomSlashCommands(guild.id);
+  const matching = allCmds.filter((c) => c.enabled && c.triggerType === triggerType);
+  if (matching.length === 0) return false;
+
+  if (triggerType === 'MESSAGE_PREFIX') {
+    const message = eventCtx.message;
+    const contentRaw = String(message?.content || '').trim();
+    if (!contentRaw) return false;
+    const firstWord = contentRaw.split(/\s+/)[0].toLowerCase();
+
+    const matchedCmd = matching.find((c) => {
+      const pref = String(c.triggerValue || '').trim().toLowerCase();
+      return pref.length >= 2 && firstWord === pref;
+    });
+    if (!matchedCmd) return false;
+
+    const allowedChannels = String(matchedCmd.allowedChannelIds || '').split(',').map((x) => x.trim()).filter(Boolean);
+    if (allowedChannels.length > 0 && !allowedChannels.includes(message.channel.id)) return false;
+
+    const allowedRoles = String(matchedCmd.allowedRoleIds || '').split(',').map((x) => x.trim()).filter(Boolean);
+    if (allowedRoles.length > 0) {
+      const isAdmin = message.member?.permissions?.has?.(PermissionsBitField.Flags.Administrator);
+      const hasAllowedRole = allowedRoles.some((rid) => message.member?.roles?.cache?.has?.(rid));
+      if (!isAdmin && !hasAllowedRole) return false;
+    }
+
+    const effectiveCooldown = Math.max(3, Number(matchedCmd.cooldownSeconds) || 0);
+    const cdKey = `ev_${guild.id}_${matchedCmd.id}_${user.id}`;
+    const now = Date.now();
+    if (now < (customCmdCooldowns.get(cdKey) || 0)) return true;
+    customCmdCooldowns.set(cdKey, now + effectiveCooldown * 1000);
+
+    const mentionedTarget = message.mentions?.users?.find((u) => u.id !== client.user?.id && !u.bot) || null;
+    const restText = contentRaw.slice(firstWord.length).trim();
+    const restClean = restText.replace(/<@!?\d+>/g, '').trim();
+
+    await runEventScriptAndSend({
+      guild,
+      member: message.member,
+      user,
+      channel: message.channel,
+      replyToMessage: message,
+      cmd: matchedCmd,
+      targetUser: mentionedTarget,
+      optionMap: {
+        mesaj: restClean,
+        arg1: restClean.split(/\s+/)[0] || '',
+        miktar: restClean.match(/\d+/)?.[0] || '0',
+      },
+      allowedRoles,
+    });
+    return true;
+  }
+
+  // MEMBER_JOIN / MEMBER_LEAVE (sunucu başı olay başına en fazla 3 script)
+  for (const cmd of matching.slice(0, 3)) {
+    let targetChannel = null;
+    if (cmd.targetChannelId) {
+      const ch = guild.channels.cache.get(cmd.targetChannelId) || (await guild.channels.fetch(cmd.targetChannelId).catch(() => null));
+      if (ch && ch.guildId === guild.id && ch.isTextBased?.()) {
+        targetChannel = ch;
+      }
+    }
+
+    await runEventScriptAndSend({
+      guild,
+      member: eventCtx.member,
+      user,
+      channel: targetChannel,
+      cmd,
+      targetUser: user,
+      optionMap: {},
+      allowedRoles: ['__EVENT_AUTO__'],
+      skipRoleActions: triggerType === 'MEMBER_LEAVE',
+    });
+  }
+  return true;
+}
+
+async function runEventScriptAndSend({
+  guild,
+  member,
+  user,
+  channel,
+  replyToMessage = null,
+  cmd,
+  targetUser = null,
+  optionMap = {},
+  allowedRoles = [],
+  skipRoleActions = false,
+}) {
+  const me = guild.members.me || (await guild.members.fetchMe().catch(() => null));
+  const canTargetOther =
+    allowedRoles.length > 0 ||
+    member?.permissions?.has?.(PermissionsBitField.Flags.ManageRoles) ||
+    member?.permissions?.has?.(PermissionsBitField.Flags.Administrator);
+
+  let actionSummary = '';
+  if (!skipRoleActions && cmd.actionType && cmd.actionType !== 'NONE' && cmd.actionRoleId) {
+    try {
+      const role = guild.roles.cache.get(cmd.actionRoleId);
+      const targetMember =
+        targetUser && canTargetOther && targetUser.id !== user?.id
+          ? await guild.members.fetch(targetUser.id).catch(() => null)
+          : member;
+      if (isSafeRoleForAction(role, guild, me) && targetMember?.roles) {
+        const hasRole = targetMember.roles.cache.has(role.id);
+        if (cmd.actionType === 'ADD_ROLE' || (cmd.actionType === 'TOGGLE_ROLE' && !hasRole)) {
+          if (!hasRole) await targetMember.roles.add(role, `Özel Olay/Komut: ${cmd.name}`);
+          actionSummary = `✅ <@${targetMember.id}> kullanıcısına <@&${role.id}> rolü verildi.`;
+        } else if (cmd.actionType === 'REMOVE_ROLE' || (cmd.actionType === 'TOGGLE_ROLE' && hasRole)) {
+          if (hasRole) await targetMember.roles.remove(role, `Özel Olay/Komut: ${cmd.name}`);
+          actionSummary = `➖ <@${targetMember.id}> kullanıcısından <@&${role.id}> rolü alındı.`;
+        }
+      }
+    } catch {}
+  }
+
+  let payload = { allowedMentions: { parse: ['users'] } };
+  let sendDm = Boolean(cmd.sendDm);
+  let reactions = [];
+  let linkRow =
+    cmd.buttonLabel && cmd.buttonUrl
+      ? new ActionRowBuilder().addComponents(
+          new ButtonBuilder().setStyle(ButtonStyle.Link).setLabel(cmd.buttonLabel.slice(0, 80)).setURL(cmd.buttonUrl)
+        )
+      : null;
+
+  if (cmd.messageType === 'SCRIPT') {
+    const scriptRes = await evaluateBdfdScript(cmd.scriptCode || '', {
+      username: user?.username || 'Üye',
+      userId: user?.id || '',
+      targetName: targetUser?.username || user?.username || 'Üye',
+      targetId: targetUser?.id || user?.id || '',
+      serverName: guild.name,
+      serverId: guild.id,
+      memberCount: guild.memberCount || 0,
+      channelName: channel?.name || 'kanal',
+      channelId: channel?.id || '',
+      optionMap,
+      memberRoleIds: member?.roles?.cache ? Array.from(member.roles.cache.keys()) : [],
+    });
+    if (scriptRes.sendDm) sendDm = true;
+    if (scriptRes.reactions?.length) reactions = scriptRes.reactions;
+
+    if (!skipRoleActions && Array.isArray(scriptRes.roleActions)) {
+      for (const act of scriptRes.roleActions.slice(0, 2)) {
+        try {
+          const role = guild.roles.cache.get(act.roleId);
+          const wantedUid =
+            act.targetUserId && canTargetOther
+              ? act.targetUserId
+              : targetUser && canTargetOther
+                ? targetUser.id
+                : user?.id;
+          const targetMember =
+            wantedUid === user?.id ? member : await guild.members.fetch(wantedUid).catch(() => null);
+          if (!isSafeRoleForAction(role, guild, me) || !targetMember?.roles) continue;
+          const hasRole = targetMember.roles.cache.has(role.id);
+          if (act.type === 'ADD_ROLE' || (act.type === 'TOGGLE_ROLE' && !hasRole)) {
+            if (!hasRole) await targetMember.roles.add(role, `BDFD Event: ${cmd.name}`);
+          } else if (act.type === 'REMOVE_ROLE' || (act.type === 'TOGGLE_ROLE' && hasRole)) {
+            if (hasRole) await targetMember.roles.remove(role, `BDFD Event: ${cmd.name}`);
+          }
+        } catch {}
+      }
+    }
+
+    const hasEmbed =
+      scriptRes.embed &&
+      (scriptRes.embed.title ||
+        scriptRes.embed.description ||
+        scriptRes.embed.footer ||
+        scriptRes.embed.image ||
+        scriptRes.embed.thumbnail ||
+        scriptRes.embed.fields?.length > 0);
+    let embed = null;
+    if (hasEmbed) {
+      embed = new EmbedBuilder().setColor(scriptRes.embed.color || cmd.embedColor || '#5865F2');
+      if (scriptRes.embed.title) embed.setTitle(scriptRes.embed.title);
+      if (scriptRes.embed.description) embed.setDescription(scriptRes.embed.description);
+      if (scriptRes.embed.footer) embed.setFooter({ text: scriptRes.embed.footer });
+      if (scriptRes.embed.image) embed.setImage(scriptRes.embed.image);
+      if (scriptRes.embed.thumbnail) embed.setThumbnail(scriptRes.embed.thumbnail);
+      if (scriptRes.embed.fields?.length > 0) embed.addFields(scriptRes.embed.fields);
+    }
+    if (scriptRes.buttons?.length > 0) {
+      linkRow = new ActionRowBuilder().addComponents(
+        ...scriptRes.buttons.slice(0, 2).map((b) => new ButtonBuilder().setStyle(ButtonStyle.Link).setLabel(b.label).setURL(b.url))
+      );
+    }
+    payload = {
+      ...payload,
+      ...(scriptRes.content ? { content: scriptRes.content } : {}),
+      ...(embed ? { embeds: [embed] } : {}),
+      ...(linkRow ? { components: [linkRow] } : {}),
+    };
+  } else {
+    const fakeInteraction = { guild, user, channel };
+    const phCtx = { optionMap, targetUser, actionSummary };
+    if (cmd.messageType === 'NORMAL') {
+      const raw = pickVariant(cmd.normalContent || '', cmd.randomReplies);
+      const content = applyPlaceholders(raw, fakeInteraction, phCtx).slice(0, 2000);
+      if (content) payload.content = content;
+    } else {
+      const rawDesc = pickVariant(cmd.embedDescription || cmd.containerText || '', cmd.randomReplies);
+      const desc = applyPlaceholders(rawDesc, fakeInteraction, phCtx).slice(0, 4000);
+      const title = applyPlaceholders(cmd.embedTitle || cmd.containerTitle || '', fakeInteraction, phCtx).slice(0, 256);
+      if (title || desc) {
+        const embed = new EmbedBuilder().setColor(cmd.embedColor || '#5865F2');
+        if (title) embed.setTitle(title);
+        if (desc) embed.setDescription(desc);
+        payload.embeds = [embed];
+      }
+    }
+    if (linkRow) payload.components = [linkRow];
+  }
+
+  const hasSendableBody = Boolean(payload.content || payload.embeds?.length);
+  if (hasSendableBody) {
+    let sentMsg = null;
+    if (replyToMessage) {
+      sentMsg = await replyToMessage.reply(payload).catch(() => null);
+    } else if (channel) {
+      sentMsg = await channel.send(payload).catch(() => null);
+    }
+    if (sentMsg && reactions.length > 0) {
+      for (const em of reactions.slice(0, 3)) {
+        await sentMsg.react(em).catch(() => {});
+      }
+    }
+    if (sendDm && user && !user.bot) {
+      user.send(payload).catch(() => {});
+    }
+  }
+}
+
 module.exports = {
   syncGuildCustomCommands,
   handleCustomSlashCommand,
+  handleCustomEventTrigger,
   isSafeRoleForAction,
 };

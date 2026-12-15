@@ -270,6 +270,20 @@ module.exports = {
     }
 
     try {
+      const { handleCustomEventTrigger } = require('../customCommands');
+      const handledCustomPrefix = await handleCustomEventTrigger(client, 'MESSAGE_PREFIX', {
+        guild: message.guild,
+        member: message.member,
+        user: message.author,
+        channel: message.channel,
+        message,
+      });
+      if (handledCustomPrefix) return;
+    } catch (customEvtErr) {
+      console.error('[CustomEvent MessageCreate Hatası]:', customEvtErr);
+    }
+
+    try {
       const responders = await getAutoResponders(message.guild.id);
       if (!responders || responders.length === 0) return;
 

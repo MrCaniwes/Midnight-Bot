@@ -49,6 +49,23 @@ $addField[Toplam Üye;$memberCount kişi;true]
 $footer[Tarih: $date $time]`,
   },
   {
+    label: '🎟️ Abone Rol + Sayaç',
+    code: `$giveRole[ABONE_ROL_ID;$targetID]
+$title[✅ Abone Rolü Verildi]
+$color[#10B981]
+$description[$targetMention kullanıcısına abone rolü verildi!
+Yetkili: $mention • Toplam Abone Kaydı: **$addUserVar[abonesayisi;1;$authorID]**]
+$footer[$serverName]`,
+  },
+  {
+    label: '💰 Para Gönder',
+    code: `$title[💰 Özel Ekonomi Transferi]
+$color[#F59E0B]
+$description[$mention → $targetMention kullanıcısına **$arg[miktar]** coin gönderdi!
+Alıcı Yeni Bakiye: **$addUserVar[para;$arg[miktar];$targetID]**]
+$footer[$serverName]`,
+  },
+  {
     label: '🏷️ Rol Alma',
     code: `$ephemeral
 $toggleRole[ROL_ID_BURAYA]
@@ -64,13 +81,18 @@ const BDFD_SNIPPETS = [
   '$color[#5865F2]',
   '$footer[$serverName]',
   '$addField[Alan;Değer;true]',
+  '$getUserVar[abonesayisi]',
+  '$addUserVar[abonesayisi;1;$authorID]',
+  '$getServerVar[sayac]',
+  '$addServerVar[sayac;1]',
+  '$topUserVar[abonesayisi;5]',
+  '$giveRole[ROL_ID;$targetID]',
   '$random[1;100]',
   '$randomText[Seçenek 1;Seçenek 2]',
   '$if[a==b;Doğru;Yanlış]',
   '$arg[secenek1]',
   '$addButton[Site;https://example.com]',
   '$addReactions[👍;👎]',
-  '$toggleRole[ROL_ID]',
   '$ephemeral',
 ];
 
@@ -104,6 +126,9 @@ function createEmptyCommand() {
     sendDm: false,
     randomReplies: false,
     scriptCode: '',
+    triggerType: 'SLASH',
+    triggerValue: '',
+    targetChannelId: '',
   };
 }
 
@@ -330,7 +355,18 @@ export default function CustomCommandsPage() {
                   <div className="min-w-0">
                     <div className="flex items-center gap-1.5">
                       <span className={`w-2 h-2 rounded-full shrink-0 ${cmd.enabled ? 'bg-emerald-400' : 'bg-zinc-600'}`} />
-                      <span className="text-xs font-mono font-semibold text-white truncate">/{cmd.name}</span>
+                      <span className="text-xs font-mono font-semibold text-white truncate">
+                        {cmd.triggerType === 'MESSAGE_PREFIX'
+                          ? cmd.triggerValue || '!komut'
+                          : cmd.triggerType === 'MEMBER_JOIN' || cmd.triggerType === 'MEMBER_LEAVE'
+                            ? cmd.name
+                            : `/${cmd.name}`}
+                      </span>
+                      {cmd.triggerType && cmd.triggerType !== 'SLASH' && (
+                        <span className="text-[9px] px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-300 shrink-0">
+                          {cmd.triggerType === 'MESSAGE_PREFIX' ? 'PREFIX' : 'EVENT'}
+                        </span>
+                      )}
                     </div>
                     <p className="text-[11px] text-zinc-400 truncate mt-0.5">{cmd.description}</p>
                   </div>
@@ -418,34 +454,88 @@ export default function CustomCommandsPage() {
             </div>
           ) : (
             <div className="bg-[#111113] border border-white/[0.08] rounded-xl p-4 space-y-3.5">
-              {/* Üst Satır: Komut Adı + Açıklama + Aktif */}
+              {/* Üst Satır: Tetikleyici + Komut/Hedef + Açıklama + Aktif */}
               <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end">
-                <div className="sm:col-span-4 space-y-1">
-                  <label className="text-[11px] font-medium text-zinc-400">Komut Adı</label>
-                  <div className="flex items-center rounded-lg bg-[#161618] border border-white/[0.08] px-2.5">
-                    <span className="text-xs text-zinc-500 font-mono">/</span>
-                    <input
-                      type="text"
-                      value={current.name}
-                      onChange={(e) =>
-                        updateCurrent({
-                          name: e.target.value.toLowerCase().replace(/[^a-z0-9_-]/g, '').slice(0, 32),
-                        })
-                      }
-                      className="w-full bg-transparent py-1.5 pl-1 text-xs font-mono text-white outline-none"
-                      placeholder="bilgi"
-                    />
-                  </div>
+                <div className="sm:col-span-3 space-y-1">
+                  <label className="text-[11px] font-medium text-zinc-400">Tetikleyici</label>
+                  <select
+                    value={current.triggerType || 'SLASH'}
+                    onChange={(e) => {
+                      const nextType = e.target.value;
+                      const patch = { triggerType: nextType };
+                      if (nextType === 'MEMBER_JOIN' && !current.name) patch.name = 'uye_katildi';
+                      if (nextType === 'MEMBER_LEAVE' && !current.name) patch.name = 'uye_ayrildi';
+                      if (nextType === 'MESSAGE_PREFIX' && !current.triggerValue) patch.triggerValue = '!abone';
+                      updateCurrent(patch);
+                    }}
+                    className="w-full rounded-lg bg-[#161618] border border-white/[0.08] px-2.5 py-1.5 text-xs text-white outline-none"
+                  >
+                    <option value="SLASH">Slash (/komut)</option>
+                    <option value="MESSAGE_PREFIX">Mesaj Öneği (!komut)</option>
+                    <option value="MEMBER_JOIN">Olay: Üye Katıldı</option>
+                    <option value="MEMBER_LEAVE">Olay: Üye Ayrıldı</option>
+                  </select>
                 </div>
 
-                <div className="sm:col-span-6 space-y-1">
-                  <label className="text-[11px] font-medium text-zinc-400">Discord Açıklaması</label>
+                {(current.triggerType || 'SLASH') === 'SLASH' && (
+                  <div className="sm:col-span-3 space-y-1">
+                    <label className="text-[11px] font-medium text-zinc-400">Komut Adı</label>
+                    <div className="flex items-center rounded-lg bg-[#161618] border border-white/[0.08] px-2.5">
+                      <span className="text-xs text-zinc-500 font-mono">/</span>
+                      <input
+                        type="text"
+                        value={current.name}
+                        onChange={(e) =>
+                          updateCurrent({
+                            name: e.target.value.toLowerCase().replace(/[^a-z0-9_-]/g, '').slice(0, 32),
+                          })
+                        }
+                        className="w-full bg-transparent py-1.5 pl-1 text-xs font-mono text-white outline-none"
+                        placeholder="abonerolver"
+                      />
+                    </div>
+                  </div>
+                )}
+
+                {current.triggerType === 'MESSAGE_PREFIX' && (
+                  <div className="sm:col-span-3 space-y-1">
+                    <label className="text-[11px] font-medium text-zinc-400">Mesaj Tetikleyicisi</label>
+                    <input
+                      type="text"
+                      value={current.triggerValue || ''}
+                      onChange={(e) => updateCurrent({ triggerValue: e.target.value.slice(0, 40) })}
+                      className="w-full rounded-lg bg-[#161618] border border-white/[0.08] px-3 py-1.5 text-xs font-mono text-white outline-none"
+                      placeholder="!abone"
+                    />
+                  </div>
+                )}
+
+                {(current.triggerType === 'MEMBER_JOIN' || current.triggerType === 'MEMBER_LEAVE') && (
+                  <div className="sm:col-span-3 space-y-1">
+                    <label className="text-[11px] font-medium text-zinc-400">Olay Mesaj Kanalı</label>
+                    <select
+                      value={current.targetChannelId || ''}
+                      onChange={(e) => updateCurrent({ targetChannelId: e.target.value })}
+                      className="w-full rounded-lg bg-[#161618] border border-white/[0.08] px-2.5 py-1.5 text-xs text-white outline-none"
+                    >
+                      <option value="">Sadece Script Çalıştır (Mesaj Yok)</option>
+                      {channels.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          #{c.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+
+                <div className="sm:col-span-4 space-y-1">
+                  <label className="text-[11px] font-medium text-zinc-400">Açıklama</label>
                   <input
                     type="text"
                     value={current.description}
                     onChange={(e) => updateCurrent({ description: e.target.value.slice(0, 100) })}
                     className="w-full rounded-lg bg-[#161618] border border-white/[0.08] px-3 py-1.5 text-xs text-white outline-none"
-                    placeholder="Komut açıklaması..."
+                    placeholder="Komut/olay açıklaması..."
                   />
                 </div>
 
