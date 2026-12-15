@@ -6,6 +6,7 @@ import { useParams, usePathname, useRouter } from 'next/navigation';
 import {
   Shield,
   Layout,
+  Terminal,
   UserCheck,
   MessageSquare,
   Play,
