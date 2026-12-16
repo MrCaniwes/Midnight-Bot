@@ -105,7 +105,7 @@ function applyPlaceholders(text, interaction, { optionMap = {}, targetUser = nul
 /**
  * Sunucuya özel aktif slash komutlarını ve seçeneklerini Discord'a anında senkronize eder.
  */
-async function syncGuildCustomCommands(client, guildId) {
+async function syncGuildCustomCommands(client, guildId, { silent = false } = {}) {
   if (!client || !guildId) return { synced: 0, skipped: [] };
   const guild = client.guilds.cache.get(guildId) || (await client.guilds.fetch(guildId).catch(() => null));
   if (!guild) {
@@ -153,7 +153,9 @@ async function syncGuildCustomCommands(client, guildId) {
   }
 
   await guild.commands.set(payload);
-  logger.info('CUSTOM_CMD', `${guild.name} için ${payload.length} özel slash komutu Discord'a senkronize edildi.`);
+  if (!silent) {
+    logger.info('CUSTOM_CMD', `${guild.name} için ${payload.length} özel slash komutu Discord'a senkronize edildi.`);
+  }
   return { synced: payload.length, skipped };
 }
 

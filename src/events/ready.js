@@ -9,13 +9,18 @@ module.exports = {
 
   async execute(client) {
     // 1. Sunuculardaki özel slash komutlarını senkronize et (yoksa eskileri temizle)
+    let syncedGuildCount = 0;
+    let totalCustomCommands = 0;
     for (const [guildId, guild] of client.guilds.cache) {
       try {
-        await syncGuildCustomCommands(client, guildId);
+        const res = await syncGuildCustomCommands(client, guildId, { silent: true });
+        syncedGuildCount += 1;
+        totalCustomCommands += res?.synced || 0;
       } catch (err) {
         logger.warn('SLASH', `${guild.name} özel komutları senkronize edilemedi: ${err.message}`);
       }
     }
+    logger.info('CUSTOM_CMD', `${syncedGuildCount} sunucuda toplam ${totalCustomCommands} özel slash komutu senkronize edildi.`);
 
     // 2. Sadece src/commands klasöründeki güncel komutları global kaydet
     const commands = client.commands.map((command) => command.data.toJSON());
