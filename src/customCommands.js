@@ -155,9 +155,6 @@ async function syncGuildCustomCommands(client, guildId, { silent = false } = {})
   }
 
   await guild.commands.set(payload);
-  if (!silent) {
-    logger.info('CUSTOM_CMD', `${guild.name} için ${payload.length} özel slash komutu Discord'a senkronize edildi.`);
-  }
   return { synced: payload.length, skipped };
 }
 

@@ -1839,7 +1839,6 @@ async function saveCustomSlashCommands(guildId, items) {
           ]
         );
       }
-      logger.db(`${normalized.length} adet Özel Slash Komut senkronize edildi (Guild: ${guildId})`);
     } catch (err) {
       console.warn(`⚠️ [DB] saveCustomSlashCommands hata:`, err.message);
     }
