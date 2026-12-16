@@ -87,7 +87,11 @@ export default function PublicLeaderboardPage() {
       );
     }
     return [...(data.levelLeaderboard || [])].sort(
-      (a, b) => (b.xp || 0) - (a.xp || 0)
+      (a, b) =>
+        (Number(b.level) || 0) - (Number(a.level) || 0) ||
+        (Number(b.xp) || 0) - (Number(a.xp) || 0) ||
+        (Number(b.totalMessages) || 0) - (Number(a.totalMessages) || 0) ||
+        (Number(b.voiceMinutes) || 0) - (Number(a.voiceMinutes) || 0)
     );
   };
 

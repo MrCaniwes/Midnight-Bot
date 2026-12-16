@@ -4367,13 +4367,19 @@ async function getLevelLeaderboard(guildId, limit = 10) {
     const data = readLocalJson('user-levels.json', {});
     return Object.values(data)
       .filter((u) => u.guildId === guildId)
-      .sort((a, b) => b.xp - a.xp)
+      .sort(
+        (a, b) =>
+          (Number(b.level) || 0) - (Number(a.level) || 0) ||
+          (Number(b.xp) || 0) - (Number(a.xp) || 0) ||
+          (Number(b.totalMessages) || 0) - (Number(a.totalMessages) || 0) ||
+          (Number(b.voiceMinutes) || 0) - (Number(a.voiceMinutes) || 0)
+      )
       .slice(0, limit);
   }
   await ensureTable(db);
   try {
     const res = await db.query(
-      'SELECT "userId", "xp", "level", "totalMessages", "voiceMinutes" FROM "UserLevel" WHERE "guildId" = $1 ORDER BY "xp" DESC LIMIT $2',
+      'SELECT "userId", "xp", "level", "totalMessages", "voiceMinutes" FROM "UserLevel" WHERE "guildId" = $1 ORDER BY "level" DESC, "xp" DESC, "totalMessages" DESC, "voiceMinutes" DESC LIMIT $2',
       [guildId, limit]
     );
     return res.rows.map((r, idx) => ({
