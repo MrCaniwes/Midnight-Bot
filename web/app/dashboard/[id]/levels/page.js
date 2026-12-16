@@ -23,7 +23,44 @@ import {
   Sliders,
   Search,
   User,
+  Pencil,
+  RotateCcw,
+  X,
 } from 'lucide-react';
+
+function xpForNextLevel(level) {
+  const l = Math.max(0, parseInt(level, 10) || 0);
+  return 5 * l * l + 50 * l + 100;
+}
+
+function totalXpForLevel(level) {
+  const target = Math.max(0, Math.min(1000, parseInt(level, 10) || 0));
+  let total = 0;
+  for (let i = 0; i < target; i++) {
+    total += xpForNextLevel(i);
+  }
+  return total;
+}
+
+function calculateLevelFromXp(totalXp) {
+  let lvl = 0;
+  let remaining = Math.max(0, Number(totalXp) || 0);
+  while (remaining >= xpForNextLevel(lvl) && lvl < 1000) {
+    remaining -= xpForNextLevel(lvl);
+    lvl++;
+  }
+  return lvl;
+}
+
+function sortLeaderboardEntries(list) {
+  return [...list].sort(
+    (a, b) =>
+      (Number(b.level) || 0) - (Number(a.level) || 0) ||
+      (Number(b.xp) || 0) - (Number(a.xp) || 0) ||
+      (Number(b.totalMessages) || 0) - (Number(a.totalMessages) || 0) ||
+      (Number(b.voiceMinutes) || 0) - (Number(a.voiceMinutes) || 0)
+  );
+}
 
 const LABEL_CLASS =
   'block text-[11px] font-semibold uppercase tracking-wider text-zinc-500 mb-1.5';
@@ -98,6 +135,12 @@ export default function LevelsDashboardPage() {
   });
 
   const [leaderboard, setLeaderboard] = useState([]);
+  const [editingUser, setEditingUser] = useState(null);
+  const [editLevel, setEditLevel] = useState(0);
+  const [editXp, setEditXp] = useState(0);
+  const [resettingUser, setResettingUser] = useState(null);
+  const [resetIncludeStats, setResetIncludeStats] = useState(true);
+  const [userActionLoading, setUserActionLoading] = useState(false);
 
   useEffect(() => {
     async function loadData() {
@@ -250,6 +293,145 @@ export default function LevelsDashboardPage() {
       ...settings,
       levelUpMessage: `${current}${separator}${variable}`,
     });
+  };
+
+  const openEditModal = (userItem) => {
+    setEditingUser(userItem);
+    setEditLevel(Number(userItem.level) || 0);
+    setEditXp(Number(userItem.xp) || 0);
+  };
+
+  const handleEditLevelChange = (val) => {
+    if (val === '') {
+      setEditLevel('');
+      return;
+    }
+    const parsed = Math.max(0, Math.min(1000, Math.floor(Number(val) || 0)));
+    setEditLevel(parsed);
+    setEditXp(totalXpForLevel(parsed));
+  };
+
+  const handleEditXpChange = (val) => {
+    if (val === '') {
+      setEditXp('');
+      return;
+    }
+    const parsed = Math.max(0, Math.min(1000000000, Math.floor(Number(val) || 0)));
+    setEditXp(parsed);
+    setEditLevel(calculateLevelFromXp(parsed));
+  };
+
+  const refreshLeaderboardFromServer = async () => {
+    try {
+      const res = await fetch(`/api/guilds/${guildId}/levels`);
+      if (res.ok) {
+        const data = await res.json();
+        if (Array.isArray(data.leaderboard)) {
+          setLeaderboard(data.leaderboard);
+        }
+      }
+    } catch {
+      // Sessiz geç
+    }
+  };
+
+  const handleSaveUserLevel = async (e) => {
+    if (e) e.preventDefault();
+    if (!guildId || !editingUser || userActionLoading) return;
+
+    const finalLevel = Math.max(0, Math.min(1000, Math.floor(Number(editLevel) || 0)));
+    const finalXp = Math.max(0, Math.min(1000000000, Math.floor(Number(editXp) || 0)));
+
+    setUserActionLoading(true);
+    try {
+      const res = await fetch(`/api/guilds/${guildId}/levels/user`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          userId: editingUser.userId,
+          level: finalLevel,
+          xp: finalXp,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.success) {
+        showToast('error', data.error || 'Üye seviyesi güncellenemedi.');
+        return;
+      }
+
+      setLeaderboard((prev) =>
+        sortLeaderboardEntries(
+          prev.map((u) =>
+            u.userId === editingUser.userId
+              ? { ...u, level: finalLevel, xp: finalXp }
+              : u
+          )
+        )
+      );
+      showToast(
+        'success',
+        `${editingUser.displayName || editingUser.username} seviyesi güncellendi (Lvl ${finalLevel}).`
+      );
+      setEditingUser(null);
+      refreshLeaderboardFromServer();
+    } catch (err) {
+      showToast('error', 'Bağlantı hatası: ' + err.message);
+    } finally {
+      setUserActionLoading(false);
+    }
+  };
+
+  const openResetModal = (userItem) => {
+    setResettingUser(userItem);
+    setResetIncludeStats(true);
+  };
+
+  const handleConfirmResetUser = async () => {
+    if (!guildId || !resettingUser || userActionLoading) return;
+
+    setUserActionLoading(true);
+    try {
+      const res = await fetch(`/api/guilds/${guildId}/levels/user`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          userId: resettingUser.userId,
+          action: 'reset',
+          resetStats: resetIncludeStats,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.success) {
+        showToast('error', data.error || 'Üye seviyesi sıfırlanamadı.');
+        return;
+      }
+
+      setLeaderboard((prev) =>
+        sortLeaderboardEntries(
+          prev.map((u) =>
+            u.userId === resettingUser.userId
+              ? {
+                  ...u,
+                  level: 0,
+                  xp: 0,
+                  totalMessages: resetIncludeStats ? 0 : u.totalMessages,
+                  voiceMinutes: resetIncludeStats ? 0 : u.voiceMinutes,
+                }
+              : u
+          )
+        )
+      );
+      showToast(
+        'success',
+        `${resettingUser.displayName || resettingUser.username} seviyesi sıfırlandı.`
+      );
+      setResettingUser(null);
+      refreshLeaderboardFromServer();
+    } catch (err) {
+      showToast('error', 'Bağlantı hatası: ' + err.message);
+    } finally {
+      setUserActionLoading(false);
+    }
   };
 
   const filteredChannels = textChannels.filter((ch) =>
@@ -1092,6 +1274,7 @@ export default function LevelsDashboardPage() {
                         <th className="py-3 px-4">Toplam XP</th>
                         <th className="py-3 px-4">Mesaj Sayısı</th>
                         <th className="py-3 px-4">Ses Süresi</th>
+                        <th className="py-3 px-4 text-right">İşlemler</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-white/[0.05]">
@@ -1164,6 +1347,29 @@ export default function LevelsDashboardPage() {
                           <td className="py-2.5 px-4 font-mono text-zinc-400">
                             {item.voiceMinutes || 0} dk
                           </td>
+
+                          <td className="py-2.5 px-4 text-right">
+                            <div className="inline-flex items-center justify-end gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => openEditModal(item)}
+                                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#111113] hover:bg-white/[0.06] border border-white/[0.08] text-[11px] font-medium text-zinc-200 transition-colors cursor-pointer"
+                                title="Seviye / XP Düzenle"
+                              >
+                                <Pencil className="w-3 h-3 text-zinc-400" />
+                                <span className="hidden sm:inline">Düzenle</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => openResetModal(item)}
+                                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#111113] hover:bg-rose-500/10 border border-white/[0.08] hover:border-rose-500/30 text-[11px] font-medium text-zinc-400 hover:text-rose-400 transition-colors cursor-pointer"
+                                title="Seviyeyi Sıfırla"
+                              >
+                                <RotateCcw className="w-3 h-3" />
+                                <span className="hidden sm:inline">Sıfırla</span>
+                              </button>
+                            </div>
+                          </td>
                         </tr>
                       ))}
                     </tbody>
@@ -1173,6 +1379,172 @@ export default function LevelsDashboardPage() {
             </div>
           )}
         </>
+      )}
+
+      {/* Üye Seviye / XP Düzenleme Modalı */}
+      {editingUser && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4"
+          onClick={() => !userActionLoading && setEditingUser(null)}
+        >
+          <div
+            className="w-full max-w-md bg-[#111113] border border-white/[0.08] rounded-xl p-5 space-y-4 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between pb-3 border-b border-white/[0.06]">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-9 h-9 rounded-full overflow-hidden bg-[#161618] border border-white/[0.08] flex items-center justify-center shrink-0">
+                  {editingUser.avatar ? (
+                    <img
+                      src={editingUser.avatar}
+                      alt={editingUser.username}
+                      className="w-full h-full object-cover"
+                    />
+                  ) : (
+                    <User className="w-4 h-4 text-zinc-500" />
+                  )}
+                </div>
+                <div className="min-w-0">
+                  <h3 className="text-xs font-semibold text-zinc-100 truncate">
+                    {editingUser.displayName || editingUser.username}
+                  </h3>
+                  <p className="text-[11px] text-zinc-500 font-mono truncate">
+                    @{editingUser.username || editingUser.userId}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={userActionLoading}
+                onClick={() => setEditingUser(null)}
+                className="p-1.5 rounded-lg text-zinc-500 hover:text-zinc-200 hover:bg-white/[0.05] transition-colors cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveUserLevel} className="space-y-4">
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className={LABEL_CLASS}>Seviye</label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={1000}
+                    value={editLevel}
+                    onChange={(e) => handleEditLevelChange(e.target.value)}
+                    className={INPUT_CLASS}
+                    required
+                  />
+                </div>
+                <div>
+                  <label className={LABEL_CLASS}>Toplam XP</label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={1000000000}
+                    value={editXp}
+                    onChange={(e) => handleEditXpChange(e.target.value)}
+                    className={INPUT_CLASS}
+                    required
+                  />
+                </div>
+              </div>
+
+              <div className="rounded-lg bg-[#161618] border border-white/[0.06] px-3 py-2 text-[11px] text-zinc-400">
+                Seviye değiştiğinde o seviye için gereken minimum XP otomatik hesaplanır; dilerseniz Toplam XP alanını ayrıca ayarlayabilirsiniz.
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-2 border-t border-white/[0.06]">
+                <button
+                  type="button"
+                  disabled={userActionLoading}
+                  onClick={() => setEditingUser(null)}
+                  className="px-3.5 py-2 rounded-lg bg-[#161618] hover:bg-[#1c1c1f] border border-white/[0.06] text-xs font-medium text-zinc-300 transition-colors cursor-pointer disabled:opacity-50"
+                >
+                  İptal
+                </button>
+                <button
+                  type="submit"
+                  disabled={userActionLoading}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-zinc-100 hover:bg-white text-zinc-950 text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50"
+                >
+                  <Save className="w-3.5 h-3.5" />
+                  <span>{userActionLoading ? 'Kaydediliyor...' : 'Kaydet'}</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Üye Seviye Sıfırlama Onay Modalı */}
+      {resettingUser && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4"
+          onClick={() => !userActionLoading && setResettingUser(null)}
+        >
+          <div
+            className="w-full max-w-md bg-[#111113] border border-white/[0.08] rounded-xl p-5 space-y-4 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between pb-3 border-b border-white/[0.06]">
+              <div className="flex items-center gap-2 text-xs font-semibold text-zinc-100">
+                <RotateCcw className="w-4 h-4 text-rose-400" />
+                <span>Üye Seviyesini Sıfırla</span>
+              </div>
+              <button
+                type="button"
+                disabled={userActionLoading}
+                onClick={() => setResettingUser(null)}
+                className="p-1.5 rounded-lg text-zinc-500 hover:text-zinc-200 hover:bg-white/[0.05] transition-colors cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="space-y-3">
+              <p className="text-xs text-zinc-300 leading-relaxed">
+                <strong className="text-zinc-100">
+                  {resettingUser.displayName || resettingUser.username}
+                </strong>{' '}
+                adlı üyenin seviyesi (<span className="font-mono">Lvl {resettingUser.level}</span>) ve XP değeri (<span className="font-mono">{(resettingUser.xp || 0).toLocaleString()} XP</span>) sıfırlanacak.
+              </p>
+
+              <label className="flex items-center gap-2.5 p-3 rounded-lg bg-[#161618] border border-white/[0.06] cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={resetIncludeStats}
+                  onChange={(e) => setResetIncludeStats(e.target.checked)}
+                  className="h-4 w-4 rounded border-zinc-700 bg-[#111113] accent-rose-500 cursor-pointer"
+                />
+                <span className="text-xs text-zinc-300">
+                  Mesaj sayısı ve ses süresini de sıfırla
+                </span>
+              </label>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-2 border-t border-white/[0.06]">
+              <button
+                type="button"
+                disabled={userActionLoading}
+                onClick={() => setResettingUser(null)}
+                className="px-3.5 py-2 rounded-lg bg-[#161618] hover:bg-[#1c1c1f] border border-white/[0.06] text-xs font-medium text-zinc-300 transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Vazgeç
+              </button>
+              <button
+                type="button"
+                disabled={userActionLoading}
+                onClick={handleConfirmResetUser}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-rose-500 hover:bg-rose-400 text-white text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span>{userActionLoading ? 'Sıfırlanıyor...' : 'Evet, Sıfırla'}</span>
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

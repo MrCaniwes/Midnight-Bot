@@ -4396,25 +4396,63 @@ async function getLevelLeaderboard(guildId, limit = 10) {
   }
 }
 
-async function setUserLevelOrXp(guildId, userId, { level, xp }) {
+async function setUserLevelOrXp(guildId, userId, { level, xp, resetStats = false }) {
   if (!guildId || !userId) return null;
+  const safeLevel = Math.max(0, Math.min(1000, Math.floor(Number(level) || 0)));
+  const safeXp = Math.max(0, Math.min(1000000000, Math.floor(Number(xp) || 0)));
   const db = getPool();
   const id = `${guildId}_${userId}`;
 
-  if (!db) return null;
+  if (!db) {
+    const data = readLocalJson('user-levels.json', {});
+    const cur = data[id] || {
+      guildId,
+      userId,
+      xp: 0,
+      level: 0,
+      totalMessages: 0,
+      voiceMinutes: 0,
+    };
+    const updated = {
+      ...cur,
+      guildId,
+      userId,
+      xp: safeXp,
+      level: safeLevel,
+      totalMessages: resetStats ? 0 : Number(cur.totalMessages) || 0,
+      voiceMinutes: resetStats ? 0 : Number(cur.voiceMinutes) || 0,
+    };
+    data[id] = updated;
+    writeLocalJson('user-levels.json', data);
+    return updated;
+  }
+
   await ensureTable(db);
   try {
-    const res = await db.query(
-      `INSERT INTO "UserLevel" ("id", "guildId", "userId", "xp", "level", "updatedAt")
-       VALUES ($1, $2, $3, $4, $5, NOW())
-       ON CONFLICT ("guildId", "userId") DO UPDATE SET
-         "xp" = $4,
-         "level" = $5,
-         "updatedAt" = NOW()
-       RETURNING *;`,
-      [id, guildId, userId, xp, level]
-    );
-    return res.rows[0];
+    const query = resetStats
+      ? `INSERT INTO "UserLevel" ("id", "guildId", "userId", "xp", "level", "totalMessages", "voiceMinutes", "updatedAt")
+         VALUES ($1, $2, $3, $4, $5, 0, 0, NOW())
+         ON CONFLICT ("guildId", "userId") DO UPDATE SET
+           "xp" = $4,
+           "level" = $5,
+           "totalMessages" = 0,
+           "voiceMinutes" = 0,
+           "updatedAt" = NOW()
+         RETURNING *;`
+      : `INSERT INTO "UserLevel" ("id", "guildId", "userId", "xp", "level", "updatedAt")
+         VALUES ($1, $2, $3, $4, $5, NOW())
+         ON CONFLICT ("guildId", "userId") DO UPDATE SET
+           "xp" = $4,
+           "level" = $5,
+           "updatedAt" = NOW()
+         RETURNING *;`;
+
+    const res = await db.query(query, [id, guildId, userId, safeXp, safeLevel]);
+    if (!res.rows[0]) return null;
+    return {
+      ...res.rows[0],
+      xp: Number(res.rows[0].xp),
+    };
   } catch (err) {
     console.error('[DB] setUserLevelOrXp hata:', err.message);
     return null;

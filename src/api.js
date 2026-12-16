@@ -1291,14 +1291,37 @@ function startApiServer(client, port = 4000) {
         return sendJson(res, 200, { success: true, settings: saved });
       }
 
-      // 3.32d. Seviye Kullanıcı Yönetimi POST (Admin Düzenleme)
+      // 3.32d. Seviye Kullanıcı Yönetimi POST (Admin Düzenleme / Sıfırlama)
       if (req.method === 'POST' && pathname === '/api/levels/user') {
         const body = await parseBody(req);
-        const { guildId, userId, level, xp } = body;
-        if (!guildId || !userId || level === undefined || xp === undefined) {
-          return sendJson(res, 400, { error: 'guildId, userId, level ve xp gerekli.' });
+        const { guildId, userId, level, xp, action, resetStats } = body;
+        if (!guildId || !userId || !/^\d{17,20}$/.test(String(userId))) {
+          return sendJson(res, 400, { error: 'Geçerli guildId ve userId gerekli.' });
         }
-        const updated = await setUserLevelOrXp(guildId, userId, { level: Number(level), xp: Number(xp) });
+
+        let updated;
+        if (action === 'reset') {
+          updated = await setUserLevelOrXp(guildId, String(userId), {
+            level: 0,
+            xp: 0,
+            resetStats: Boolean(resetStats),
+          });
+        } else {
+          const numLevel = Number(level);
+          const numXp = Number(xp);
+          if (!Number.isFinite(numLevel) || numLevel < 0 || !Number.isFinite(numXp) || numXp < 0) {
+            return sendJson(res, 400, { error: 'Geçerli level ve xp değerleri gerekli.' });
+          }
+          updated = await setUserLevelOrXp(guildId, String(userId), {
+            level: numLevel,
+            xp: numXp,
+            resetStats: false,
+          });
+        }
+
+        if (!updated) {
+          return sendJson(res, 500, { error: 'Üye seviyesi güncellenemedi.' });
+        }
         return sendJson(res, 200, { success: true, user: updated });
       }
 
