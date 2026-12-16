@@ -1216,8 +1216,8 @@ function startApiServer(client, port = 4000) {
 
         // Cache'te olmayan üyeleri Discord API'den topluca çek
         const uniqueIds = [...new Set(leaderboardRaw.map((e) => e.userId).filter(Boolean))];
-        const missingIds = uniqueIds.filter(
-          (id) => !(guild?.members.cache.get(id) || client.users.cache.get(id))
+        const missingIds = uniqueIds.filter((id) =>
+          guild ? !guild.members.cache.get(id) : !client.users.cache.get(id)
         );
         if (missingIds.length > 0) {
           if (guild) {
@@ -1245,11 +1245,16 @@ function startApiServer(client, port = 4000) {
           }
           const m = guild.members.cache.get(userId);
           const u = m?.user || client.users.cache.get(userId);
+          const boosterRoleId = guild.roles?.premiumSubscriberRole?.id;
           return {
             username: u?.username || `Üye (${userId.slice(-4)})`,
             displayName: m?.displayName || u?.displayName || u?.username || `Üye (${userId.slice(-4)})`,
             avatar: u?.displayAvatarURL?.({ dynamic: true, size: 128 }) || null,
-            isBooster: Boolean(m?.premiumSince || m?.premiumSinceTimestamp),
+            isBooster: Boolean(
+              m?.premiumSince ||
+                m?.premiumSinceTimestamp ||
+                (boosterRoleId && m?.roles?.cache?.has(boosterRoleId))
+            ),
           };
         };
 
@@ -1316,8 +1321,8 @@ function startApiServer(client, port = 4000) {
             ...economyRaw.map((e) => e.userId),
           ].filter(Boolean)),
         ];
-        const missingLeaderboardIds = allUserIds.filter(
-          (id) => !(guild?.members.cache.get(id) || client.users.cache.get(id))
+        const missingLeaderboardIds = allUserIds.filter((id) =>
+          guild ? !guild.members.cache.get(id) : !client.users.cache.get(id)
         );
         if (missingLeaderboardIds.length > 0) {
           if (guild) {
@@ -1345,11 +1350,16 @@ function startApiServer(client, port = 4000) {
           }
           const m = guild.members.cache.get(userId);
           const u = m?.user || client.users.cache.get(userId);
+          const boosterRoleId = guild.roles?.premiumSubscriberRole?.id;
           return {
             username: u?.username || `Üye (${userId.slice(-4)})`,
             displayName: m?.displayName || u?.displayName || u?.username || `Üye (${userId.slice(-4)})`,
             avatar: u?.displayAvatarURL?.({ dynamic: true, size: 128 }) || null,
-            isBooster: Boolean(m?.premiumSince || m?.premiumSinceTimestamp),
+            isBooster: Boolean(
+              m?.premiumSince ||
+                m?.premiumSinceTimestamp ||
+                (boosterRoleId && m?.roles?.cache?.has(boosterRoleId))
+            ),
           };
         };
 
