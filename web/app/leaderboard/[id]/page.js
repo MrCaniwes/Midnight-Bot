@@ -299,6 +299,11 @@ export default function PublicLeaderboardPage() {
                   </div>
                   <div className="font-semibold text-zinc-100 text-sm truncate max-w-[210px]">
                     {top2.displayName || top2.username}
+                    {top2.isBooster && (
+                      <span className="ml-1.5 inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold bg-[#f47fff]/15 text-[#f47fff] border border-[#f47fff]/30">
+                        Booster
+                      </span>
+                    )}
                   </div>
                   <div className="text-[11px] text-zinc-500 font-mono truncate max-w-[210px]">
                     @{top2.username || top2.userId}
@@ -333,6 +338,11 @@ export default function PublicLeaderboardPage() {
                   </div>
                   <div className="font-semibold text-white text-sm truncate max-w-[220px]">
                     {top1.displayName || top1.username}
+                    {top1.isBooster && (
+                      <span className="ml-1.5 inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold bg-[#f47fff]/15 text-[#f47fff] border border-[#f47fff]/30">
+                        Booster
+                      </span>
+                    )}
                   </div>
                   <div className="text-[11px] text-amber-300/80 font-mono truncate max-w-[220px]">
                     @{top1.username || top1.userId}
@@ -366,6 +376,11 @@ export default function PublicLeaderboardPage() {
                   </div>
                   <div className="font-semibold text-zinc-100 text-sm truncate max-w-[210px]">
                     {top3.displayName || top3.username}
+                    {top3.isBooster && (
+                      <span className="ml-1.5 inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold bg-[#f47fff]/15 text-[#f47fff] border border-[#f47fff]/30">
+                        Booster
+                      </span>
+                    )}
                   </div>
                   <div className="text-[11px] text-zinc-500 font-mono truncate max-w-[210px]">
                     @{top3.username || top3.userId}
@@ -483,8 +498,15 @@ export default function PublicLeaderboardPage() {
                               )}
                             </div>
                             <div className="min-w-0">
-                              <div className="font-medium text-zinc-100 text-xs truncate max-w-[180px]">
-                                {item.displayName || item.username}
+                              <div className="flex items-center gap-1.5 min-w-0">
+                                <span className="font-medium text-zinc-100 text-xs truncate max-w-[160px]">
+                                  {item.displayName || item.username}
+                                </span>
+                                {item.isBooster && (
+                                  <span className="shrink-0 inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold bg-[#f47fff]/15 text-[#f47fff] border border-[#f47fff]/30">
+                                    Booster
+                                  </span>
+                                )}
                               </div>
                               <div className="text-[10px] text-zinc-500 font-mono truncate">
                                 @{item.username || item.userId}

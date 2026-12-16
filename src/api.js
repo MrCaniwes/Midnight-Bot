@@ -1240,6 +1240,7 @@ function startApiServer(client, port = 4000) {
               username: u?.username || `Üye (${userId.slice(-4)})`,
               displayName: u?.displayName || u?.username || `Üye (${userId.slice(-4)})`,
               avatar: u?.displayAvatarURL?.({ dynamic: true, size: 128 }) || null,
+              isBooster: false,
             };
           }
           const m = guild.members.cache.get(userId);
@@ -1248,6 +1249,7 @@ function startApiServer(client, port = 4000) {
             username: u?.username || `Üye (${userId.slice(-4)})`,
             displayName: m?.displayName || u?.displayName || u?.username || `Üye (${userId.slice(-4)})`,
             avatar: u?.displayAvatarURL?.({ dynamic: true, size: 128 }) || null,
+            isBooster: Boolean(m?.premiumSince || m?.premiumSinceTimestamp),
           };
         };
 
@@ -1338,6 +1340,7 @@ function startApiServer(client, port = 4000) {
               username: u?.username || `Üye (${userId.slice(-4)})`,
               displayName: u?.displayName || u?.username || `Üye (${userId.slice(-4)})`,
               avatar: u?.displayAvatarURL?.({ dynamic: true, size: 128 }) || null,
+              isBooster: false,
             };
           }
           const m = guild.members.cache.get(userId);
@@ -1346,6 +1349,7 @@ function startApiServer(client, port = 4000) {
             username: u?.username || `Üye (${userId.slice(-4)})`,
             displayName: m?.displayName || u?.displayName || u?.username || `Üye (${userId.slice(-4)})`,
             avatar: u?.displayAvatarURL?.({ dynamic: true, size: 128 }) || null,
+            isBooster: Boolean(m?.premiumSince || m?.premiumSinceTimestamp),
           };
         };
 
