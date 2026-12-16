@@ -1130,8 +1130,15 @@ export default function LevelsDashboardPage() {
                                 )}
                               </div>
                               <div className="min-w-0">
-                                <div className="font-medium text-zinc-100 text-xs truncate max-w-[180px]">
-                                  {item.displayName || item.username}
+                                <div className="flex items-center gap-1.5 min-w-0">
+                                  <span className="font-medium text-zinc-100 text-xs truncate max-w-[160px]">
+                                    {item.displayName || item.username}
+                                  </span>
+                                  {item.isBooster && (
+                                    <span className="shrink-0 inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold bg-[#f47fff]/15 text-[#f47fff] border border-[#f47fff]/30">
+                                      Booster
+                                    </span>
+                                  )}
                                 </div>
                                 <div className="text-[10px] text-zinc-500 font-mono truncate">
                                   @{item.username || item.userId}
