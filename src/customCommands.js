@@ -139,6 +139,8 @@ async function syncGuildCustomCommands(client, guildId, { silent = false } = {})
           builder.addIntegerOption((o) => o.setName(opt.name).setDescription(optDesc).setRequired(req));
         } else if (opt.type === 'CHANNEL') {
           builder.addChannelOption((o) => o.setName(opt.name).setDescription(optDesc).setRequired(req));
+        } else if (opt.type === 'ROLE') {
+          builder.addRoleOption((o) => o.setName(opt.name).setDescription(optDesc).setRequired(req));
         } else {
           builder.addStringOption((o) =>
             o.setName(opt.name).setDescription(optDesc).setRequired(req).setMaxLength(300)
@@ -225,6 +227,7 @@ async function handleCustomSlashCommand(interaction) {
   // 4. Parametreleri topla
   const optionMap = {};
   let targetUser = null;
+  let targetRole = null;
   for (const opt of Array.isArray(cmd.options) ? cmd.options : []) {
     if (!opt?.name) continue;
     if (opt.type === 'USER') {
@@ -232,6 +235,14 @@ async function handleCustomSlashCommand(interaction) {
       if (u) {
         if (!targetUser) targetUser = u;
         optionMap[opt.name] = `<@${u.id}>`;
+      } else {
+        optionMap[opt.name] = '';
+      }
+    } else if (opt.type === 'ROLE') {
+      const r = interaction.options.getRole(opt.name);
+      if (r) {
+        if (!targetRole) targetRole = r;
+        optionMap[opt.name] = `<@&${r.id}>`;
       } else {
         optionMap[opt.name] = '';
       }
@@ -313,6 +324,8 @@ async function handleCustomSlashCommand(interaction) {
       userId: interaction.user.id,
       targetName: targetUser?.username || interaction.user.username,
       targetId: targetUser?.id || interaction.user.id,
+      targetRoleId: targetRole?.id || '',
+      targetRoleName: targetRole?.name || '',
       serverName: interaction.guild?.name || 'Sunucu',
       serverId: interaction.guildId,
       memberCount: interaction.guild?.memberCount || 0,
@@ -594,6 +607,7 @@ async function handleCustomEventTrigger(client, triggerType, eventCtx = {}) {
     customCmdCooldowns.set(cdKey, now + effectiveCooldown * 1000);
 
     const mentionedTarget = message.mentions?.users?.find((u) => u.id !== client.user?.id && !u.bot) || null;
+    const mentionedRole = message.mentions?.roles?.first?.() || null;
     const restText = contentRaw.slice(firstWord.length).trim();
     const restClean = restText.replace(/<@!?\d+>/g, '').trim();
 
@@ -605,6 +619,7 @@ async function handleCustomEventTrigger(client, triggerType, eventCtx = {}) {
       replyToMessage: message,
       cmd: matchedCmd,
       targetUser: mentionedTarget,
+      targetRole: mentionedRole,
       optionMap: {
         mesaj: restClean,
         arg1: restClean.split(/\s+/)[0] || '',
@@ -648,6 +663,7 @@ async function runEventScriptAndSend({
   replyToMessage = null,
   cmd,
   targetUser = null,
+  targetRole = null,
   optionMap = {},
   allowedRoles = [],
   skipRoleActions = false,
@@ -695,6 +711,8 @@ async function runEventScriptAndSend({
       userId: user?.id || '',
       targetName: targetUser?.username || user?.username || 'Üye',
       targetId: targetUser?.id || user?.id || '',
+      targetRoleId: targetRole?.id || '',
+      targetRoleName: targetRole?.name || '',
       serverName: guild.name,
       serverId: guild.id,
       memberCount: guild.memberCount || 0,

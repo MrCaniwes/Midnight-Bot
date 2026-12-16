@@ -1620,7 +1620,7 @@ function sanitizeCustomCmdThumbnail(rawVal) {
 
 function sanitizeCustomCmdOptions(rawOptions) {
   if (!Array.isArray(rawOptions)) return [];
-  const allowedTypes = new Set(['STRING', 'USER', 'INTEGER', 'CHANNEL']);
+  const allowedTypes = new Set(['STRING', 'USER', 'INTEGER', 'CHANNEL', 'ROLE']);
   const seen = new Set();
   const out = [];
   for (const opt of rawOptions.slice(0, 3)) {

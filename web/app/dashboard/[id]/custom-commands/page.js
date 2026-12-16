@@ -120,6 +120,9 @@ const BDFD_CATEGORIES = [
       { code: '$targetMention', desc: 'Parametrede seçilen üyeyi etiketler' },
       { code: '$targetName', desc: 'Seçilen üyenin kullanıcı adı' },
       { code: '$targetID', desc: 'Seçilen üyenin Discord ID bilgisi' },
+      { code: '$targetRoleID', desc: 'Seçilen/etiketlenen rolün ID bilgisi' },
+      { code: '$targetRoleMention', desc: 'Seçilen/etiketlenen rolü etiketler' },
+      { code: '$targetRoleName', desc: 'Seçilen/etiketlenen rolün adı' },
       { code: '$authorAvatar', desc: 'Komutu kullananın profil resmi URL' },
       { code: '$targetAvatar', desc: 'Seçilen üyenin profil resmi URL' },
       { code: '$serverName', desc: 'Bulunulan sunucunun adı' },
@@ -1188,6 +1191,7 @@ export default function CustomCommandsPage() {
                               <option value="USER">Üye</option>
                               <option value="INTEGER">Sayı</option>
                               <option value="CHANNEL">Kanal</option>
+                              <option value="ROLE">Rol</option>
                             </select>
                             <label className="sm:col-span-2 flex items-center gap-1.5 text-[11px] text-zinc-300 cursor-pointer">
                               <input
