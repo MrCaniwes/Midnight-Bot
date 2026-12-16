@@ -297,8 +297,17 @@ async function handleCustomSlashCommand(interaction) {
   let effectiveEphemeral = Boolean(cmd.ephemeral);
   let extraReactions = [];
   let effectiveLinkRow = linkRow;
+  let scriptAborted = false;
+  let scriptChannelMessages = [];
+  let scriptDmMessages = [];
 
   if (cmd.messageType === 'SCRIPT') {
+    const targetMemberObj =
+      targetUser && interaction.guild
+        ? interaction.guild.members.cache.get(targetUser.id) ||
+          (await interaction.guild.members.fetch(targetUser.id).catch(() => null))
+        : null;
+
     const scriptRes = await evaluateBdfdScript(cmd.scriptCode || '', {
       username: interaction.user.username,
       userId: interaction.user.id,
@@ -307,6 +316,8 @@ async function handleCustomSlashCommand(interaction) {
       serverName: interaction.guild?.name || 'Sunucu',
       serverId: interaction.guildId,
       memberCount: interaction.guild?.memberCount || 0,
+      boostCount: interaction.guild?.premiumSubscriptionCount || 0,
+      roleCount: interaction.guild?.roles?.cache?.size || 0,
       channelName: interaction.channel?.name || 'kanal',
       channelId: interaction.channelId,
       authorAvatar: getAvatarUrl(interaction.user),
@@ -314,11 +325,21 @@ async function handleCustomSlashCommand(interaction) {
       serverIcon: getGuildIconUrl(interaction.guild),
       optionMap,
       memberRoleIds: interaction.member?.roles?.cache ? Array.from(interaction.member.roles.cache.keys()) : [],
+      targetRoleIds: targetMemberObj?.roles?.cache ? Array.from(targetMemberObj.roles.cache.keys()) : [],
+      memberPermissions: interaction.member?.permissions?.toArray?.() || [],
     });
 
+    scriptAborted = Boolean(scriptRes.aborted);
+    if (scriptAborted) effectiveSendDm = false;
     if (scriptRes.ephemeral) effectiveEphemeral = true;
-    if (scriptRes.sendDm) effectiveSendDm = true;
-    if (scriptRes.reactions?.length) extraReactions = scriptRes.reactions;
+    if (!scriptAborted && scriptRes.sendDm) effectiveSendDm = true;
+    if (!scriptAborted && scriptRes.reactions?.length) extraReactions = scriptRes.reactions;
+    if (!scriptAborted && Array.isArray(scriptRes.channelMessages)) {
+      scriptChannelMessages = scriptRes.channelMessages;
+    }
+    if (!scriptAborted && Array.isArray(scriptRes.dmMessages)) {
+      scriptDmMessages = scriptRes.dmMessages;
+    }
 
     // Script içi güvenli rol aksiyonları ($giveRole, $takeRole, $toggleRole)
     if (Array.isArray(scriptRes.roleActions) && scriptRes.roleActions.length > 0) {
@@ -354,12 +375,14 @@ async function handleCustomSlashCommand(interaction) {
     }
 
     const scriptHasEmbed =
+      !scriptAborted &&
       scriptRes.embed &&
       (scriptRes.embed.title ||
         scriptRes.embed.description ||
         scriptRes.embed.footer ||
         scriptRes.embed.image ||
         scriptRes.embed.thumbnail ||
+        scriptRes.embed.author?.name ||
         scriptRes.embed.fields?.length > 0);
 
     let scriptEmbed = null;
@@ -370,6 +393,13 @@ async function handleCustomSlashCommand(interaction) {
       if (scriptRes.embed.footer) scriptEmbed.setFooter({ text: scriptRes.embed.footer });
       if (scriptRes.embed.image) scriptEmbed.setImage(scriptRes.embed.image);
       if (scriptRes.embed.thumbnail) scriptEmbed.setThumbnail(scriptRes.embed.thumbnail);
+      if (scriptRes.embed.author?.name) {
+        scriptEmbed.setAuthor({
+          name: scriptRes.embed.author.name,
+          ...(scriptRes.embed.author.iconURL ? { iconURL: scriptRes.embed.author.iconURL } : {}),
+        });
+      }
+      if (scriptRes.embed.timestamp) scriptEmbed.setTimestamp();
       if (scriptRes.embed.fields?.length > 0) scriptEmbed.addFields(scriptRes.embed.fields);
     }
 
@@ -459,7 +489,7 @@ async function handleCustomSlashCommand(interaction) {
 
   await interaction.reply(replyPayload);
 
-  if (effectiveSendDm) {
+  if (effectiveSendDm && !scriptAborted) {
     const dmTarget = targetUser || interaction.user;
     if (dmTarget && !dmTarget.bot) {
       dmTarget
@@ -469,6 +499,33 @@ async function handleCustomSlashCommand(interaction) {
             : { content: dmText }
         )
         .catch(() => {});
+    }
+  }
+
+  if (!scriptAborted && scriptChannelMessages.length > 0 && interaction.guild) {
+    for (const cMsg of scriptChannelMessages.slice(0, 1)) {
+      try {
+        const ch = interaction.guild.channels.cache.get(cMsg.channelId);
+        if (ch && ch.guildId === interaction.guildId && ch.isTextBased()) {
+          await ch.send({
+            content: cMsg.content.slice(0, 2000),
+            allowedMentions: { parse: ['users'] },
+          }).catch(() => null);
+        }
+      } catch {}
+    }
+  }
+
+  if (!scriptAborted && scriptDmMessages.length > 0 && interaction.guild) {
+    for (const dMsg of scriptDmMessages.slice(0, 1)) {
+      try {
+        const gm =
+          interaction.guild.members.cache.get(dMsg.userId) ||
+          (await interaction.guild.members.fetch(dMsg.userId).catch(() => null));
+        if (gm?.user && !gm.user.bot) {
+          await gm.user.send({ content: dMsg.content.slice(0, 2000) }).catch(() => null);
+        }
+      } catch {}
     }
   }
 
@@ -641,6 +698,8 @@ async function runEventScriptAndSend({
       serverName: guild.name,
       serverId: guild.id,
       memberCount: guild.memberCount || 0,
+      boostCount: guild.premiumSubscriptionCount || 0,
+      roleCount: guild.roles?.cache?.size || 0,
       channelName: channel?.name || 'kanal',
       channelId: channel?.id || '',
       authorAvatar: getAvatarUrl(user),
@@ -648,7 +707,19 @@ async function runEventScriptAndSend({
       serverIcon: getGuildIconUrl(guild),
       optionMap,
       memberRoleIds: member?.roles?.cache ? Array.from(member.roles.cache.keys()) : [],
+      targetRoleIds: targetUser
+        ? Array.from(guild.members.cache.get(targetUser.id)?.roles?.cache?.keys?.() || [])
+        : [],
+      memberPermissions: member?.permissions?.toArray?.() || [],
     });
+    if (scriptRes.aborted) {
+      if (replyToMessage && scriptRes.content) {
+        await replyToMessage
+          .reply({ content: scriptRes.content, allowedMentions: { parse: ['users'] } })
+          .catch(() => null);
+      }
+      return;
+    }
     if (scriptRes.sendDm) sendDm = true;
     if (scriptRes.reactions?.length) reactions = scriptRes.reactions;
 
@@ -682,6 +753,7 @@ async function runEventScriptAndSend({
         scriptRes.embed.footer ||
         scriptRes.embed.image ||
         scriptRes.embed.thumbnail ||
+        scriptRes.embed.author?.name ||
         scriptRes.embed.fields?.length > 0);
     let embed = null;
     if (hasEmbed) {
@@ -691,6 +763,13 @@ async function runEventScriptAndSend({
       if (scriptRes.embed.footer) embed.setFooter({ text: scriptRes.embed.footer });
       if (scriptRes.embed.image) embed.setImage(scriptRes.embed.image);
       if (scriptRes.embed.thumbnail) embed.setThumbnail(scriptRes.embed.thumbnail);
+      if (scriptRes.embed.author?.name) {
+        embed.setAuthor({
+          name: scriptRes.embed.author.name,
+          ...(scriptRes.embed.author.iconURL ? { iconURL: scriptRes.embed.author.iconURL } : {}),
+        });
+      }
+      if (scriptRes.embed.timestamp) embed.setTimestamp();
       if (scriptRes.embed.fields?.length > 0) embed.addFields(scriptRes.embed.fields);
     }
     if (scriptRes.buttons?.length > 0) {

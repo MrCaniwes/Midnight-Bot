@@ -1,6 +1,6 @@
 const MAX_SCRIPT_LENGTH = 4000;
-const MAX_EVAL_STEPS = 60;
-const MAX_VAR_OPS = 10;
+const MAX_EVAL_STEPS = 100;
+const MAX_VAR_OPS = 15;
 
 let dbModule = null;
 function getVarStore(ctx) {
@@ -79,6 +79,10 @@ function replaceZeroArgTokens(text, ctx, flags) {
     flags.sendDm = true;
     out = out.replace(/\$dm\b/gi, '');
   }
+  if (/\$timestamp\b/i.test(out)) {
+    flags.embed.timestamp = true;
+    out = out.replace(/\$timestamp\b/gi, '');
+  }
 
   return out
     .replace(/\$username\b/gi, ctx.username || 'Kullanıcı')
@@ -90,6 +94,8 @@ function replaceZeroArgTokens(text, ctx, flags) {
     .replace(/\$serverName\b/gi, ctx.serverName || 'Sunucu')
     .replace(/\$serverID\b/gi, ctx.serverId || '')
     .replace(/\$memberCount\b/gi, String(ctx.memberCount || 0))
+    .replace(/\$boostCount\b/gi, String(ctx.boostCount || 0))
+    .replace(/\$roleCount\b/gi, String(ctx.roleCount || 0))
     .replace(/\$channelName\b/gi, ctx.channelName || 'kanal')
     .replace(/\$channelID\b/gi, ctx.channelId || '')
     .replace(/\$authorAvatar\b/gi, ctx.authorAvatar || '')
@@ -114,11 +120,17 @@ async function evaluateBdfdScript(rawScript, ctx = {}) {
       footer: '',
       image: '',
       thumbnail: '',
+      author: { name: '', iconURL: '' },
+      timestamp: false,
       fields: [],
     },
     buttons: [],
     reactions: [],
     roleActions: [],
+    channelMessages: [],
+    dmMessages: [],
+    aborted: false,
+    abortMessage: '',
     ephemeral: false,
     sendDm: false,
   };
@@ -130,6 +142,10 @@ async function evaluateBdfdScript(rawScript, ctx = {}) {
   text = replaceZeroArgTokens(text, ctx, result);
 
   const memberRoles = new Set(Array.isArray(ctx.memberRoleIds) ? ctx.memberRoleIds : []);
+  const targetRoles = new Set(Array.isArray(ctx.targetRoleIds) ? ctx.targetRoleIds : []);
+  const memberPerms = new Set(
+    (Array.isArray(ctx.memberPermissions) ? ctx.memberPermissions : []).map((p) => String(p).toLowerCase())
+  );
   const optionMap = ctx.optionMap && typeof ctx.optionMap === 'object' ? ctx.optionMap : {};
 
   // En içteki $[...] ifadesini bul ve adım sınırıyla yukarı doğru çöz
@@ -217,9 +233,69 @@ async function evaluateBdfdScript(rawScript, ctx = {}) {
         replacement = memberRoles.has(roleId) ? 'true' : 'false';
         break;
       }
+      case 'targethasrole': {
+        const roleId = String(args[0] || '').trim();
+        replacement = targetRoles.has(roleId) ? 'true' : 'false';
+        break;
+      }
+      case 'hasperm': {
+        const perm = String(args[0] || '').trim().toLowerCase();
+        replacement =
+          memberPerms.has('administrator') || (perm && memberPerms.has(perm)) ? 'true' : 'false';
+        break;
+      }
+      case 'checkcondition': {
+        replacement = evaluateCondition(args[0]) ? 'true' : 'false';
+        break;
+      }
+      case 'contains': {
+        const haystack = String(args[0] || '').toLocaleLowerCase('tr-TR');
+        const needle = String(args[1] || '').toLocaleLowerCase('tr-TR');
+        replacement = needle ? (haystack.includes(needle) ? 'true' : 'false') : 'false';
+        break;
+      }
+      case 'numberformat': {
+        const num = Number(args[0]);
+        replacement = Number.isFinite(num) ? num.toLocaleString('tr-TR') : '0';
+        break;
+      }
+      case 'onlyif': {
+        if (!evaluateCondition(args[0])) {
+          result.aborted = true;
+          result.abortMessage = String(args.slice(1).join(';') || '').trim() || 'Koşul sağlanmadı.';
+        }
+        break;
+      }
+      case 'onlyperms': {
+        const reqPerm = String(args[0] || '').trim().toLowerCase();
+        const hasAccess = memberPerms.has('administrator') || (reqPerm && memberPerms.has(reqPerm));
+        if (!hasAccess) {
+          result.aborted = true;
+          result.abortMessage =
+            String(args.slice(1).join(';') || '').trim() || 'Bu komutu kullanmak için yeterli yetkiniz yok.';
+        }
+        break;
+      }
+      case 'onlyroles': {
+        const reqRoleId = String(args[0] || '').trim();
+        if (!reqRoleId || !memberRoles.has(reqRoleId)) {
+          result.aborted = true;
+          result.abortMessage =
+            String(args.slice(1).join(';') || '').trim() || 'Bu komutu kullanmak için gerekli role sahip değilsiniz.';
+        }
+        break;
+      }
       case 'if': {
         const cond = evaluateCondition(args[0]);
         replacement = cond ? String(args[1] ?? '') : String(args[2] ?? '');
+        break;
+      }
+      case 'author': {
+        const name = String(args[0] || '').trim().slice(0, 256);
+        const iconURL = sanitizeHttpsUrl(args[1]);
+        if (name) {
+          result.embed.author = { name, iconURL };
+        }
         break;
       }
       case 'title': {
@@ -328,6 +404,26 @@ async function evaluateBdfdScript(rawScript, ctx = {}) {
         }
         break;
       }
+      case 'subuservar': {
+        if (varOps < MAX_VAR_OPS && typeof store.addCustomVar === 'function' && ctx.serverId) {
+          varOps++;
+          const uid = String(args[2] || ctx.userId || '').trim();
+          const delta = -(Math.abs(Number(args[1]) || 1));
+          replacement = await store.addCustomVar(ctx.serverId, 'USER', uid, args[0], delta);
+        } else {
+          replacement = '0';
+        }
+        break;
+      }
+      case 'resetuservar': {
+        if (varOps < MAX_VAR_OPS && typeof store.setCustomVar === 'function' && ctx.serverId) {
+          varOps++;
+          const uid = String(args[1] || ctx.userId || '').trim();
+          await store.setCustomVar(ctx.serverId, 'USER', uid, args[0], '0');
+        }
+        replacement = '0';
+        break;
+      }
       case 'getservervar': {
         if (varOps < MAX_VAR_OPS && typeof store.getCustomVar === 'function' && ctx.serverId) {
           varOps++;
@@ -353,6 +449,32 @@ async function evaluateBdfdScript(rawScript, ctx = {}) {
         }
         break;
       }
+      case 'subservervar': {
+        if (varOps < MAX_VAR_OPS && typeof store.addCustomVar === 'function' && ctx.serverId) {
+          varOps++;
+          const delta = -(Math.abs(Number(args[1]) || 1));
+          replacement = await store.addCustomVar(ctx.serverId, 'SERVER', '', args[0], delta);
+        } else {
+          replacement = '0';
+        }
+        break;
+      }
+      case 'sendchannel': {
+        const channelId = String(args[0] || '').trim();
+        const msgContent = neutralizeMentions(args.slice(1).join(';') || '').trim().slice(0, 2000);
+        if (/^\d{17,20}$/.test(channelId) && msgContent && result.channelMessages.length < 1) {
+          result.channelMessages.push({ channelId, content: msgContent });
+        }
+        break;
+      }
+      case 'dmuser': {
+        const targetUid = String(args[0] || '').trim();
+        const dmContent = neutralizeMentions(args.slice(1).join(';') || '').trim().slice(0, 2000);
+        if (/^\d{17,20}$/.test(targetUid) && dmContent && result.dmMessages.length < 1) {
+          result.dmMessages.push({ userId: targetUid, content: dmContent });
+        }
+        break;
+      }
       case 'topuservar': {
         if (varOps < MAX_VAR_OPS && typeof store.getTopCustomUserVars === 'function' && ctx.serverId) {
           varOps++;
@@ -371,7 +493,31 @@ async function evaluateBdfdScript(rawScript, ctx = {}) {
       }
     }
 
+    if (result.aborted) break;
+
     text = text.slice(0, match.index) + replacement + text.slice(match.index + match[0].length);
+  }
+
+  if (result.aborted) {
+    result.embed = {
+      title: '',
+      description: '',
+      color: '',
+      footer: '',
+      image: '',
+      thumbnail: '',
+      author: { name: '', iconURL: '' },
+      timestamp: false,
+      fields: [],
+    };
+    result.roleActions = [];
+    result.channelMessages = [];
+    result.dmMessages = [];
+    result.reactions = [];
+    result.buttons = [];
+    result.content = neutralizeMentions(result.abortMessage).slice(0, 1000) || 'Koşul sağlanmadı.';
+    result.ephemeral = true;
+    return result;
   }
 
   // Değerlendirme sonrası $token veya $ephemeral/$dm kalmışsa tekrar temizle
@@ -385,6 +531,7 @@ async function evaluateBdfdScript(rawScript, ctx = {}) {
   if (result.embed.title) result.embed.title = neutralizeMentions(result.embed.title);
   if (result.embed.description) result.embed.description = neutralizeMentions(result.embed.description);
   if (result.embed.footer) result.embed.footer = neutralizeMentions(result.embed.footer);
+  if (result.embed.author?.name) result.embed.author.name = neutralizeMentions(result.embed.author.name);
   result.embed.fields = result.embed.fields.map((f) => ({
     name: neutralizeMentions(f.name),
     value: neutralizeMentions(f.value),

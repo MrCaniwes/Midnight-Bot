@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useParams } from 'next/navigation';
 import {
   Terminal,
@@ -23,6 +23,9 @@ import {
   MessageSquare,
   Database,
   RefreshCw,
+  BookOpen,
+  Search,
+  X,
 } from 'lucide-react';
 
 const BDFD_TEMPLATES = [
@@ -75,29 +78,123 @@ $title[🏷️ Rol Güncellendi]
 $color[#F59E0B]
 $description[$mention rol durumun başarıyla güncellendi!]`,
   },
+  {
+    label: '⚠️ Uyarı Sistemi',
+    code: `$onlyPerms[ManageMessages;⛔ Bu komutu yalnızca Mesajları Yönet yetkisine sahip yetkililer kullanabilir.]
+$onlyIf[$targetID!=$authorID;⛔ Kendini uyaramazsın.]
+$title[⚠️ Kullanıcı Uyarıldı]
+$color[#F59E0B]
+$thumbnail[$targetAvatar]
+$setUserVar[son_sebep;$arg[sebep];$targetID]
+$description[$targetMention, $mention tarafından uyarıldı.]
+$addField[Sebep;$arg[sebep];false]
+$addField[Toplam Uyarı;$addUserVar[uyari;1;$targetID];true]
+$footer[$serverName • $date $time]
+$timestamp`,
+  },
 ];
 
-const BDFD_SNIPPETS = [
-  '$title[Başlık]',
-  '$description[Açıklama $mention]',
-  '$color[#5865F2]',
-  '$footer[$serverName]',
-  '$addField[Alan;Değer;true]',
-  '$getUserVar[abonesayisi]',
-  '$addUserVar[abonesayisi;1;$authorID]',
-  '$getServerVar[sayac]',
-  '$addServerVar[sayac;1]',
-  '$topUserVar[abonesayisi;5]',
-  '$giveRole[ROL_ID;$targetID]',
-  '$random[1;100]',
-  '$randomText[Seçenek 1;Seçenek 2]',
-  '$if[a==b;Doğru;Yanlış]',
-  '$arg[secenek1]',
-  '$addButton[Site;https://example.com]',
-  '$addReactions[👍;👎]',
-  '$thumbnail[$authorAvatar]',
-  '$thumbnail[$targetAvatar]',
-  '$ephemeral',
+const BDFD_CATEGORIES = [
+  {
+    id: 'embed',
+    label: 'Embed',
+    items: [
+      { code: '$title[Başlık]', desc: 'Embed kartına başlık ekler' },
+      { code: '$description[Metin]', desc: 'Embed kartı ana açıklamasını ayarlar' },
+      { code: '$color[#5865F2]', desc: 'Embed kenar rengini hex koduyla belirler' },
+      { code: '$footer[Alt bilgi]', desc: 'Embed kartının altına yazı ekler' },
+      { code: '$author[İsim;$authorAvatar]', desc: 'Embed üst yazar alanını ayarlar' },
+      { code: '$thumbnail[$targetAvatar]', desc: 'Sağ üst küçük görsel URL ekler' },
+      { code: '$image[https://...]', desc: 'Alt kısma büyük görsel URL ekler' },
+      { code: '$addField[Alan;Değer;true]', desc: 'Embed içine yeni alan (satır içi/dolu) ekler' },
+      { code: '$timestamp', desc: 'Embed altına güncel zaman damgası ekler' },
+    ],
+  },
+  {
+    id: 'user',
+    label: 'Kullanıcı & Sunucu',
+    items: [
+      { code: '$mention', desc: 'Komutu kullanan kişiyi etiketler' },
+      { code: '$username', desc: 'Komutu kullananın kullanıcı adı' },
+      { code: '$authorID', desc: 'Komutu kullananın Discord ID bilgisi' },
+      { code: '$targetMention', desc: 'Parametrede seçilen üyeyi etiketler' },
+      { code: '$targetName', desc: 'Seçilen üyenin kullanıcı adı' },
+      { code: '$targetID', desc: 'Seçilen üyenin Discord ID bilgisi' },
+      { code: '$authorAvatar', desc: 'Komutu kullananın profil resmi URL' },
+      { code: '$targetAvatar', desc: 'Seçilen üyenin profil resmi URL' },
+      { code: '$serverName', desc: 'Bulunulan sunucunun adı' },
+      { code: '$memberCount', desc: 'Sunucudaki toplam üye sayısı' },
+      { code: '$boostCount', desc: 'Sunucunun toplam boost sayısı' },
+      { code: '$channelName', desc: 'Komutun kullanıldığı kanal adı' },
+      { code: '$date', desc: 'Güncel tarih (GG.AA.YYYY)' },
+      { code: '$time', desc: 'Güncel saat (SS:DD)' },
+    ],
+  },
+  {
+    id: 'vars',
+    label: 'Değişkenler',
+    items: [
+      { code: '$getUserVar[isim;$targetID]', desc: 'Üyenin değişken değerini okur' },
+      { code: '$setUserVar[isim;deger;$targetID]', desc: 'Üyeye özel sayı veya metin kaydeder' },
+      { code: '$addUserVar[isim;1;$targetID]', desc: 'Üyenin sayısal değişkenini artırır' },
+      { code: '$subUserVar[isim;1;$targetID]', desc: 'Üyenin sayısal değişkenini azaltır' },
+      { code: '$resetUserVar[isim;$targetID]', desc: 'Üyenin değişkenini 0 olarak sıfırlar' },
+      { code: '$topUserVar[isim;5]', desc: 'Değişkeni en yüksek ilk N üyeyi listeler' },
+      { code: '$getServerVar[isim]', desc: 'Sunucu genelindeki değişkeni okur' },
+      { code: '$setServerVar[isim;deger]', desc: 'Sunucu genelinde değişken kaydeder' },
+      { code: '$addServerVar[isim;1]', desc: 'Sunucu genelindeki sayacı artırır' },
+      { code: '$subServerVar[isim;1]', desc: 'Sunucu genelindeki sayacı azaltır' },
+    ],
+  },
+  {
+    id: 'logic',
+    label: 'Koşul & Yetki',
+    items: [
+      { code: '$onlyIf[a==b;⛔ Hata mesajı]', desc: 'Koşul sağlanmazsa durdurur ve gizli hata gösterir' },
+      { code: '$onlyPerms[ManageMessages;⛔ Yetkin yok]', desc: 'Yetki yoksa scripti durdurur ve hata gösterir' },
+      { code: '$onlyRoles[ROL_ID;⛔ Rolün yok]', desc: 'Belirtilen rol yoksa scripti durdurur' },
+      { code: '$if[a==b;Doğru;Yanlış]', desc: 'Koşula göre iki metinden birini seçer' },
+      { code: '$hasRole[ROL_ID]', desc: 'Kullanan kişide rol varsa true döner' },
+      { code: '$targetHasRole[ROL_ID]', desc: 'Seçilen üyede rol varsa true döner' },
+      { code: '$hasPerm[ManageMessages]', desc: 'Kullanan kişide yetki varsa true döner' },
+      { code: '$contains[metin;aranan]', desc: 'Metin aranan kelimeyi içeriyorsa true döner' },
+      { code: '$checkCondition[a>=b]', desc: 'Koşul doğruluk sonucunu true/false döndürür' },
+    ],
+  },
+  {
+    id: 'math',
+    label: 'Matematik & Metin',
+    items: [
+      { code: '$random[1;100]', desc: 'İki sayı arasında rastgele tam sayı üretir' },
+      { code: '$randomText[A;B;C]', desc: 'Seçeneklerden rastgele birini seçer' },
+      { code: '$sum[a;b]', desc: 'Girilen sayıları toplar' },
+      { code: '$sub[a;b]', desc: 'İlk sayıdan ikincisini çıkarır' },
+      { code: '$multi[a;b]', desc: 'İki sayıyı çarpar' },
+      { code: '$divide[a;b]', desc: 'İlk sayıyı ikincisine böler' },
+      { code: '$round[3.6]', desc: 'Ondalıklı sayıyı en yakın tam sayıya yuvarlar' },
+      { code: '$numberFormat[12500]', desc: 'Sayıyı binlik ayraçlı formatlar (12.500)' },
+      { code: '$toUpperCase[metin]', desc: 'Metni tamamen BÜYÜK HARFE çevirir' },
+      { code: '$toLowerCase[METİN]', desc: 'Metni tamamen küçük harfe çevirir' },
+      { code: '$replaceText[metin;eski;yeni]', desc: 'Metin içindeki kelimeyi değiştirir' },
+      { code: '$charCount[metin]', desc: 'Metnin karakter uzunluğunu verir' },
+    ],
+  },
+  {
+    id: 'actions',
+    label: 'Aksiyonlar',
+    items: [
+      { code: '$giveRole[ROL_ID;$targetID]', desc: 'Üyeye güvenli şekilde rol verir' },
+      { code: '$takeRole[ROL_ID;$targetID]', desc: 'Üyeden güvenli şekilde rol alır' },
+      { code: '$toggleRole[ROL_ID]', desc: 'Rol varsa alır, yoksa verir' },
+      { code: '$sendChannel[$channelID;Mesaj]', desc: 'Belirtilen kanala ek mesaj gönderir' },
+      { code: '$dmUser[$targetID;Mesaj]', desc: 'Belirtilen sunucu üyesine DM gönderir' },
+      { code: '$addButton[Site;https://example.com]', desc: 'Mesajın altına link butonu ekler' },
+      { code: '$addReactions[👍;👎]', desc: 'Gönderilen mesaja otomatik tepki ekler' },
+      { code: '$arg[parametre]', desc: 'Slash komuttan girilen parametre değerini alır' },
+      { code: '$ephemeral', desc: 'Yanıtı yalnızca komutu kullanan kişiye gösterir' },
+      { code: '$dm', desc: 'Yanıtın bir kopyasını DM olarak da gönderir' },
+    ],
+  },
 ];
 
 function createEmptyCommand() {
@@ -154,6 +251,35 @@ export default function CustomCommandsPage() {
   const [newVar, setNewVar] = useState({ scope: 'SERVER', targetId: '', varKey: '', value: '0' });
   const [successMsg, setSuccessMsg] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
+  const [guideOpen, setGuideOpen] = useState(false);
+  const [guideCategory, setGuideCategory] = useState('embed');
+  const [guideSearch, setGuideSearch] = useState('');
+  const scriptTextareaRef = useRef(null);
+
+  const insertScriptAtCursor = (snippet) => {
+    const el = scriptTextareaRef.current;
+    const prev = current.scriptCode || '';
+    if (el && typeof el.selectionStart === 'number') {
+      const start = el.selectionStart;
+      const end = el.selectionEnd;
+      const prefix = prev.slice(0, start);
+      const suffix = prev.slice(end);
+      const needsNewline = prefix.length > 0 && !prefix.endsWith('\n') && start === end;
+      const insertion = (needsNewline ? '\n' : '') + snippet;
+      const nextCode = (prefix + insertion + suffix).slice(0, 4000);
+      updateCurrent({ scriptCode: nextCode });
+      requestAnimationFrame(() => {
+        if (scriptTextareaRef.current) {
+          const nextPos = Math.min(nextCode.length, prefix.length + insertion.length);
+          scriptTextareaRef.current.focus();
+          scriptTextareaRef.current.setSelectionRange(nextPos, nextPos);
+        }
+      });
+    } else {
+      const nextCode = (prev + (prev ? '\n' : '') + snippet).slice(0, 4000);
+      updateCurrent({ scriptCode: nextCode });
+    }
+  };
 
   const loadGuildVars = async () => {
     if (!guildId) return;
@@ -714,49 +840,125 @@ export default function CustomCommandsPage() {
                   </div>
 
                   {current.messageType === 'SCRIPT' && (
-                    <div className="space-y-2 p-3 rounded-xl bg-[#161618] border border-white/[0.06]">
+                    <div className="space-y-2.5 p-3 rounded-xl bg-[#161618] border border-white/[0.06]">
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <Code2 className="w-3.5 h-3.5 text-emerald-400" />
-                          <span className="text-[11px] font-semibold text-zinc-200 mr-1">Şablonlar:</span>
-                          {BDFD_TEMPLATES.map((tpl) => (
-                            <button
-                              key={tpl.label}
-                              type="button"
-                              onClick={() => updateCurrent({ scriptCode: tpl.code })}
-                              className="px-2 py-0.5 rounded-md bg-[#111113] hover:bg-[#222226] border border-white/[0.08] text-[11px] text-zinc-200 cursor-pointer"
+                        <div className="flex flex-wrap items-center gap-2">
+                          <div className="flex items-center gap-1.5">
+                            <Code2 className="w-3.5 h-3.5 text-emerald-400" />
+                            <select
+                              value=""
+                              onChange={(e) => {
+                                const tpl = BDFD_TEMPLATES.find((t) => t.label === e.target.value);
+                                if (tpl) updateCurrent({ scriptCode: tpl.code });
+                              }}
+                              className="px-2.5 py-1 rounded-lg bg-[#111113] hover:bg-[#1b1b1e] border border-white/[0.08] text-[11px] text-zinc-200 outline-none cursor-pointer"
                             >
-                              {tpl.label}
-                            </button>
-                          ))}
+                              <option value="" disabled>
+                                Şablon Yükle...
+                              </option>
+                              {BDFD_TEMPLATES.map((tpl) => (
+                                <option key={tpl.label} value={tpl.label}>
+                                  {tpl.label}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+
+                          <button
+                            type="button"
+                            onClick={() => setGuideOpen((v) => !v)}
+                            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-medium transition-colors cursor-pointer ${
+                              guideOpen
+                                ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
+                                : 'bg-[#111113] hover:bg-[#1b1b1e] text-zinc-300 border-white/[0.08]'
+                            }`}
+                          >
+                            <BookOpen className="w-3.5 h-3.5" />
+                            <span>Fonksiyon Rehberi</span>
+                          </button>
                         </div>
+
                         <span className="text-[10px] font-mono text-zinc-400">
                           {(current.scriptCode || '').length} / 4000
                         </span>
                       </div>
 
-                      <div className="flex items-center gap-1 overflow-x-auto subtle-scroll pb-1">
-                        {BDFD_SNIPPETS.map((sn) => (
-                          <button
-                            key={sn}
-                            type="button"
-                            onClick={() =>
-                              updateCurrent({
-                                scriptCode: ((current.scriptCode || '') + (current.scriptCode ? '\n' : '') + sn).slice(
-                                  0,
-                                  4000
-                                ),
-                              })
-                            }
-                            className="shrink-0 px-2 py-0.5 rounded bg-white/[0.04] hover:bg-white/[0.09] border border-white/[0.06] text-[10px] font-mono text-zinc-300 cursor-pointer"
-                          >
-                            {sn}
-                          </button>
-                        ))}
-                      </div>
+                      {guideOpen && (
+                        <div className="rounded-xl bg-[#111113] border border-white/[0.08] p-3 space-y-2.5">
+                          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                            <div className="relative flex-1">
+                              <Search className="w-3.5 h-3.5 absolute left-2.5 top-2 text-zinc-500" />
+                              <input
+                                type="text"
+                                value={guideSearch}
+                                onChange={(e) => setGuideSearch(e.target.value)}
+                                placeholder="Fonksiyon veya açıklama ara..."
+                                className="w-full pl-8 pr-3 py-1.5 rounded-lg bg-[#161618] border border-white/[0.06] focus:border-white/20 text-[11px] text-zinc-100 placeholder-zinc-500 outline-none"
+                              />
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => setGuideOpen(false)}
+                              className="self-end sm:self-auto p-1.5 rounded-lg text-zinc-500 hover:text-zinc-200 hover:bg-white/[0.05] cursor-pointer"
+                              title="Rehberi Kapat"
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+
+                          {!guideSearch.trim() && (
+                            <div className="flex flex-wrap items-center gap-1">
+                              {BDFD_CATEGORIES.map((cat) => (
+                                <button
+                                  key={cat.id}
+                                  type="button"
+                                  onClick={() => setGuideCategory(cat.id)}
+                                  className={`px-2.5 py-1 rounded-md text-[11px] font-medium transition-colors cursor-pointer ${
+                                    guideCategory === cat.id
+                                      ? 'bg-zinc-100 text-zinc-950'
+                                      : 'bg-[#161618] text-zinc-400 hover:text-zinc-200 border border-white/[0.06]'
+                                  }`}
+                                >
+                                  {cat.label}
+                                </button>
+                              ))}
+                            </div>
+                          )}
+
+                          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-1.5 max-h-56 overflow-y-auto subtle-scroll pr-1">
+                            {(guideSearch.trim()
+                              ? BDFD_CATEGORIES.flatMap((cat) =>
+                                  cat.items.filter((it) => {
+                                    const q = guideSearch.toLowerCase();
+                                    return (
+                                      it.code.toLowerCase().includes(q) ||
+                                      it.desc.toLowerCase().includes(q)
+                                    );
+                                  })
+                                )
+                              : BDFD_CATEGORIES.find((c) => c.id === guideCategory)?.items || []
+                            ).map((item) => (
+                              <button
+                                key={item.code}
+                                type="button"
+                                onClick={() => insertScriptAtCursor(item.code)}
+                                className="text-left p-2 rounded-lg bg-[#161618] hover:bg-[#1d1d20] border border-white/[0.06] hover:border-emerald-500/30 transition-colors cursor-pointer space-y-0.5"
+                              >
+                                <div className="text-[11px] font-mono text-emerald-300 truncate">
+                                  {item.code}
+                                </div>
+                                <div className="text-[10px] text-zinc-400 leading-snug line-clamp-2">
+                                  {item.desc}
+                                </div>
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      )}
 
                       <textarea
-                        rows={7}
+                        ref={scriptTextareaRef}
+                        rows={8}
                         spellCheck={false}
                         value={current.scriptCode || ''}
                         onChange={(e) => updateCurrent({ scriptCode: e.target.value.slice(0, 4000) })}
