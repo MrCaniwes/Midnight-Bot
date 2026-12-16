@@ -48,6 +48,30 @@ function getDefaultSettings(guildId) {
     leaveButtonEmoji: '👋',
     leaveButtonStyle: 'SECONDARY',
     leaveButtonUrl: 'https://mrcaniwes.store',
+    welcomeImageConfig: {
+      bgColor: '#0B0709',
+      accentColor: '#10B981',
+      bgImageUrl: '',
+      overlayOpacity: 0.45,
+      showArcs: true,
+      borderRadius: 24,
+      avatar: { enabled: true, x: 450, y: 112, size: 116, borderColor: '#10B981', borderWidth: 3, glow: true },
+      username: { enabled: true, x: 450, y: 224, fontSize: 42, color: '#FFFFFF', align: 'middle' },
+      subtitle: { enabled: true, text: '<kullanıcıadı> sunucuya katıldı!', x: 450, y: 266, fontSize: 20, color: '#A1A1AA', align: 'middle' },
+      serverInfo: { enabled: true, showServerName: true, showMemberCount: true, memberLabel: 'Üye', x: 450, y: 344, fontSize: 16, color: '#E4E4E7', showPill: true },
+    },
+    leaveImageConfig: {
+      bgColor: '#0B0709',
+      accentColor: '#EF4444',
+      bgImageUrl: '',
+      overlayOpacity: 0.45,
+      showArcs: true,
+      borderRadius: 24,
+      avatar: { enabled: true, x: 450, y: 112, size: 116, borderColor: '#EF4444', borderWidth: 3, glow: true },
+      username: { enabled: true, x: 450, y: 224, fontSize: 42, color: '#FFFFFF', align: 'middle' },
+      subtitle: { enabled: true, text: '<kullanıcıadı> sunucudan ayrıldı.', x: 450, y: 266, fontSize: 20, color: '#A1A1AA', align: 'middle' },
+      serverInfo: { enabled: true, showServerName: true, showMemberCount: true, memberLabel: 'Kalan Üye', x: 450, y: 344, fontSize: 16, color: '#E4E4E7', showPill: true },
+    },
   };
 }
 

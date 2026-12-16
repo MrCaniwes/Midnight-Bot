@@ -15,7 +15,81 @@ import {
   Link as LinkIcon,
   MousePointerClick,
   RefreshCw,
+  Image as ImageIcon,
+  RotateCcw,
+  Move,
 } from 'lucide-react';
+
+const CARD_WIDTH = 900;
+const CARD_HEIGHT = 400;
+
+const DEFAULT_WELCOME_IMAGE_CONFIG = {
+  bgColor: '#0B0709',
+  accentColor: '#10B981',
+  bgImageUrl: '',
+  overlayOpacity: 0.45,
+  showArcs: true,
+  borderRadius: 24,
+  avatar: { enabled: true, x: 450, y: 112, size: 116, borderColor: '#10B981', borderWidth: 3, glow: true },
+  username: { enabled: true, x: 450, y: 224, fontSize: 42, color: '#FFFFFF', align: 'middle' },
+  subtitle: { enabled: true, text: '<kullanıcıadı> sunucuya katıldı!', x: 450, y: 266, fontSize: 20, color: '#A1A1AA', align: 'middle' },
+  serverInfo: { enabled: true, showServerName: true, showMemberCount: true, memberLabel: 'Üye', x: 450, y: 344, fontSize: 16, color: '#E4E4E7', showPill: true },
+};
+
+const DEFAULT_LEAVE_IMAGE_CONFIG = {
+  bgColor: '#0B0709',
+  accentColor: '#EF4444',
+  bgImageUrl: '',
+  overlayOpacity: 0.45,
+  showArcs: true,
+  borderRadius: 24,
+  avatar: { enabled: true, x: 450, y: 112, size: 116, borderColor: '#EF4444', borderWidth: 3, glow: true },
+  username: { enabled: true, x: 450, y: 224, fontSize: 42, color: '#FFFFFF', align: 'middle' },
+  subtitle: { enabled: true, text: '<kullanıcıadı> sunucudan ayrıldı.', x: 450, y: 266, fontSize: 20, color: '#A1A1AA', align: 'middle' },
+  serverInfo: { enabled: true, showServerName: true, showMemberCount: true, memberLabel: 'Kalan Üye', x: 450, y: 344, fontSize: 16, color: '#E4E4E7', showPill: true },
+};
+
+function mergeImageConfig(raw, isLeave = false) {
+  const base = isLeave ? DEFAULT_LEAVE_IMAGE_CONFIG : DEFAULT_WELCOME_IMAGE_CONFIG;
+  const src = raw && typeof raw === 'object' ? raw : {};
+  return {
+    ...base,
+    ...src,
+    avatar: { ...base.avatar, ...(src.avatar || {}) },
+    username: { ...base.username, ...(src.username || {}) },
+    subtitle: { ...base.subtitle, ...(src.subtitle || {}) },
+    serverInfo: { ...base.serverInfo, ...(src.serverInfo || {}) },
+  };
+}
+
+function PixelCoordControl({ label, value, max, onChange }) {
+  return (
+    <div>
+      <div className="flex items-center justify-between mb-1">
+        <span className="text-[11px] font-medium text-zinc-400">{label}</span>
+        <span className="text-[11px] font-mono text-zinc-200">{value}px</span>
+      </div>
+      <div className="flex items-center gap-2">
+        <input
+          type="range"
+          min={0}
+          max={max}
+          value={value}
+          onChange={(e) => onChange(Math.max(0, Math.min(max, Math.round(Number(e.target.value) || 0))))}
+          className="flex-1 accent-emerald-500 cursor-pointer"
+        />
+        <input
+          type="number"
+          min={0}
+          max={max}
+          value={value}
+          onChange={(e) => onChange(Math.max(0, Math.min(max, Math.round(Number(e.target.value) || 0))))}
+          className="w-16 px-2 py-1 rounded-lg bg-[#161618] border border-white/[0.08] text-[11px] font-mono text-zinc-100 outline-none text-center"
+        />
+      </div>
+    </div>
+  );
+}
 
 const PRESET_COLORS = [
   { name: 'Discord Blurple', hex: '#5865F2' },
@@ -161,13 +235,18 @@ export default function WelcomeConfigPage() {
     leaveButtonEmoji: '👋',
     leaveButtonStyle: 'SECONDARY',
     leaveButtonUrl: 'https://mrcaniwes.store',
+    welcomeImageConfig: DEFAULT_WELCOME_IMAGE_CONFIG,
+    leaveImageConfig: DEFAULT_LEAVE_IMAGE_CONFIG,
   });
 
   const [saving, setSaving] = useState(false);
   const [saveStatus, setSaveStatus] = useState(null);
   const [copiedTag, setCopiedTag] = useState(null);
+  const [imageLayer, setImageLayer] = useState('avatar'); // 'bg' | 'avatar' | 'username' | 'subtitle' | 'serverInfo'
+  const [dragInfo, setDragInfo] = useState(null);
 
   const containerTextareaRef = useRef(null);
+  const previewSvgRef = useRef(null);
 
   useEffect(() => {
     async function loadData() {
@@ -201,6 +280,8 @@ export default function WelcomeConfigPage() {
               leaveContainerText: wData.settings.leaveContainerText || prev.leaveContainerText,
               leaveContainerSubText: wData.settings.leaveContainerSubText || prev.leaveContainerSubText,
               leaveOutsideText: wData.settings.leaveOutsideText ?? prev.leaveOutsideText,
+              welcomeImageConfig: mergeImageConfig(wData.settings.welcomeImageConfig, false),
+              leaveImageConfig: mergeImageConfig(wData.settings.leaveImageConfig, true),
             }));
           }
         }
@@ -269,6 +350,78 @@ export default function WelcomeConfigPage() {
   const updateCurrent = (keyPrefix, value) => {
     const fullKey = isWelcome ? `welcome${keyPrefix}` : `leave${keyPrefix}`;
     setSettings((prev) => ({ ...prev, [fullKey]: value }));
+  };
+
+  const currentImageConfig = mergeImageConfig(
+    isWelcome ? settings.welcomeImageConfig : settings.leaveImageConfig,
+    !isWelcome
+  );
+
+  const updateImageConfig = (updater) => {
+    const key = isWelcome ? 'welcomeImageConfig' : 'leaveImageConfig';
+    setSettings((prev) => {
+      const current = mergeImageConfig(prev[key], !isWelcome);
+      const next = typeof updater === 'function' ? updater(current) : { ...current, ...updater };
+      return { ...prev, [key]: next };
+    });
+  };
+
+  const updateImageLayer = (layerKey, patch) => {
+    updateImageConfig((cur) => ({
+      ...cur,
+      [layerKey]: { ...cur[layerKey], ...patch },
+    }));
+  };
+
+  useEffect(() => {
+    if (!dragInfo) return;
+    const handlePointerMove = (e) => {
+      const svg = previewSvgRef.current;
+      if (!svg) return;
+      const rect = svg.getBoundingClientRect();
+      if (!rect.width || !rect.height) return;
+      const svgX = ((e.clientX - rect.left) / rect.width) * CARD_WIDTH;
+      const svgY = ((e.clientY - rect.top) / rect.height) * CARD_HEIGHT;
+      const nx = Math.max(0, Math.min(CARD_WIDTH, Math.round(svgX - dragInfo.offsetX)));
+      const ny = Math.max(0, Math.min(CARD_HEIGHT, Math.round(svgY - dragInfo.offsetY)));
+      const cfgKey = dragInfo.isWelcome ? 'welcomeImageConfig' : 'leaveImageConfig';
+      setSettings((prev) => {
+        const cur = mergeImageConfig(prev[cfgKey], !dragInfo.isWelcome);
+        return {
+          ...prev,
+          [cfgKey]: {
+            ...cur,
+            [dragInfo.layer]: { ...cur[dragInfo.layer], x: nx, y: ny },
+          },
+        };
+      });
+    };
+    const handlePointerUp = () => setDragInfo(null);
+    window.addEventListener('pointermove', handlePointerMove);
+    window.addEventListener('pointerup', handlePointerUp);
+    return () => {
+      window.removeEventListener('pointermove', handlePointerMove);
+      window.removeEventListener('pointerup', handlePointerUp);
+    };
+  }, [dragInfo]);
+
+  const startLayerDrag = (e, layerKey) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setImageLayer(layerKey);
+    const svg = previewSvgRef.current;
+    if (!svg) return;
+    const rect = svg.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+    const svgX = ((e.clientX - rect.left) / rect.width) * CARD_WIDTH;
+    const svgY = ((e.clientY - rect.top) / rect.height) * CARD_HEIGHT;
+    const layerData = currentImageConfig[layerKey] || { x: 450, y: 200 };
+    setDragInfo({
+      layer: layerKey,
+      isWelcome,
+      offsetX: svgX - (layerData.x || 0),
+      offsetY: svgY - (layerData.y || 0),
+    });
   };
 
   const handleInsertSeparator = () => {
@@ -520,11 +673,12 @@ export default function WelcomeConfigPage() {
 
                     <div>
                       <label className={LABEL_CLASS}>Mesaj Formatı</label>
-                      <div className="grid grid-cols-3 gap-1 bg-[#161618] p-1 rounded-xl border border-white/[0.08] text-xs font-medium">
+                      <div className="grid grid-cols-4 gap-1 bg-[#161618] p-1 rounded-xl border border-white/[0.08] text-xs font-medium">
                         {[
                           { id: 'NORMAL', label: 'Normal' },
                           { id: 'EMBED', label: 'Embed' },
                           { id: 'CONTAINER', label: 'V2 Kutu' },
+                          { id: 'IMAGE', label: 'Resimli' },
                         ].map((fmt) => (
                           <button
                             key={fmt.id}
@@ -675,6 +829,441 @@ export default function WelcomeConfigPage() {
                       </div>
                     </div>
                   )}
+
+                  {/* IMAGE FORMAT (PİKSEL PİKSEL TASARIMCI) */}
+                  {currentMessageType === 'IMAGE' && (
+                    <div className="space-y-4">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex flex-wrap items-center gap-1 bg-[#161618] p-1 rounded-xl border border-white/[0.08] text-[11px] font-medium">
+                          {[
+                            { id: 'bg', label: 'Arka Plan' },
+                            { id: 'avatar', label: 'Avatar (PP)' },
+                            { id: 'username', label: 'İsim' },
+                            { id: 'subtitle', label: 'Alt Yazı' },
+                            { id: 'serverInfo', label: 'Sunucu & Üye' },
+                          ].map((l) => (
+                            <button
+                              key={l.id}
+                              type="button"
+                              onClick={() => setImageLayer(l.id)}
+                              className={`px-2.5 py-1.5 rounded-lg transition-colors cursor-pointer ${
+                                imageLayer === l.id
+                                  ? 'bg-[#242429] text-white border border-white/[0.08]'
+                                  : 'text-zinc-400 hover:text-zinc-200 border border-transparent'
+                              }`}
+                            >
+                              {l.label}
+                            </button>
+                          ))}
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updateImageConfig(
+                              isWelcome ? DEFAULT_WELCOME_IMAGE_CONFIG : DEFAULT_LEAVE_IMAGE_CONFIG
+                            )
+                          }
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#161618] hover:bg-[#1f1f23] border border-white/[0.08] text-[11px] text-zinc-300 transition-colors cursor-pointer"
+                        >
+                          <RotateCcw className="w-3 h-3" />
+                          <span>Varsayılana Sıfırla</span>
+                        </button>
+                      </div>
+
+                      {imageLayer === 'bg' && (
+                        <div className="space-y-3.5 p-3.5 rounded-xl bg-[#161618] border border-white/[0.06]">
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                            <AccentColorControl
+                              label="Arka Plan Rengi"
+                              value={currentImageConfig.bgColor}
+                              onChange={(hex) => updateImageConfig({ bgColor: hex })}
+                            />
+                            <AccentColorControl
+                              label="Vurgu / Işık Rengi"
+                              value={currentImageConfig.accentColor}
+                              onChange={(hex) => updateImageConfig({ accentColor: hex })}
+                            />
+                          </div>
+
+                          <div>
+                            <label className={LABEL_CLASS}>Özel Arka Plan Görsel URL (Opsiyonel)</label>
+                            <input
+                              type="url"
+                              value={currentImageConfig.bgImageUrl || ''}
+                              onChange={(e) => updateImageConfig({ bgImageUrl: e.target.value })}
+                              placeholder="https://i.imgur.com/... (boş bırakılırsa koyu tema)"
+                              className={INPUT_CLASS}
+                            />
+                          </div>
+
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                            <PixelCoordControl
+                              label="Karartma Opaklığı (%)"
+                              value={Math.round((currentImageConfig.overlayOpacity ?? 0.45) * 100)}
+                              max={95}
+                              onChange={(v) => updateImageConfig({ overlayOpacity: Number((v / 100).toFixed(2)) })}
+                            />
+                            <PixelCoordControl
+                              label="Köşe Yuvarlaklığı"
+                              value={currentImageConfig.borderRadius ?? 24}
+                              max={48}
+                              onChange={(v) => updateImageConfig({ borderRadius: v })}
+                            />
+                          </div>
+
+                          <div
+                            onClick={() => updateImageConfig({ showArcs: !currentImageConfig.showArcs })}
+                            className="flex items-center justify-between p-2.5 rounded-lg bg-[#111113] border border-white/[0.06] cursor-pointer"
+                          >
+                            <span className="text-xs text-zinc-200">Dekoratif Kavisli Çizgiler</span>
+                            <ToggleSwitch
+                              enabled={Boolean(currentImageConfig.showArcs)}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                updateImageConfig({ showArcs: !currentImageConfig.showArcs });
+                              }}
+                            />
+                          </div>
+                        </div>
+                      )}
+
+                      {imageLayer === 'avatar' && (
+                        <div className="space-y-3.5 p-3.5 rounded-xl bg-[#161618] border border-white/[0.06]">
+                          <div className="flex items-center justify-between">
+                            <span className="text-xs font-medium text-zinc-200">Kullanıcı Avatarını Göster</span>
+                            <ToggleSwitch
+                              enabled={Boolean(currentImageConfig.avatar.enabled)}
+                              onClick={() =>
+                                updateImageLayer('avatar', { enabled: !currentImageConfig.avatar.enabled })
+                              }
+                            />
+                          </div>
+
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                            <PixelCoordControl
+                              label="X Konumu (Sol–Sağ)"
+                              value={currentImageConfig.avatar.x}
+                              max={CARD_WIDTH}
+                              onChange={(v) => updateImageLayer('avatar', { x: v })}
+                            />
+                            <PixelCoordControl
+                              label="Y Konumu (Üst–Alt)"
+                              value={currentImageConfig.avatar.y}
+                              max={CARD_HEIGHT}
+                              onChange={(v) => updateImageLayer('avatar', { y: v })}
+                            />
+                          </div>
+
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                            <PixelCoordControl
+                              label="Avatar Boyutu (Çap)"
+                              value={currentImageConfig.avatar.size}
+                              max={260}
+                              onChange={(v) => updateImageLayer('avatar', { size: Math.max(48, v) })}
+                            />
+                            <PixelCoordControl
+                              label="Çerçeve Kalınlığı"
+                              value={currentImageConfig.avatar.borderWidth}
+                              max={12}
+                              onChange={(v) => updateImageLayer('avatar', { borderWidth: v })}
+                            />
+                          </div>
+
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 items-end">
+                            <AccentColorControl
+                              label="Çerçeve Rengi"
+                              value={currentImageConfig.avatar.borderColor}
+                              onChange={(hex) => updateImageLayer('avatar', { borderColor: hex })}
+                            />
+                            <div
+                              onClick={() =>
+                                updateImageLayer('avatar', { glow: !currentImageConfig.avatar.glow })
+                              }
+                              className="flex items-center justify-between p-2.5 rounded-lg bg-[#111113] border border-white/[0.06] cursor-pointer"
+                            >
+                              <span className="text-xs text-zinc-200">Parlama Efekti (Glow)</span>
+                              <ToggleSwitch
+                                enabled={Boolean(currentImageConfig.avatar.glow)}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  updateImageLayer('avatar', { glow: !currentImageConfig.avatar.glow });
+                                }}
+                              />
+                            </div>
+                          </div>
+                        </div>
+                      )}
+
+                      {imageLayer === 'username' && (
+                        <div className="space-y-3.5 p-3.5 rounded-xl bg-[#161618] border border-white/[0.06]">
+                          <div className="flex items-center justify-between">
+                            <span className="text-xs font-medium text-zinc-200">Kullanıcı Adını Göster</span>
+                            <ToggleSwitch
+                              enabled={Boolean(currentImageConfig.username.enabled)}
+                              onClick={() =>
+                                updateImageLayer('username', { enabled: !currentImageConfig.username.enabled })
+                              }
+                            />
+                          </div>
+
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                            <PixelCoordControl
+                              label="X Konumu"
+                              value={currentImageConfig.username.x}
+                              max={CARD_WIDTH}
+                              onChange={(v) => updateImageLayer('username', { x: v })}
+                            />
+                            <PixelCoordControl
+                              label="Y Konumu"
+                              value={currentImageConfig.username.y}
+                              max={CARD_HEIGHT}
+                              onChange={(v) => updateImageLayer('username', { y: v })}
+                            />
+                          </div>
+
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                            <PixelCoordControl
+                              label="Yazı Boyutu"
+                              value={currentImageConfig.username.fontSize}
+                              max={96}
+                              onChange={(v) => updateImageLayer('username', { fontSize: Math.max(16, v) })}
+                            />
+                            <div>
+                              <label className={LABEL_CLASS}>Hizalama</label>
+                              <div className="grid grid-cols-3 gap-1 bg-[#111113] p-1 rounded-xl border border-white/[0.08] text-[11px]">
+                                {[
+                                  { id: 'start', label: 'Sol' },
+                                  { id: 'middle', label: 'Orta' },
+                                  { id: 'end', label: 'Sağ' },
+                                ].map((al) => (
+                                  <button
+                                    key={al.id}
+                                    type="button"
+                                    onClick={() => updateImageLayer('username', { align: al.id })}
+                                    className={`py-1 rounded-lg cursor-pointer ${
+                                      currentImageConfig.username.align === al.id
+                                        ? 'bg-[#242429] text-white'
+                                        : 'text-zinc-400'
+                                    }`}
+                                  >
+                                    {al.label}
+                                  </button>
+                                ))}
+                              </div>
+                            </div>
+                          </div>
+
+                          <AccentColorControl
+                            label="Yazı Rengi"
+                            value={currentImageConfig.username.color}
+                            onChange={(hex) => updateImageLayer('username', { color: hex })}
+                          />
+                        </div>
+                      )}
+
+                      {imageLayer === 'subtitle' && (
+                        <div className="space-y-3.5 p-3.5 rounded-xl bg-[#161618] border border-white/[0.06]">
+                          <div className="flex items-center justify-between">
+                            <span className="text-xs font-medium text-zinc-200">Alt Yazıyı Göster</span>
+                            <ToggleSwitch
+                              enabled={Boolean(currentImageConfig.subtitle.enabled)}
+                              onClick={() =>
+                                updateImageLayer('subtitle', { enabled: !currentImageConfig.subtitle.enabled })
+                              }
+                            />
+                          </div>
+
+                          <div>
+                            <label className={LABEL_CLASS}>Alt Yazı Metni</label>
+                            <input
+                              type="text"
+                              value={currentImageConfig.subtitle.text}
+                              onChange={(e) => updateImageLayer('subtitle', { text: e.target.value.slice(0, 120) })}
+                              placeholder="<kullanıcıadı> sunucuya katıldı!"
+                              className={INPUT_CLASS}
+                            />
+                            <p className="text-[10px] text-zinc-500 mt-1">
+                              Değişkenler: <code className="text-zinc-300">&lt;kullanıcıadı&gt;</code>,{' '}
+                              <code className="text-zinc-300">&lt;sunucuadı&gt;</code>,{' '}
+                              <code className="text-zinc-300">&lt;üyesayısı&gt;</code>
+                            </p>
+                          </div>
+
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                            <PixelCoordControl
+                              label="X Konumu"
+                              value={currentImageConfig.subtitle.x}
+                              max={CARD_WIDTH}
+                              onChange={(v) => updateImageLayer('subtitle', { x: v })}
+                            />
+                            <PixelCoordControl
+                              label="Y Konumu"
+                              value={currentImageConfig.subtitle.y}
+                              max={CARD_HEIGHT}
+                              onChange={(v) => updateImageLayer('subtitle', { y: v })}
+                            />
+                          </div>
+
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                            <PixelCoordControl
+                              label="Yazı Boyutu"
+                              value={currentImageConfig.subtitle.fontSize}
+                              max={48}
+                              onChange={(v) => updateImageLayer('subtitle', { fontSize: Math.max(12, v) })}
+                            />
+                            <div>
+                              <label className={LABEL_CLASS}>Hizalama</label>
+                              <div className="grid grid-cols-3 gap-1 bg-[#111113] p-1 rounded-xl border border-white/[0.08] text-[11px]">
+                                {[
+                                  { id: 'start', label: 'Sol' },
+                                  { id: 'middle', label: 'Orta' },
+                                  { id: 'end', label: 'Sağ' },
+                                ].map((al) => (
+                                  <button
+                                    key={al.id}
+                                    type="button"
+                                    onClick={() => updateImageLayer('subtitle', { align: al.id })}
+                                    className={`py-1 rounded-lg cursor-pointer ${
+                                      currentImageConfig.subtitle.align === al.id
+                                        ? 'bg-[#242429] text-white'
+                                        : 'text-zinc-400'
+                                    }`}
+                                  >
+                                    {al.label}
+                                  </button>
+                                ))}
+                              </div>
+                            </div>
+                          </div>
+
+                          <AccentColorControl
+                            label="Yazı Rengi"
+                            value={currentImageConfig.subtitle.color}
+                            onChange={(hex) => updateImageLayer('subtitle', { color: hex })}
+                          />
+                        </div>
+                      )}
+
+                      {imageLayer === 'serverInfo' && (
+                        <div className="space-y-3.5 p-3.5 rounded-xl bg-[#161618] border border-white/[0.06]">
+                          <div className="flex items-center justify-between">
+                            <span className="text-xs font-medium text-zinc-200">Alt Bilgi Satırını Göster</span>
+                            <ToggleSwitch
+                              enabled={Boolean(currentImageConfig.serverInfo.enabled)}
+                              onClick={() =>
+                                updateImageLayer('serverInfo', { enabled: !currentImageConfig.serverInfo.enabled })
+                              }
+                            />
+                          </div>
+
+                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                            <div
+                              onClick={() =>
+                                updateImageLayer('serverInfo', {
+                                  showServerName: !currentImageConfig.serverInfo.showServerName,
+                                })
+                              }
+                              className="flex items-center justify-between p-2.5 rounded-lg bg-[#111113] border border-white/[0.06] cursor-pointer"
+                            >
+                              <span className="text-[11px] text-zinc-200">Sunucu Adı</span>
+                              <ToggleSwitch
+                                enabled={Boolean(currentImageConfig.serverInfo.showServerName)}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  updateImageLayer('serverInfo', {
+                                    showServerName: !currentImageConfig.serverInfo.showServerName,
+                                  });
+                                }}
+                              />
+                            </div>
+
+                            <div
+                              onClick={() =>
+                                updateImageLayer('serverInfo', {
+                                  showMemberCount: !currentImageConfig.serverInfo.showMemberCount,
+                                })
+                              }
+                              className="flex items-center justify-between p-2.5 rounded-lg bg-[#111113] border border-white/[0.06] cursor-pointer"
+                            >
+                              <span className="text-[11px] text-zinc-200">Üye Sayısı</span>
+                              <ToggleSwitch
+                                enabled={Boolean(currentImageConfig.serverInfo.showMemberCount)}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  updateImageLayer('serverInfo', {
+                                    showMemberCount: !currentImageConfig.serverInfo.showMemberCount,
+                                  });
+                                }}
+                              />
+                            </div>
+
+                            <div
+                              onClick={() =>
+                                updateImageLayer('serverInfo', {
+                                  showPill: !currentImageConfig.serverInfo.showPill,
+                                })
+                              }
+                              className="flex items-center justify-between p-2.5 rounded-lg bg-[#111113] border border-white/[0.06] cursor-pointer"
+                            >
+                              <span className="text-[11px] text-zinc-200">Kapsül Arka Plan</span>
+                              <ToggleSwitch
+                                enabled={Boolean(currentImageConfig.serverInfo.showPill)}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  updateImageLayer('serverInfo', {
+                                    showPill: !currentImageConfig.serverInfo.showPill,
+                                  });
+                                }}
+                              />
+                            </div>
+                          </div>
+
+                          <div>
+                            <label className={LABEL_CLASS}>Üye Sayısı Etiketi (Örn: Üye veya Kalan Üye)</label>
+                            <input
+                              type="text"
+                              value={currentImageConfig.serverInfo.memberLabel}
+                              onChange={(e) =>
+                                updateImageLayer('serverInfo', { memberLabel: e.target.value.slice(0, 40) })
+                              }
+                              placeholder="Üye"
+                              className={INPUT_CLASS}
+                            />
+                          </div>
+
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                            <PixelCoordControl
+                              label="X Konumu"
+                              value={currentImageConfig.serverInfo.x}
+                              max={CARD_WIDTH}
+                              onChange={(v) => updateImageLayer('serverInfo', { x: v })}
+                            />
+                            <PixelCoordControl
+                              label="Y Konumu"
+                              value={currentImageConfig.serverInfo.y}
+                              max={CARD_HEIGHT}
+                              onChange={(v) => updateImageLayer('serverInfo', { y: v })}
+                            />
+                          </div>
+
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 items-end">
+                            <PixelCoordControl
+                              label="Yazı Boyutu"
+                              value={currentImageConfig.serverInfo.fontSize}
+                              max={36}
+                              onChange={(v) => updateImageLayer('serverInfo', { fontSize: Math.max(10, v) })}
+                            />
+                            <AccentColorControl
+                              label="Yazı Rengi"
+                              value={currentImageConfig.serverInfo.color}
+                              onChange={(hex) => updateImageLayer('serverInfo', { color: hex })}
+                            />
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -724,7 +1313,7 @@ export default function WelcomeConfigPage() {
 
                   <div className="border-t border-white/[0.06]" />
 
-                  {currentMessageType === 'CONTAINER' ? (
+                  {currentMessageType === 'CONTAINER' || currentMessageType === 'IMAGE' ? (
                     <div className="space-y-3.5">
                       <div
                         onClick={() => updateCurrent('HasButton', !currentHasButton)}
@@ -988,6 +1577,311 @@ export default function WelcomeConfigPage() {
                         </div>
                       )}
                     </div>
+
+                    {currentHasButton && (currentButtonText || currentButtonEmoji) && (
+                      <div className="pt-0.5 flex items-center gap-2">
+                        <button
+                          type="button"
+                          className={`px-3.5 py-1.5 rounded-lg text-xs font-medium text-white flex items-center gap-1.5 transition-colors ${
+                            currentButtonType === 'LINK'
+                              ? DISCORD_BUTTON_STYLES.SECONDARY
+                              : DISCORD_BUTTON_STYLES[currentButtonStyle] || DISCORD_BUTTON_STYLES.PRIMARY
+                          }`}
+                        >
+                          {currentButtonEmoji && <span>{currentButtonEmoji}</span>}
+                          <span>
+                            {parsePreviewText(currentButtonText) ||
+                              (isWelcome ? 'Aramıza Hoş Geldin!' : 'Görüşmek Üzere')}
+                          </span>
+                          {currentButtonType === 'LINK' && (
+                            <ExternalLink className="w-3 h-3 text-white/70" />
+                          )}
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* IMAGE FORMAT (İNTERAKTİF SÜRÜKLE-BIRAK SVG ÖNİZLEME) */}
+                {currentMessageType === 'IMAGE' && (
+                  <div className="space-y-2.5">
+                    {currentOutsideText && (
+                      <div className="text-xs text-zinc-300 font-mono">
+                        {parsePreviewText(currentOutsideText)}
+                      </div>
+                    )}
+
+                    {(() => {
+                      const cfg = currentImageConfig;
+                      const previewName = user?.username || 'Kullanıcı';
+                      const previewGuild = guild?.name || 'Sunucumuz';
+                      const previewCount = guild?.memberCount || guild?.approximate_member_count || 128;
+                      const avatarUrl = user?.avatar
+                        ? user.avatar.startsWith('http')
+                          ? user.avatar
+                          : `https://cdn.discordapp.com/avatars/${user.id}/${user.avatar}.png?size=256`
+                        : '';
+
+                      const subtitleResolved = (cfg.subtitle.text || '')
+                        .replace(/<kullanıcıadı>/gi, previewName)
+                        .replace(/<kullanıcı>/gi, previewName)
+                        .replace(/<sunucuadı>/gi, previewGuild)
+                        .replace(/<üyesayısı>/gi, String(previewCount));
+
+                      const infoParts = [];
+                      if (cfg.serverInfo.showServerName && previewGuild) infoParts.push(previewGuild);
+                      if (cfg.serverInfo.showMemberCount) {
+                        infoParts.push(`${Number(previewCount).toLocaleString('tr-TR')} ${cfg.serverInfo.memberLabel?.trim() || 'Üye'}`);
+                      }
+                      const infoText = infoParts.join('  •  ');
+                      const pillWidth = Math.max(
+                        180,
+                        Math.min(820, Math.round(infoText.length * cfg.serverInfo.fontSize * 0.56 + 44))
+                      );
+                      const pillHeight = Math.round(cfg.serverInfo.fontSize * 1.9);
+                      const avR = cfg.avatar.size / 2;
+
+                      return (
+                        <>
+                          <svg
+                            ref={previewSvgRef}
+                            viewBox={`0 0 ${CARD_WIDTH} ${CARD_HEIGHT}`}
+                            className="w-full h-auto rounded-xl select-none touch-none shadow-lg"
+                          >
+                            <defs>
+                              <clipPath id="prevCardClip">
+                                <rect
+                                  x="0"
+                                  y="0"
+                                  width={CARD_WIDTH}
+                                  height={CARD_HEIGHT}
+                                  rx={cfg.borderRadius}
+                                  ry={cfg.borderRadius}
+                                />
+                              </clipPath>
+                              <clipPath id="prevAvatarClip">
+                                <circle cx={cfg.avatar.x} cy={cfg.avatar.y} r={avR} />
+                              </clipPath>
+                              <radialGradient id="prevTopGlow" cx="50%" cy="22%" r="60%">
+                                <stop offset="0%" stopColor={cfg.accentColor} stopOpacity="0.24" />
+                                <stop offset="65%" stopColor={cfg.accentColor} stopOpacity="0.04" />
+                                <stop offset="100%" stopColor={cfg.accentColor} stopOpacity="0" />
+                              </radialGradient>
+                              <radialGradient id="prevBottomGlow" cx="50%" cy="100%" r="55%">
+                                <stop offset="0%" stopColor={cfg.accentColor} stopOpacity="0.22" />
+                                <stop offset="70%" stopColor={cfg.accentColor} stopOpacity="0.03" />
+                                <stop offset="100%" stopColor={cfg.accentColor} stopOpacity="0" />
+                              </radialGradient>
+                            </defs>
+
+                            <g clipPath="url(#prevCardClip)">
+                              <rect x="0" y="0" width={CARD_WIDTH} height={CARD_HEIGHT} fill={cfg.bgColor} />
+                              {cfg.bgImageUrl && (
+                                <>
+                                  <image
+                                    href={cfg.bgImageUrl}
+                                    x="0"
+                                    y="0"
+                                    width={CARD_WIDTH}
+                                    height={CARD_HEIGHT}
+                                    preserveAspectRatio="xMidYMid slice"
+                                  />
+                                  <rect
+                                    x="0"
+                                    y="0"
+                                    width={CARD_WIDTH}
+                                    height={CARD_HEIGHT}
+                                    fill="#000000"
+                                    fillOpacity={cfg.overlayOpacity}
+                                  />
+                                </>
+                              )}
+                              <rect x="0" y="0" width={CARD_WIDTH} height={CARD_HEIGHT} fill="url(#prevTopGlow)" />
+                              <rect x="0" y="0" width={CARD_WIDTH} height={CARD_HEIGHT} fill="url(#prevBottomGlow)" />
+
+                              {cfg.showArcs &&
+                                [340, 410, 480, 550].map((r, idx) => {
+                                  const isAccent = idx === 1 || idx === 3;
+                                  return (
+                                    <circle
+                                      key={r}
+                                      cx={CARD_WIDTH / 2}
+                                      cy={560}
+                                      r={r}
+                                      fill="none"
+                                      stroke={isAccent ? cfg.accentColor : '#FFFFFF'}
+                                      strokeOpacity={isAccent ? 0.28 : 0.08}
+                                      strokeWidth="1.3"
+                                    />
+                                  );
+                                })}
+
+                              <rect
+                                x="0.75"
+                                y="0.75"
+                                width={CARD_WIDTH - 1.5}
+                                height={CARD_HEIGHT - 1.5}
+                                rx={cfg.borderRadius}
+                                ry={cfg.borderRadius}
+                                fill="none"
+                                stroke="#FFFFFF"
+                                strokeOpacity="0.1"
+                                strokeWidth="1.5"
+                              />
+
+                              {cfg.avatar.enabled && (
+                                <g
+                                  onPointerDown={(e) => startLayerDrag(e, 'avatar')}
+                                  style={{ cursor: 'grab' }}
+                                >
+                                  {cfg.avatar.glow && (
+                                    <circle
+                                      cx={cfg.avatar.x}
+                                      cy={cfg.avatar.y}
+                                      r={avR + 10}
+                                      fill={cfg.accentColor}
+                                      fillOpacity="0.18"
+                                    />
+                                  )}
+                                  <circle cx={cfg.avatar.x} cy={cfg.avatar.y} r={avR} fill="#1E1F22" />
+                                  {avatarUrl ? (
+                                    <image
+                                      href={avatarUrl}
+                                      x={cfg.avatar.x - avR}
+                                      y={cfg.avatar.y - avR}
+                                      width={cfg.avatar.size}
+                                      height={cfg.avatar.size}
+                                      clipPath="url(#prevAvatarClip)"
+                                      preserveAspectRatio="xMidYMid slice"
+                                    />
+                                  ) : (
+                                    <text
+                                      x={cfg.avatar.x}
+                                      y={cfg.avatar.y}
+                                      fill="#FFFFFF"
+                                      fontSize={Math.round(cfg.avatar.size * 0.42)}
+                                      fontWeight="700"
+                                      textAnchor="middle"
+                                      dominantBaseline="central"
+                                    >
+                                      {(previewName[0] || 'U').toUpperCase()}
+                                    </text>
+                                  )}
+                                  {cfg.avatar.borderWidth > 0 && (
+                                    <circle
+                                      cx={cfg.avatar.x}
+                                      cy={cfg.avatar.y}
+                                      r={avR}
+                                      fill="none"
+                                      stroke={cfg.avatar.borderColor}
+                                      strokeWidth={cfg.avatar.borderWidth}
+                                    />
+                                  )}
+                                  {imageLayer === 'avatar' && (
+                                    <circle
+                                      cx={cfg.avatar.x}
+                                      cy={cfg.avatar.y}
+                                      r={avR + 6}
+                                      fill="none"
+                                      stroke="#10B981"
+                                      strokeWidth="1.5"
+                                      strokeDasharray="5 4"
+                                    />
+                                  )}
+                                </g>
+                              )}
+
+                              {cfg.username.enabled && (
+                                <g
+                                  onPointerDown={(e) => startLayerDrag(e, 'username')}
+                                  style={{ cursor: 'grab' }}
+                                >
+                                  <text
+                                    x={cfg.username.x}
+                                    y={cfg.username.y}
+                                    fill={cfg.username.color}
+                                    fontSize={cfg.username.fontSize}
+                                    fontWeight="700"
+                                    textAnchor={cfg.username.align}
+                                  >
+                                    {previewName}
+                                  </text>
+                                  {imageLayer === 'username' && (
+                                    <circle cx={cfg.username.x} cy={cfg.username.y} r="4" fill="#10B981" />
+                                  )}
+                                </g>
+                              )}
+
+                              {cfg.subtitle.enabled && subtitleResolved && (
+                                <g
+                                  onPointerDown={(e) => startLayerDrag(e, 'subtitle')}
+                                  style={{ cursor: 'grab' }}
+                                >
+                                  <text
+                                    x={cfg.subtitle.x}
+                                    y={cfg.subtitle.y}
+                                    fill={cfg.subtitle.color}
+                                    fontSize={cfg.subtitle.fontSize}
+                                    fontWeight="400"
+                                    textAnchor={cfg.subtitle.align}
+                                  >
+                                    {subtitleResolved}
+                                  </text>
+                                  {imageLayer === 'subtitle' && (
+                                    <circle cx={cfg.subtitle.x} cy={cfg.subtitle.y} r="4" fill="#10B981" />
+                                  )}
+                                </g>
+                              )}
+
+                              {cfg.serverInfo.enabled && infoText && (
+                                <g
+                                  onPointerDown={(e) => startLayerDrag(e, 'serverInfo')}
+                                  style={{ cursor: 'grab' }}
+                                >
+                                  {cfg.serverInfo.showPill && (
+                                    <rect
+                                      x={Math.round(cfg.serverInfo.x - pillWidth / 2)}
+                                      y={Math.round(cfg.serverInfo.y - pillHeight * 0.68)}
+                                      width={pillWidth}
+                                      height={pillHeight}
+                                      rx={Math.round(pillHeight / 2)}
+                                      fill="#FFFFFF"
+                                      fillOpacity="0.06"
+                                      stroke="#FFFFFF"
+                                      strokeOpacity={imageLayer === 'serverInfo' ? 0.55 : 0.14}
+                                      strokeDasharray={imageLayer === 'serverInfo' ? '5 4' : undefined}
+                                      strokeWidth="1"
+                                    />
+                                  )}
+                                  <text
+                                    x={cfg.serverInfo.x}
+                                    y={cfg.serverInfo.y}
+                                    fill={cfg.serverInfo.color}
+                                    fontSize={cfg.serverInfo.fontSize}
+                                    fontWeight="500"
+                                    textAnchor="middle"
+                                  >
+                                    {infoText}
+                                  </text>
+                                </g>
+                              )}
+                            </g>
+                          </svg>
+
+                          <div className="flex items-center justify-between gap-2 text-[10px] text-zinc-400 bg-[#111113] border border-white/[0.06] rounded-lg px-2.5 py-1.5">
+                            <span className="inline-flex items-center gap-1.5">
+                              <Move className="w-3 h-3 text-emerald-400" />
+                              <span>Öğeleri kart üzerinde sürükleyip piksel piksel taşıyabilirsin</span>
+                            </span>
+                            {imageLayer !== 'bg' && cfg[imageLayer] && (
+                              <span className="font-mono text-zinc-200">
+                                X:{cfg[imageLayer].x} • Y:{cfg[imageLayer].y}
+                              </span>
+                            )}
+                          </div>
+                        </>
+                      );
+                    })()}
 
                     {currentHasButton && (currentButtonText || currentButtonEmoji) && (
                       <div className="pt-0.5 flex items-center gap-2">

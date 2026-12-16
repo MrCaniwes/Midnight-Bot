@@ -1,5 +1,10 @@
 const crypto = require('node:crypto');
 const logger = require('./logger');
+const {
+  DEFAULT_WELCOME_IMAGE_CONFIG,
+  DEFAULT_LEAVE_IMAGE_CONFIG,
+  normalizeImageConfig,
+} = require('./welcomeCard');
 let Pool = null;
 try {
   Pool = require('pg').Pool;
@@ -179,10 +184,14 @@ async function ensureTable(db) {
             "leaveButtonEmoji" TEXT DEFAULT '👋',
             "leaveButtonStyle" TEXT DEFAULT 'SECONDARY',
             "leaveButtonUrl" TEXT,
+            "welcomeImageConfig" JSONB,
+            "leaveImageConfig" JSONB,
 
             "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
             "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
           );
+          ALTER TABLE "WelcomeSettings" ADD COLUMN IF NOT EXISTS "welcomeImageConfig" JSONB;
+          ALTER TABLE "WelcomeSettings" ADD COLUMN IF NOT EXISTS "leaveImageConfig" JSONB;
         `);
 
         // CustomSlashCommand tablosunu oluştur
@@ -1285,6 +1294,8 @@ function getDefaultWelcomeSettings(guildId) {
     leaveButtonEmoji: '👋',
     leaveButtonStyle: 'SECONDARY',
     leaveButtonUrl: 'https://mrcaniwes.store',
+    welcomeImageConfig: normalizeImageConfig(DEFAULT_WELCOME_IMAGE_CONFIG, false),
+    leaveImageConfig: normalizeImageConfig(DEFAULT_LEAVE_IMAGE_CONFIG, true),
   };
 }
 
@@ -1346,6 +1357,8 @@ async function getWelcomeSettings(guildId) {
         leaveButtonEmoji: row.leaveButtonEmoji ?? defaults.leaveButtonEmoji,
         leaveButtonStyle: row.leaveButtonStyle || defaults.leaveButtonStyle,
         leaveButtonUrl: row.leaveButtonUrl || defaults.leaveButtonUrl,
+        welcomeImageConfig: normalizeImageConfig(row.welcomeImageConfig, false),
+        leaveImageConfig: normalizeImageConfig(row.leaveImageConfig, true),
       };
       welcomeMemoryCache.set(guildId, normalized);
       setHotCache(cacheKey, normalized);
@@ -1404,6 +1417,8 @@ async function saveWelcomeSettings(guildId, settings) {
     leaveButtonEmoji: settings.leaveButtonEmoji ?? defaults.leaveButtonEmoji,
     leaveButtonStyle: settings.leaveButtonStyle || defaults.leaveButtonStyle,
     leaveButtonUrl: settings.leaveButtonUrl || defaults.leaveButtonUrl,
+    welcomeImageConfig: normalizeImageConfig(settings.welcomeImageConfig, false),
+    leaveImageConfig: normalizeImageConfig(settings.leaveImageConfig, true),
   };
 
   welcomeMemoryCache.set(guildId, normalized);
@@ -1422,6 +1437,7 @@ async function saveWelcomeSettings(guildId, settings) {
           "leaveEmbedTitle", "leaveEmbedDescription", "leaveEmbedColor", "leaveEmbedFooter",
           "leaveContainerTitle", "leaveContainerText", "leaveContainerSubText", "leaveOutsideText",
           "leaveHasButton", "leaveButtonType", "leaveButtonText", "leaveButtonEmoji", "leaveButtonStyle", "leaveButtonUrl",
+          "welcomeImageConfig", "leaveImageConfig",
           "updatedAt"
         ) VALUES (
           $1,
@@ -1433,6 +1449,7 @@ async function saveWelcomeSettings(guildId, settings) {
           $24, $25, $26, $27,
           $28, $29, $30, $31,
           $32, $33, $34, $35, $36, $37,
+          $38, $39,
           NOW()
         )
         ON CONFLICT ("id") DO UPDATE SET
@@ -1472,6 +1489,8 @@ async function saveWelcomeSettings(guildId, settings) {
           "leaveButtonEmoji" = EXCLUDED."leaveButtonEmoji",
           "leaveButtonStyle" = EXCLUDED."leaveButtonStyle",
           "leaveButtonUrl" = EXCLUDED."leaveButtonUrl",
+          "welcomeImageConfig" = EXCLUDED."welcomeImageConfig",
+          "leaveImageConfig" = EXCLUDED."leaveImageConfig",
           "updatedAt" = NOW();
       `, [
         normalized.id,
@@ -1483,6 +1502,8 @@ async function saveWelcomeSettings(guildId, settings) {
         normalized.leaveEmbedTitle, normalized.leaveEmbedDescription, normalized.leaveEmbedColor, normalized.leaveEmbedFooter,
         normalized.leaveContainerTitle, normalized.leaveContainerText, normalized.leaveContainerSubText, normalized.leaveOutsideText,
         normalized.leaveHasButton, normalized.leaveButtonType, normalized.leaveButtonText, normalized.leaveButtonEmoji, normalized.leaveButtonStyle, normalized.leaveButtonUrl,
+        JSON.stringify(normalized.welcomeImageConfig),
+        JSON.stringify(normalized.leaveImageConfig),
       ]);
       logger.db(`WelcomeSettings senkronize edildi (Guild: ${guildId})`);
     } catch (err) {

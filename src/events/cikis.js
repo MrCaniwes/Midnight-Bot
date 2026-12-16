@@ -9,9 +9,11 @@ const {
   TextDisplayBuilder,
   SeparatorBuilder,
   SeparatorSpacingSize,
+  AttachmentBuilder,
 } = Discord;
 const { getWelcomeSettings, incrementGuildDailyStat } = require('../db');
 const { sendModLog } = require('../modlog');
+const { renderWelcomeCardBuffer } = require('../welcomeCard');
 
 function replacePlaceholders(text, member) {
   if (!text) return '';
@@ -277,6 +279,34 @@ module.exports = {
           }
 
           await channel.send(fallbackPayload);
+        }
+      } else if (messageType === 'IMAGE') {
+        const actionRow = buildActionRowButton(settings, member);
+        const components = actionRow ? [actionRow] : [];
+        try {
+          const avatarUrl = member.user?.displayAvatarURL?.({ extension: 'png', size: 256 }) || '';
+          const buffer = await renderWelcomeCardBuffer(settings.leaveImageConfig, {
+            username: member.user?.username || member.displayName || 'Ayrılan Üye',
+            displayName: member.displayName || member.user?.username || 'Ayrılan Üye',
+            avatarUrl,
+            serverName: member.guild.name,
+            memberCount: member.guild.memberCount,
+            isLeave: true,
+          });
+          const attachment = new AttachmentBuilder(buffer, { name: 'goodbye.png' });
+          await channel.send({
+            content: outsideText || undefined,
+            files: [attachment],
+            components,
+            allowedMentions,
+          });
+        } catch (imgErr) {
+          console.warn('⚠️ [Çıkış] Resimli kart render hatası:', imgErr.message);
+          const fallbackContent = replacePlaceholders(
+            settings.leaveNormalContent || '👋 <kullanıcıadı> sunucumuzdan ayrıldı. Görüşmek üzere...',
+            member
+          );
+          await channel.send({ content: fallbackContent, components, allowedMentions });
         }
       }
     } catch (err) {

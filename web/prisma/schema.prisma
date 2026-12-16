@@ -90,6 +90,8 @@ model WelcomeSettings {
   leaveButtonEmoji      String?  @default("👋")
   leaveButtonStyle      String   @default("SECONDARY")
   leaveButtonUrl        String?  @default("https://mrcaniwes.store")
+  welcomeImageConfig    Json?
+  leaveImageConfig      Json?
 
   createdAt             DateTime @default(now())
   updatedAt             DateTime @updatedAt

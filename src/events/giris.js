@@ -9,12 +9,14 @@ const {
   TextDisplayBuilder,
   SeparatorBuilder,
   SeparatorSpacingSize,
+  AttachmentBuilder,
 } = Discord;
 const { getWelcomeSettings, getRegisterSettings, incrementGuildDailyStat } = require('../db');
 const { sendModLog } = require('../modlog');
 const { checkClanTag } = require('../clantag');
 const { checkMemberJoinGuard } = require('../guard');
 const { startMemberCaptcha } = require('../captcha');
+const { renderWelcomeCardBuffer } = require('../welcomeCard');
 
 function replacePlaceholders(text, member) {
   if (!text) return '';
@@ -514,6 +516,34 @@ module.exports = {
           }
 
           await channel.send(fallbackPayload);
+        }
+      } else if (messageType === 'IMAGE') {
+        const actionRow = buildActionRowButton(settings, member);
+        const components = actionRow ? [actionRow] : [];
+        try {
+          const avatarUrl = member.user?.displayAvatarURL?.({ extension: 'png', size: 256 }) || '';
+          const buffer = await renderWelcomeCardBuffer(settings.welcomeImageConfig, {
+            username: member.user?.username || member.displayName || 'Üye',
+            displayName: member.displayName || member.user?.username || 'Üye',
+            avatarUrl,
+            serverName: member.guild.name,
+            memberCount: member.guild.memberCount,
+            isLeave: false,
+          });
+          const attachment = new AttachmentBuilder(buffer, { name: 'welcome.png' });
+          await channel.send({
+            content: outsideText || undefined,
+            files: [attachment],
+            components,
+            allowedMentions,
+          });
+        } catch (imgErr) {
+          console.warn('⚠️ [Giriş] Resimli kart render hatası:', imgErr.message);
+          const fallbackContent = replacePlaceholders(
+            settings.welcomeNormalContent || '👋 <kullanıcıetiket> aramıza katıldı! Sunucumuza hoş geldin!',
+            member
+          );
+          await channel.send({ content: fallbackContent, components, allowedMentions });
         }
       }
     } catch (err) {
