@@ -130,6 +130,8 @@ async function evaluateBdfdScript(rawScript, ctx = {}) {
     buttons: [],
     reactions: [],
     roleActions: [],
+    modActions: [],
+    deleteInSeconds: 0,
     channelMessages: [],
     dmMessages: [],
     aborted: false,
@@ -478,6 +480,37 @@ async function evaluateBdfdScript(rawScript, ctx = {}) {
         }
         break;
       }
+      case 'and': {
+        replacement = args.length > 0 && args.every((c) => evaluateCondition(c)) ? 'true' : 'false';
+        break;
+      }
+      case 'or': {
+        replacement = args.some((c) => evaluateCondition(c)) ? 'true' : 'false';
+        break;
+      }
+      case 'deletein': {
+        const sec = Math.floor(Number(args[0]) || 0);
+        if (sec > 0) {
+          result.deleteInSeconds = Math.max(1, Math.min(120, sec));
+        }
+        break;
+      }
+      case 'timeout': {
+        const userId = String(args[0] || '').trim();
+        const minutes = Math.max(0, Math.min(10080, Math.floor(Number(args[1]) || 0)));
+        const reason = String(args.slice(2).join(';') || 'BDFD Script Timeout').trim().slice(0, 200);
+        if (/^\d{17,20}$/.test(userId) && result.modActions.length < 2) {
+          result.modActions.push({ type: 'TIMEOUT', userId, minutes, reason });
+        }
+        break;
+      }
+      case 'bulkdelete': {
+        const count = Math.max(0, Math.min(50, Math.floor(Number(args[0]) || 0)));
+        if (count > 0 && result.modActions.length < 2) {
+          result.modActions.push({ type: 'BULK_DELETE', count });
+        }
+        break;
+      }
       case 'topuservar': {
         if (varOps < MAX_VAR_OPS && typeof store.getTopCustomUserVars === 'function' && ctx.serverId) {
           varOps++;
@@ -514,6 +547,8 @@ async function evaluateBdfdScript(rawScript, ctx = {}) {
       fields: [],
     };
     result.roleActions = [];
+    result.modActions = [];
+    result.deleteInSeconds = 0;
     result.channelMessages = [];
     result.dmMessages = [];
     result.reactions = [];

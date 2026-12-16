@@ -67,6 +67,44 @@ function sanitizeArgValue(str) {
     .replace(/@here/gi, '@\u200bhere');
 }
 
+async function executeSafeModActions(guild, actorMember, channel, actions, cmdLabel) {
+  if (!guild || !actorMember || !Array.isArray(actions) || actions.length === 0) return;
+
+  for (const act of actions.slice(0, 2)) {
+    try {
+      if (act.type === 'BULK_DELETE') {
+        const canManageMsgs =
+          actorMember.permissions?.has?.(PermissionsBitField.Flags.ManageMessages) ||
+          actorMember.permissions?.has?.(PermissionsBitField.Flags.Administrator);
+        if (!canManageMsgs) continue;
+        if (channel && channel.guildId === guild.id && typeof channel.bulkDelete === 'function') {
+          await channel.bulkDelete(act.count, true).catch(() => null);
+        }
+      } else if (act.type === 'TIMEOUT') {
+        const canModerate =
+          actorMember.permissions?.has?.(PermissionsBitField.Flags.ModerateMembers) ||
+          actorMember.permissions?.has?.(PermissionsBitField.Flags.Administrator);
+        if (!canModerate) continue;
+        if (!act.userId || act.userId === actorMember.id || act.userId === guild.ownerId) continue;
+
+        const targetMember =
+          guild.members.cache.get(act.userId) ||
+          (await guild.members.fetch(act.userId).catch(() => null));
+        if (!targetMember) continue;
+        if (targetMember.permissions?.has?.(PermissionsBitField.Flags.Administrator)) continue;
+        if (!targetMember.moderatable) continue;
+        if (actorMember.id !== guild.ownerId) {
+          const cmp = actorMember.roles?.highest?.comparePositionTo?.(targetMember.roles?.highest) ?? 0;
+          if (cmp <= 0) continue;
+        }
+
+        const durationMs = act.minutes === 0 ? null : act.minutes * 60 * 1000;
+        await targetMember.timeout(durationMs, `${cmdLabel}: ${act.reason}`).catch(() => null);
+      }
+    } catch {}
+  }
+}
+
 function pickVariant(text, randomReplies) {
   const str = String(text || '');
   if (!randomReplies || !str.includes('|||')) return str;
@@ -308,6 +346,7 @@ async function handleCustomSlashCommand(interaction) {
   let scriptAborted = false;
   let scriptChannelMessages = [];
   let scriptDmMessages = [];
+  let scriptDeleteInSeconds = 0;
 
   if (cmd.messageType === 'SCRIPT') {
     const targetMemberObj =
@@ -349,6 +388,20 @@ async function handleCustomSlashCommand(interaction) {
     }
     if (!scriptAborted && Array.isArray(scriptRes.dmMessages)) {
       scriptDmMessages = scriptRes.dmMessages;
+    }
+    if (!scriptAborted && Number(scriptRes.deleteInSeconds) > 0) {
+      scriptDeleteInSeconds = Number(scriptRes.deleteInSeconds);
+    }
+
+    // Script içi güvenli moderasyon aksiyonları ($bulkDelete, $timeout) — yanıt silinmesin diye önce çalışır
+    if (!scriptAborted && Array.isArray(scriptRes.modActions) && scriptRes.modActions.length > 0) {
+      await executeSafeModActions(
+        interaction.guild,
+        interaction.member,
+        interaction.channel,
+        scriptRes.modActions,
+        `BDFD Script: /${cmd.name}`
+      );
     }
 
     // Script içi güvenli rol aksiyonları ($giveRole, $takeRole, $toggleRole)
@@ -498,6 +551,12 @@ async function handleCustomSlashCommand(interaction) {
   }
 
   await interaction.reply(replyPayload);
+
+  if (!scriptAborted && scriptDeleteInSeconds > 0 && !effectiveEphemeral) {
+    setTimeout(() => {
+      interaction.deleteReply().catch(() => {});
+    }, scriptDeleteInSeconds * 1000);
+  }
 
   if (effectiveSendDm && !scriptAborted) {
     const dmTarget = targetUser || interaction.user;
@@ -695,6 +754,7 @@ async function runEventScriptAndSend({
   let payload = { allowedMentions: { parse: ['users'] } };
   let sendDm = Boolean(cmd.sendDm);
   let reactions = [];
+  let scriptDeleteInSeconds = 0;
   let linkRow =
     cmd.buttonLabel && cmd.buttonUrl
       ? new ActionRowBuilder().addComponents(
@@ -737,6 +797,19 @@ async function runEventScriptAndSend({
     }
     if (scriptRes.sendDm) sendDm = true;
     if (scriptRes.reactions?.length) reactions = scriptRes.reactions;
+    if (Number(scriptRes.deleteInSeconds) > 0) {
+      scriptDeleteInSeconds = Number(scriptRes.deleteInSeconds);
+    }
+
+    if (!skipRoleActions && replyToMessage && Array.isArray(scriptRes.modActions) && scriptRes.modActions.length > 0) {
+      await executeSafeModActions(
+        guild,
+        member,
+        channel,
+        scriptRes.modActions,
+        `BDFD Event: ${cmd.name}`
+      );
+    }
 
     if (!skipRoleActions && Array.isArray(scriptRes.roleActions)) {
       for (const act of scriptRes.roleActions.slice(0, 2)) {
@@ -835,6 +908,11 @@ async function runEventScriptAndSend({
       for (const em of reactions.slice(0, 3)) {
         await sentMsg.react(em).catch(() => {});
       }
+    }
+    if (sentMsg && scriptDeleteInSeconds > 0) {
+      setTimeout(() => {
+        sentMsg.delete().catch(() => {});
+      }, scriptDeleteInSeconds * 1000);
     }
     if (sendDm && user && !user.bot) {
       user.send(payload).catch(() => {});

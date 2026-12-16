@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { useParams } from 'next/navigation';
 import {
   Terminal,
@@ -11,6 +11,9 @@ import {
   CheckCircle2,
   AlertCircle,
   EyeOff,
+  Eye,
+  AlertTriangle,
+  Check,
   Clock,
   Shield,
   Sliders,
@@ -160,6 +163,8 @@ const BDFD_CATEGORIES = [
       { code: '$hasRole[ROL_ID]', desc: 'Kullanan kişide rol varsa true döner' },
       { code: '$targetHasRole[ROL_ID]', desc: 'Seçilen üyede rol varsa true döner' },
       { code: '$hasPerm[ManageMessages]', desc: 'Kullanan kişide yetki varsa true döner' },
+      { code: '$and[a==1;b==2]', desc: 'Tüm koşullar doğruysa true döner' },
+      { code: '$or[a==1;b==2]', desc: 'En az bir koşul doğruysa true döner' },
       { code: '$contains[metin;aranan]', desc: 'Metin aranan kelimeyi içeriyorsa true döner' },
       { code: '$checkCondition[a>=b]', desc: 'Koşul doğruluk sonucunu true/false döndürür' },
     ],
@@ -189,6 +194,9 @@ const BDFD_CATEGORIES = [
       { code: '$giveRole[ROL_ID;$targetID]', desc: 'Üyeye güvenli şekilde rol verir' },
       { code: '$takeRole[ROL_ID;$targetID]', desc: 'Üyeden güvenli şekilde rol alır' },
       { code: '$toggleRole[ROL_ID]', desc: 'Rol varsa alır, yoksa verir' },
+      { code: '$timeout[$targetID;10;Sebep]', desc: 'Üyeyi belirtilen dakika kadar susturur (yetkili)' },
+      { code: '$bulkDelete[10]', desc: 'Kanaldaki son N mesajı temizler (maks 50)' },
+      { code: '$deleteIn[10]', desc: 'Bot yanıtını belirtilen saniye sonra siler' },
       { code: '$sendChannel[$channelID;Mesaj]', desc: 'Belirtilen kanala ek mesaj gönderir' },
       { code: '$dmUser[$targetID;Mesaj]', desc: 'Belirtilen sunucu üyesine DM gönderir' },
       { code: '$addButton[Site;https://example.com]', desc: 'Mesajın altına link butonu ekler' },
@@ -199,6 +207,179 @@ const BDFD_CATEGORIES = [
     ],
   },
 ];
+
+const KNOWN_BDFD_FUNCTIONS = new Set([
+  'arg', 'random', 'randomtext', 'sum', 'sub', 'multi', 'divide', 'round',
+  'touppercase', 'tolowercase', 'charcount', 'replacetext', 'hasrole',
+  'targethasrole', 'hasperm', 'checkcondition', 'contains', 'numberformat',
+  'onlyif', 'onlyperms', 'onlyroles', 'and', 'or', 'if', 'author', 'title',
+  'description', 'color', 'footer', 'image', 'thumbnail', 'addfield',
+  'addbutton', 'addreactions', 'giverole', 'takerole', 'togglerole',
+  'getuservar', 'setuservar', 'adduservar', 'subuservar', 'resetuservar',
+  'getservervar', 'setservervar', 'addservervar', 'subservervar',
+  'sendchannel', 'dmuser', 'topuservar', 'deletein', 'timeout', 'bulkdelete',
+]);
+
+function lintBdfdScript(rawCode) {
+  const code = String(rawCode || '');
+  const issues = [];
+  if (!code.trim()) return issues;
+
+  let depth = 0;
+  for (let i = 0; i < code.length; i++) {
+    if (code[i] === '[') depth++;
+    else if (code[i] === ']') {
+      depth--;
+      if (depth < 0) {
+        issues.push({ level: 'error', message: 'Fazladan kapanmış "]" parantezi bulundu.' });
+        break;
+      }
+    }
+  }
+  if (depth > 0) {
+    issues.push({ level: 'error', message: `${depth} adet açılmış "[" parantezi kapatılmamış.` });
+  }
+
+  const fnCalls = code.matchAll(/\$([a-zA-Z_][a-zA-Z0-9_]*)\s*\[([^\[\]]*)\]/g);
+  const unknownSeen = new Set();
+  for (const m of fnCalls) {
+    const fnName = m[1].toLowerCase();
+    const argBody = m[2];
+    if (!KNOWN_BDFD_FUNCTIONS.has(fnName) && !unknownSeen.has(fnName)) {
+      unknownSeen.add(fnName);
+      issues.push({ level: 'error', message: `Bilinmeyen fonksiyon: $${m[1]}[...]` });
+    }
+    if ((fnName === 'onlyif' || fnName === 'onlyperms' || fnName === 'onlyroles') && !argBody.includes(';')) {
+      issues.push({
+        level: 'warn',
+        message: `$${m[1]}[...] içinde ";" ile ayrılmış hata mesajı eksik olabilir.`,
+      });
+    }
+  }
+
+  if (/\$(?:title|description|footer)\[[^\]]*\$timestamp\b/i.test(code)) {
+    issues.push({
+      level: 'warn',
+      message: '$timestamp bir metin değil embed saatidir; tek başına ayrı bir satıra yazın.',
+    });
+  }
+
+  if (code.length > 3800) {
+    issues.push({
+      level: 'warn',
+      message: `Script 4000 karakter sınırına yaklaşıyor (${code.length}/4000).`,
+    });
+  }
+
+  return issues;
+}
+
+function parseBdfdPreview(rawCode) {
+  const result = {
+    content: '',
+    embed: {
+      title: '',
+      description: '',
+      color: '#5865F2',
+      footer: '',
+      author: '',
+      thumbnail: false,
+      image: false,
+      timestamp: false,
+      fields: [],
+    },
+    buttons: [],
+    reactions: [],
+    badges: [],
+    ephemeral: false,
+  };
+
+  let text = String(rawCode || '').slice(0, 4000);
+  if (!text.trim()) return result;
+
+  if (/\$ephemeral\b/i.test(text)) {
+    result.ephemeral = true;
+    result.badges.push('Gizli Yanıt (Ephemeral)');
+    text = text.replace(/\$ephemeral\b/gi, '');
+  }
+  if (/\$dm\b/i.test(text)) {
+    result.badges.push('DM Kopyası');
+    text = text.replace(/\$dm\b/gi, '');
+  }
+  if (/\$timestamp\b/i.test(text)) {
+    result.embed.timestamp = true;
+    text = text.replace(/\$timestamp\b/gi, '');
+  }
+
+  const now = new Date();
+  text = text
+    .replace(/\$username\b/gi, 'Yetkili')
+    .replace(/\$mention\b/gi, '@Yetkili')
+    .replace(/\$authorID\b/gi, '123456789012345678')
+    .replace(/\$targetMention\b/gi, '@HedefÜye')
+    .replace(/\$targetName\b/gi, 'HedefÜye')
+    .replace(/\$targetID\b/gi, '987654321098765432')
+    .replace(/\$targetRoleMention\b/gi, '@ÖrnekRol')
+    .replace(/\$targetRoleName\b/gi, 'ÖrnekRol')
+    .replace(/\$targetRoleID\b/gi, '555666777888999000')
+    .replace(/\$serverName\b/gi, 'Sunucunuz')
+    .replace(/\$memberCount\b/gi, '142')
+    .replace(/\$boostCount\b/gi, '7')
+    .replace(/\$roleCount\b/gi, '18')
+    .replace(/\$channelName\b/gi, 'genel-sohbet')
+    .replace(/\$authorAvatar\b/gi, 'https://cdn.discordapp.com/embed/avatars/0.png')
+    .replace(/\$targetAvatar\b/gi, 'https://cdn.discordapp.com/embed/avatars/1.png')
+    .replace(/\$date\b/gi, now.toLocaleDateString('tr-TR'))
+    .replace(/\$time\b/gi, now.toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' }));
+
+  const fnPattern = /\$([a-zA-Z_][a-zA-Z0-9_]*)\[([^\[\]]*)\]/;
+  for (let i = 0; i < 60; i++) {
+    const m = fnPattern.exec(text);
+    if (!m) break;
+    const fn = m[1].toLowerCase();
+    const args = m[2].split(';');
+    let rep = '';
+
+    if (fn === 'title') result.embed.title = args.join(';').trim();
+    else if (fn === 'description') result.embed.description = args.join(';').trim();
+    else if (fn === 'color' && /^#[0-9A-Fa-f]{6}$/.test(args[0]?.trim())) result.embed.color = args[0].trim();
+    else if (fn === 'footer') result.embed.footer = args.join(';').trim();
+    else if (fn === 'author') result.embed.author = args[0]?.trim() || '';
+    else if (fn === 'thumbnail') result.embed.thumbnail = Boolean(args[0]?.trim());
+    else if (fn === 'image') result.embed.image = Boolean(args[0]?.trim());
+    else if (fn === 'addfield' && args[0]?.trim() && args[1]?.trim() && result.embed.fields.length < 10) {
+      result.embed.fields.push({
+        name: args[0].trim(),
+        value: args[1].trim(),
+        inline: args[2]?.trim().toLowerCase() === 'true',
+      });
+    } else if (fn === 'addbutton' && args[0]?.trim() && result.buttons.length < 2) {
+      result.buttons.push(args[0].trim());
+    } else if (fn === 'addreactions') {
+      args.map((a) => a.trim()).filter(Boolean).slice(0, 3).forEach((e) => result.reactions.push(e));
+    } else if (fn === 'deletein') result.badges.push(`${Math.max(1, Number(args[0]) || 1)} sn sonra silinir`);
+    else if (fn === 'timeout') result.badges.push(`Timeout: ${args[1] || 0} dk`);
+    else if (fn === 'bulkdelete') result.badges.push(`Bulk Delete: ${args[0] || 0} mesaj`);
+    else if (fn === 'giverole' || fn === 'takerole' || fn === 'togglerole') result.badges.push(`Rol İşlemi (${fn})`);
+    else if (fn === 'sendchannel') result.badges.push('Kanala Ek Mesaj');
+    else if (fn === 'dmuser') result.badges.push('Üyeye DM');
+    else if (fn === 'arg') rep = `<${args[0]?.trim() || 'arg'}>`;
+    else if (fn === 'getuservar' || fn === 'getservervar') rep = '3';
+    else if (fn === 'adduservar' || fn === 'addservervar') rep = String(Number(args[1]) || 1);
+    else if (fn === 'subuservar' || fn === 'subservervar') rep = '2';
+    else if (fn === 'resetuservar') rep = '0';
+    else if (fn === 'random') rep = String(args[0]?.trim() || '1');
+    else if (fn === 'randomtext') rep = args[0]?.trim() || '';
+    else if (fn === 'if') rep = args[1] ?? '';
+    else if (fn === 'numberformat') rep = (Number(args[0]) || 12500).toLocaleString('tr-TR');
+    else if (fn === 'topuservar') rep = '1. @Üye — 5';
+
+    text = text.slice(0, m.index) + rep + text.slice(m.index + m[0].length);
+  }
+
+  result.content = text.replace(/\n{3,}/g, '\n\n').trim();
+  return result;
+}
 
 function createEmptyCommand() {
   return {
@@ -257,6 +438,7 @@ export default function CustomCommandsPage() {
   const [guideOpen, setGuideOpen] = useState(false);
   const [guideCategory, setGuideCategory] = useState('embed');
   const [guideSearch, setGuideSearch] = useState('');
+  const [previewOpen, setPreviewOpen] = useState(false);
   const scriptTextareaRef = useRef(null);
 
   const insertScriptAtCursor = (snippet) => {
@@ -480,6 +662,16 @@ export default function CustomCommandsPage() {
   const selectedAllowedRoles = current
     ? String(current.allowedRoleIds || '').split(',').map((x) => x.trim()).filter(Boolean)
     : [];
+
+  const lintIssues = useMemo(
+    () => (current?.messageType === 'SCRIPT' ? lintBdfdScript(current.scriptCode) : []),
+    [current?.messageType, current?.scriptCode]
+  );
+  const lintErrorsCount = lintIssues.filter((i) => i.level === 'error').length;
+  const scriptPreview = useMemo(
+    () => (previewOpen && current?.messageType === 'SCRIPT' ? parseBdfdPreview(current.scriptCode) : null),
+    [previewOpen, current?.messageType, current?.scriptCode]
+  );
 
   return (
     <div className="p-6 max-w-[1400px] mx-auto w-full space-y-4 animate-fadeIn text-zinc-100">
@@ -879,11 +1071,54 @@ export default function CustomCommandsPage() {
                             <BookOpen className="w-3.5 h-3.5" />
                             <span>Fonksiyon Rehberi</span>
                           </button>
+
+                          <button
+                            type="button"
+                            onClick={() => setPreviewOpen((v) => !v)}
+                            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-medium transition-colors cursor-pointer ${
+                              previewOpen
+                                ? 'bg-indigo-500/15 text-indigo-300 border-indigo-500/30'
+                                : 'bg-[#111113] hover:bg-[#1b1b1e] text-zinc-300 border-white/[0.08]'
+                            }`}
+                          >
+                            <Eye className="w-3.5 h-3.5" />
+                            <span>Canlı Önizleme</span>
+                          </button>
                         </div>
 
-                        <span className="text-[10px] font-mono text-zinc-400">
-                          {(current.scriptCode || '').length} / 4000
-                        </span>
+                        <div className="flex items-center gap-2">
+                          {current.scriptCode?.trim() && (
+                            <span
+                              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[10px] font-medium ${
+                                lintErrorsCount > 0
+                                  ? 'bg-rose-500/10 text-rose-300 border-rose-500/25'
+                                  : lintIssues.length > 0
+                                  ? 'bg-amber-500/10 text-amber-300 border-amber-500/25'
+                                  : 'bg-emerald-500/10 text-emerald-300 border-emerald-500/25'
+                              }`}
+                            >
+                              {lintErrorsCount > 0 ? (
+                                <>
+                                  <AlertCircle className="w-3 h-3" />
+                                  <span>{lintErrorsCount} hata</span>
+                                </>
+                              ) : lintIssues.length > 0 ? (
+                                <>
+                                  <AlertTriangle className="w-3 h-3" />
+                                  <span>{lintIssues.length} uyarı</span>
+                                </>
+                              ) : (
+                                <>
+                                  <Check className="w-3 h-3" />
+                                  <span>Sözdizimi temiz</span>
+                                </>
+                              )}
+                            </span>
+                          )}
+                          <span className="text-[10px] font-mono text-zinc-400">
+                            {(current.scriptCode || '').length} / 4000
+                          </span>
+                        </div>
                       </div>
 
                       {guideOpen && (
@@ -968,6 +1203,144 @@ export default function CustomCommandsPage() {
                         placeholder={`$title[Başlık]\n$color[#5865F2]\n$description[Merhaba $mention, zar: $random[1;6]]`}
                         className="w-full rounded-xl bg-[#0c0c0e] border border-white/[0.08] p-2.5 text-xs font-mono text-emerald-200 leading-relaxed outline-none"
                       />
+
+                      {lintIssues.length > 0 && (
+                        <div className="space-y-1">
+                          {lintIssues.map((issue, idx) => (
+                            <div
+                              key={idx}
+                              className={`flex items-center gap-2 px-2.5 py-1.5 rounded-lg border text-[11px] ${
+                                issue.level === 'error'
+                                  ? 'bg-rose-500/10 border-rose-500/20 text-rose-300'
+                                  : 'bg-amber-500/10 border-amber-500/20 text-amber-300'
+                              }`}
+                            >
+                              {issue.level === 'error' ? (
+                                <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                              ) : (
+                                <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                              )}
+                              <span>{issue.message}</span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+
+                      {previewOpen && scriptPreview && (
+                        <div className="rounded-xl bg-[#1e1f22] border border-white/[0.08] p-3.5 space-y-2.5">
+                          <div className="flex items-center justify-between gap-2 pb-2 border-b border-white/[0.06]">
+                            <div className="flex items-center gap-2">
+                              <div className="w-6 h-6 rounded-full bg-indigo-500 flex items-center justify-center text-[10px] font-bold text-white">
+                                M
+                              </div>
+                              <span className="text-xs font-semibold text-white">Midnight</span>
+                              <span className="px-1.5 py-0.5 rounded bg-[#5865F2] text-[9px] font-bold text-white">
+                                BOT
+                              </span>
+                            </div>
+                            <div className="flex flex-wrap items-center gap-1">
+                              {scriptPreview.badges.map((b, i) => (
+                                <span
+                                  key={i}
+                                  className="px-1.5 py-0.5 rounded bg-black/30 border border-white/10 text-[10px] text-zinc-300"
+                                >
+                                  {b}
+                                </span>
+                              ))}
+                            </div>
+                          </div>
+
+                          {scriptPreview.content && (
+                            <p className="text-xs text-zinc-200 whitespace-pre-wrap leading-relaxed">
+                              {scriptPreview.content}
+                            </p>
+                          )}
+
+                          {(scriptPreview.embed.title ||
+                            scriptPreview.embed.description ||
+                            scriptPreview.embed.footer ||
+                            scriptPreview.embed.author ||
+                            scriptPreview.embed.fields.length > 0) && (
+                            <div
+                              className="rounded-lg bg-[#2b2d31] border-l-4 p-3 space-y-2"
+                              style={{ borderLeftColor: scriptPreview.embed.color || '#5865F2' }}
+                            >
+                              <div className="flex items-start justify-between gap-3">
+                                <div className="space-y-1.5 min-w-0 flex-1">
+                                  {scriptPreview.embed.author && (
+                                    <div className="text-[11px] font-semibold text-zinc-200">
+                                      {scriptPreview.embed.author}
+                                    </div>
+                                  )}
+                                  {scriptPreview.embed.title && (
+                                    <div className="text-xs font-bold text-white">
+                                      {scriptPreview.embed.title}
+                                    </div>
+                                  )}
+                                  {scriptPreview.embed.description && (
+                                    <div className="text-xs text-zinc-300 whitespace-pre-wrap leading-relaxed">
+                                      {scriptPreview.embed.description}
+                                    </div>
+                                  )}
+                                  {scriptPreview.embed.fields.length > 0 && (
+                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
+                                      {scriptPreview.embed.fields.map((f, idx) => (
+                                        <div key={idx} className={f.inline ? '' : 'sm:col-span-2'}>
+                                          <div className="text-[11px] font-semibold text-zinc-100">{f.name}</div>
+                                          <div className="text-[11px] text-zinc-300">{f.value}</div>
+                                        </div>
+                                      ))}
+                                    </div>
+                                  )}
+                                </div>
+                                {scriptPreview.embed.thumbnail && (
+                                  <div className="w-14 h-14 rounded-lg bg-zinc-700/60 border border-white/10 flex items-center justify-center text-[10px] text-zinc-300 shrink-0">
+                                    Avatar
+                                  </div>
+                                )}
+                              </div>
+
+                              {(scriptPreview.embed.footer || scriptPreview.embed.timestamp) && (
+                                <div className="text-[10px] text-zinc-400 pt-1">
+                                  {[
+                                    scriptPreview.embed.footer,
+                                    scriptPreview.embed.timestamp ? 'Bugün saat 16:20' : '',
+                                  ]
+                                    .filter(Boolean)
+                                    .join(' • ')}
+                                </div>
+                              )}
+                            </div>
+                          )}
+
+                          {scriptPreview.buttons.length > 0 && (
+                            <div className="flex flex-wrap gap-1.5">
+                              {scriptPreview.buttons.map((b, idx) => (
+                                <span
+                                  key={idx}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-[#4e5058] text-[11px] font-medium text-white"
+                                >
+                                  {b}
+                                  <ExternalLink className="w-3 h-3 opacity-80" />
+                                </span>
+                              ))}
+                            </div>
+                          )}
+
+                          {scriptPreview.reactions.length > 0 && (
+                            <div className="flex items-center gap-1">
+                              {scriptPreview.reactions.map((r, idx) => (
+                                <span
+                                  key={idx}
+                                  className="px-2 py-0.5 rounded bg-[#2b2d31] border border-white/10 text-xs"
+                                >
+                                  {r} 1
+                                </span>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      )}
                     </div>
                   )}
 
