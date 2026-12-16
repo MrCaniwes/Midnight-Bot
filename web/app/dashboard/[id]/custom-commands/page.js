@@ -646,6 +646,16 @@ export default function CustomCommandsPage() {
     }
   };
 
+  const lintIssues = useMemo(
+    () => (current?.messageType === 'SCRIPT' ? lintBdfdScript(current.scriptCode) : []),
+    [current?.messageType, current?.scriptCode]
+  );
+  const lintErrorsCount = lintIssues.filter((i) => i.level === 'error').length;
+  const scriptPreview = useMemo(
+    () => (previewOpen && current?.messageType === 'SCRIPT' ? parseBdfdPreview(current.scriptCode) : null),
+    [previewOpen, current?.messageType, current?.scriptCode]
+  );
+
   if (loading) {
     return (
       <div className="py-16 flex flex-col items-center justify-center gap-3 text-xs text-zinc-400">
@@ -662,16 +672,6 @@ export default function CustomCommandsPage() {
   const selectedAllowedRoles = current
     ? String(current.allowedRoleIds || '').split(',').map((x) => x.trim()).filter(Boolean)
     : [];
-
-  const lintIssues = useMemo(
-    () => (current?.messageType === 'SCRIPT' ? lintBdfdScript(current.scriptCode) : []),
-    [current?.messageType, current?.scriptCode]
-  );
-  const lintErrorsCount = lintIssues.filter((i) => i.level === 'error').length;
-  const scriptPreview = useMemo(
-    () => (previewOpen && current?.messageType === 'SCRIPT' ? parseBdfdPreview(current.scriptCode) : null),
-    [previewOpen, current?.messageType, current?.scriptCode]
-  );
 
   return (
     <div className="p-6 max-w-[1400px] mx-auto w-full space-y-4 animate-fadeIn text-zinc-100">
