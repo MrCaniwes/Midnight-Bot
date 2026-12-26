@@ -50,6 +50,7 @@ import {
   AlertTriangle,
   Gamepad2,
 } from 'lucide-react';
+import { usePanel } from '@/components/dashboard/PanelProvider';
 
 export default function GuildExecutiveOverviewPage() {
   const params = useParams();
@@ -62,29 +63,7 @@ export default function GuildExecutiveOverviewPage() {
     currencyEmoji: '🪙',
   });
 
-  const [moduleStatuses, setModuleStatuses] = useState({
-    autorole: false,
-    welcome: false,
-    autoresponder: false,
-    modlog: false,
-    register: false,
-    clantag: false,
-    buttonroles: false,
-    tickets: false,
-    guard: false,
-    economy: false,
-    levels: false,
-    ai: false,
-    schedules: false,
-    invites: false,
-    media: false,
-    tempvoice: false,
-    streams: false,
-    giveaways: false,
-    birthdays: false,
-    warnings: false,
-    minigames: false,
-  });
+  const { moduleStatuses = {}, refreshModuleStatuses } = usePanel();
 
   const [loading, setLoading] = useState(true);
   const [copiedId, setCopiedId] = useState(false);
@@ -110,43 +89,6 @@ export default function GuildExecutiveOverviewPage() {
         const lbData = await lbRes.json();
         setLeaderboardData(lbData);
       }
-
-      // 3. Module enabled statuses
-      const checkModule = async (endpoint, key, condition) => {
-        try {
-          const res = await fetch(`/api/guilds/${guildId}/${endpoint}`);
-          if (res.ok) {
-            const json = await res.json();
-            if (condition(json)) {
-              setModuleStatuses((prev) => ({ ...prev, [key]: true }));
-            }
-          }
-        } catch {}
-      };
-
-      await Promise.allSettled([
-        checkModule('autorole', 'autorole', (d) => Boolean(d?.settings?.enabled)),
-        checkModule('welcome', 'welcome', (d) => Boolean(d?.settings?.welcomeEnabled || d?.settings?.leaveEnabled)),
-        checkModule('autoresponder', 'autoresponder', (d) => Array.isArray(d?.items) && d.items.some((i) => i.enabled)),
-        checkModule('modlog', 'modlog', (d) => Boolean(d?.settings?.enabled)),
-        checkModule('register', 'register', (d) => Boolean(d?.settings?.enabled)),
-        checkModule('clantag', 'clantag', (d) => Boolean(d?.settings?.enabled)),
-        checkModule('buttonroles', 'buttonroles', (d) => Array.isArray(d?.panels) && d.panels.length > 0),
-        checkModule('tickets', 'tickets', (d) => Boolean(d?.settings?.enabled)),
-        checkModule('guard', 'guard', (d) => Boolean(d?.settings?.enabled)),
-        checkModule('economy', 'economy', (d) => Boolean(d?.settings?.enabled)),
-        checkModule('levels', 'levels', (d) => Boolean(d?.settings?.enabled)),
-        checkModule('ai', 'ai', (d) => Boolean(d?.settings?.enabled)),
-        checkModule('schedules', 'schedules', (d) => Array.isArray(d?.schedules) && d.schedules.some((s) => s.enabled)),
-        checkModule('invites', 'invites', (d) => Boolean(d?.settings?.enabled)),
-        checkModule('media', 'media', (d) => Array.isArray(d?.items) && d.items.length > 0),
-        checkModule('tempvoice', 'tempvoice', (d) => Boolean(d?.settings?.enabled)),
-        checkModule('streams', 'streams', (d) => Array.isArray(d?.items) && d.items.some((s) => s.enabled !== false)),
-        checkModule('giveaways', 'giveaways', (d) => Array.isArray(d?.giveaways) && d.giveaways.some((g) => g.status === 'ACTIVE')),
-        checkModule('birthdays', 'birthdays', (d) => Boolean(d?.settings?.enabled)),
-        checkModule('warnings', 'warnings', (d) => Boolean(d?.settings?.enabled)),
-        checkModule('minigames', 'minigames', (d) => Boolean(d?.settings?.wordEnabled || d?.settings?.bomEnabled)),
-      ]);
     } catch (err) {
       console.error('Genel bakış verileri yüklenirken hata:', err);
     } finally {
@@ -203,8 +145,6 @@ export default function GuildExecutiveOverviewPage() {
   const topRichUser = ecoList[0] || null;
 
   // Count active modules
-  const activeModuleCount = Object.values(moduleStatuses).filter(Boolean).length;
-  const totalModuleCount = Object.keys(moduleStatuses).length;
 
   const modulePills = [
     { id: 'levels', name: 'Seviye & XP', icon: Zap, href: `/dashboard/${guildId}/levels`, active: moduleStatuses.levels },
@@ -229,6 +169,8 @@ export default function GuildExecutiveOverviewPage() {
     { id: 'warnings', name: 'Uyarı & Sicil Sistemi', icon: AlertTriangle, href: `/dashboard/${guildId}/warnings`, active: moduleStatuses.warnings },
     { id: 'minigames', name: 'Sohbet Oyunları', icon: Gamepad2, href: `/dashboard/${guildId}/minigames`, active: moduleStatuses.minigames },
   ];
+  const activeModuleCount = modulePills.filter((m) => m.active).length;
+  const totalModuleCount = modulePills.length;
 
   if (loading) {
     return (
@@ -265,10 +207,10 @@ export default function GuildExecutiveOverviewPage() {
         {/* Sol: SUNUCU */}
         <div className="lg:col-span-4 xl:col-span-3 flex flex-col">
           <div className="h-6 mb-2 px-1 flex items-center justify-between">
-            <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
+            <span className="text-[12px] font-semibold uppercase tracking-wider text-zinc-500">
               Sunucu
             </span>
-            <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 text-[11px] font-medium">
+            <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 text-[12px] font-medium">
               <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
               Çevrimiçi
             </span>
@@ -291,24 +233,24 @@ export default function GuildExecutiveOverviewPage() {
                 <h1 className="text-[15px] font-bold text-white truncate leading-tight">
                   {guild?.name || 'Sunucu'}
                 </h1>
-                <div className="text-[11px] text-zinc-500 truncate mt-0.5">
+                <div className="text-[12px] text-zinc-500 truncate mt-0.5">
                   {(guild?.memberCount || 0).toLocaleString()} Üye • {pingMs} ms
                 </div>
               </div>
             </div>
 
-            <div className="flex items-center justify-between gap-2 text-[11px] text-zinc-500 py-1.5 border-y border-white/[0.06]">
+            <div className="flex items-center justify-between gap-2 text-[12px] text-zinc-500 py-1.5 border-y border-white/[0.06]">
               <button
                 type="button"
                 onClick={handleCopyId}
-                className="flex items-center gap-1.5 font-mono text-[11px] text-zinc-500 hover:text-zinc-200 transition-colors cursor-pointer truncate"
+                className="flex items-center gap-1.5 font-mono text-[12px] text-zinc-500 hover:text-zinc-200 transition-colors cursor-pointer truncate"
                 title="Sunucu ID'sini kopyala"
               >
                 <Copy className="w-3 h-3 shrink-0" />
                 <span className="truncate">{copiedId ? 'Kopyalandı!' : `ID: ${guildId}`}</span>
               </button>
               {guild?.premiumSubscriptionCount > 0 && (
-                <span className="text-[11px] text-zinc-400 font-medium shrink-0">
+                <span className="text-[12px] text-zinc-400 font-medium shrink-0">
                   Sv.{guild.premiumTier} ({guild.premiumSubscriptionCount})
                 </span>
               )}
@@ -358,10 +300,10 @@ export default function GuildExecutiveOverviewPage() {
         {/* Sağ: GENEL DURUM */}
         <div className="lg:col-span-8 xl:col-span-9 flex flex-col">
           <div className="h-6 mb-2 px-1 flex items-center justify-between">
-            <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
+            <span className="text-[12px] font-semibold uppercase tracking-wider text-zinc-500">
               Genel Durum
             </span>
-            <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 text-[11px] font-medium">
+            <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 text-[12px] font-medium">
               Aktif
             </span>
           </div>
@@ -369,38 +311,38 @@ export default function GuildExecutiveOverviewPage() {
           <div className="flex-1 flex flex-col justify-between bg-[#111113] border border-white/[0.08] rounded-2xl p-4 gap-4">
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 flex-1">
               <div className="bg-[#161618] border border-white/[0.06] rounded-xl p-3.5 flex flex-col justify-center space-y-1">
-                <div className="text-[11px] text-zinc-500">Toplam Üye</div>
+                <div className="text-[12px] text-zinc-500">Toplam Üye</div>
                 <div className="text-xl font-bold text-white tabular-nums">
                   {(guild?.memberCount || 0).toLocaleString()}
                 </div>
-                <div className="text-[11px] text-zinc-500">Sunucu havuzu</div>
+                <div className="text-[12px] text-zinc-500">Sunucu havuzu</div>
               </div>
 
               <div className="bg-[#161618] border border-white/[0.06] rounded-xl p-3.5 flex flex-col justify-center space-y-1">
-                <div className="text-[11px] text-zinc-500">Sohbet Mesajları</div>
+                <div className="text-[12px] text-zinc-500">Sohbet Mesajları</div>
                 <div className="text-xl font-bold text-white tabular-nums">
                   {totalMessages.toLocaleString()}
                 </div>
-                <div className="text-[11px] text-zinc-500">Kayıtlı mesaj</div>
+                <div className="text-[12px] text-zinc-500">Kayıtlı mesaj</div>
               </div>
 
               <div className="bg-[#161618] border border-white/[0.06] rounded-xl p-3.5 flex flex-col justify-center space-y-1">
-                <div className="text-[11px] text-zinc-500">Ses Süresi</div>
+                <div className="text-[12px] text-zinc-500">Ses Süresi</div>
                 <div className="text-xl font-bold text-white tabular-nums">
                   {totalVoiceMinutes >= 60
                     ? `${Math.floor(totalVoiceMinutes / 60)} sa ${totalVoiceMinutes % 60} dk`
                     : `${totalVoiceMinutes} dk`}
                 </div>
-                <div className="text-[11px] text-zinc-500">Odada geçirilen</div>
+                <div className="text-[12px] text-zinc-500">Odada geçirilen</div>
               </div>
 
               <div className="bg-[#161618] border border-white/[0.06] rounded-xl p-3.5 flex flex-col justify-center space-y-1">
-                <div className="text-[11px] text-zinc-500">Ekonomi Hacmi</div>
+                <div className="text-[12px] text-zinc-500">Ekonomi Hacmi</div>
                 <div className="text-xl font-bold text-white tabular-nums flex items-center gap-1.5">
                   <span>{totalWealth.toLocaleString()}</span>
                   <span className="text-sm">{leaderboardData.currencyEmoji}</span>
                 </div>
-                <div className="text-[11px] text-zinc-500">Dolaşımdaki varlık</div>
+                <div className="text-[12px] text-zinc-500">Dolaşımdaki varlık</div>
               </div>
             </div>
 
@@ -412,7 +354,10 @@ export default function GuildExecutiveOverviewPage() {
               <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
-                  onClick={loadData}
+                  onClick={() => {
+                    loadData();
+                    refreshModuleStatuses();
+                  }}
                   className="bg-[#18181b] hover:bg-[#222226] border border-white/[0.08] text-zinc-200 font-medium text-xs px-3.5 py-2 rounded-xl flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
                 >
                   <RefreshCw className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
@@ -437,7 +382,7 @@ export default function GuildExecutiveOverviewPage() {
         {/* Sol: ALTYAPI */}
         <div className="lg:col-span-4 xl:col-span-3 flex flex-col">
           <div className="h-6 mb-2 px-1 flex items-center justify-between">
-            <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
+            <span className="text-[12px] font-semibold uppercase tracking-wider text-zinc-500">
               Altyapı
             </span>
           </div>
@@ -471,7 +416,7 @@ export default function GuildExecutiveOverviewPage() {
         {/* Sağ: SUNUCU ZİRVESİ */}
         <div className="lg:col-span-8 xl:col-span-9 flex flex-col">
           <div className="h-6 mb-2 px-1 flex items-center justify-between">
-            <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
+            <span className="text-[12px] font-semibold uppercase tracking-wider text-zinc-500">
               Sunucu Zirvesi
             </span>
             <Link
@@ -495,7 +440,7 @@ export default function GuildExecutiveOverviewPage() {
                   )}
                 </div>
                 <div className="min-w-0">
-                  <div className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
+                  <div className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
                     Seviye Şampiyonu
                   </div>
                   <div className="text-[13px] font-semibold text-white truncate">
@@ -517,7 +462,7 @@ export default function GuildExecutiveOverviewPage() {
                   )}
                 </div>
                 <div className="min-w-0">
-                  <div className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
+                  <div className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
                     En Zengin Üye
                   </div>
                   <div className="text-[13px] font-semibold text-white truncate">
@@ -539,7 +484,7 @@ export default function GuildExecutiveOverviewPage() {
                   )}
                 </div>
                 <div className="min-w-0">
-                  <div className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
+                  <div className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
                     Ses Odası Lideri
                   </div>
                   <div className="text-[13px] font-semibold text-white truncate">
@@ -560,7 +505,7 @@ export default function GuildExecutiveOverviewPage() {
         {/* Sol: BOT YETKİLERİ */}
         <div className="lg:col-span-4 xl:col-span-3 flex flex-col">
           <div className="h-6 mb-2 px-1 flex items-center justify-between">
-            <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
+            <span className="text-[12px] font-semibold uppercase tracking-wider text-zinc-500">
               Bot Yetkileri
             </span>
           </div>
@@ -574,21 +519,21 @@ export default function GuildExecutiveOverviewPage() {
                 >
                   <span className="text-zinc-300 truncate">{perm.label}</span>
                   {perm.status ? (
-                    <span className="text-[11px] font-medium text-emerald-400 shrink-0">Aktif</span>
+                    <span className="text-[12px] font-medium text-emerald-400 shrink-0">Aktif</span>
                   ) : (
-                    <span className="text-[11px] font-medium text-amber-400 shrink-0">Eksik</span>
+                    <span className="text-[12px] font-medium text-amber-400 shrink-0">Eksik</span>
                   )}
                 </div>
               ))}
             </div>
 
             {missingCount === 0 ? (
-              <div className="px-3 py-2 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 text-[11px] font-medium flex items-center gap-2">
+              <div className="px-3 py-2 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 text-[12px] font-medium flex items-center gap-2">
                 <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
                 <span>Tüm kritik yetkiler aktif.</span>
               </div>
             ) : (
-              <div className="px-3 py-2 rounded-xl bg-amber-500/10 border border-amber-500/20 text-amber-300 text-[11px] font-medium flex items-center gap-2">
+              <div className="px-3 py-2 rounded-xl bg-amber-500/10 border border-amber-500/20 text-amber-300 text-[12px] font-medium flex items-center gap-2">
                 <XCircle className="w-3.5 h-3.5 text-amber-400 shrink-0" />
                 <span>{missingCount} yetki eksik.</span>
               </div>
@@ -599,10 +544,10 @@ export default function GuildExecutiveOverviewPage() {
         {/* Sağ: MODÜL EKOSİSTEMİ */}
         <div className="lg:col-span-8 xl:col-span-9 flex flex-col">
           <div className="h-6 mb-2 px-1 flex items-center justify-between">
-            <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
+            <span className="text-[12px] font-semibold uppercase tracking-wider text-zinc-500">
               Modül Ekosistemi
             </span>
-            <span className="px-2 py-0.5 rounded-full bg-white/[0.06] border border-white/[0.08] text-zinc-300 text-[11px] font-medium tabular-nums">
+            <span className="px-2 py-0.5 rounded-full bg-white/[0.06] border border-white/[0.08] text-zinc-300 text-[12px] font-medium tabular-nums">
               {activeModuleCount} / {totalModuleCount} Aktif
             </span>
           </div>
@@ -615,7 +560,7 @@ export default function GuildExecutiveOverviewPage() {
                   style={{ width: `${integrationPercent}%` }}
                 />
               </div>
-              <div className="flex justify-between text-[11px] text-zinc-500">
+              <div className="flex justify-between text-[12px] text-zinc-500">
                 <span>Entegrasyon</span>
                 <span className="font-medium text-zinc-300 tabular-nums">%{integrationPercent}</span>
               </div>

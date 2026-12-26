@@ -6,16 +6,18 @@ import { useParams } from 'next/navigation';
 import {
   RefreshCw,
   CheckCircle2,
-  AlertCircle,
   Plus,
   Trash2,
   Hash,
   Send,
   X,
   Radio,
-  Save,
   Award,
 } from 'lucide-react';
+import ToggleSwitch from '@/components/dashboard/ToggleSwitch';
+import { usePanel } from '@/components/dashboard/PanelProvider';
+import SaveBar from '@/components/dashboard/SaveBar';
+import { canonical, useUnsavedGuard } from '@/components/dashboard/useSettingsForm';
 
 const INPUT_CLASS =
   'w-full px-3 py-2 rounded-xl bg-[#161618] border border-white/[0.08] focus:border-zinc-500 text-xs text-zinc-100 placeholder-zinc-500 outline-none transition-colors';
@@ -33,38 +35,18 @@ function getDiscordButtonClass(style) {
   return DISCORD_BUTTON_STYLES[style] || DISCORD_BUTTON_STYLES.SECONDARY;
 }
 
-function ToggleSwitch({ enabled, onClick }) {
-  return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={enabled}
-      onClick={onClick}
-      className={`relative inline-flex h-5 w-9 p-0.5 shrink-0 cursor-pointer rounded-full transition-colors duration-200 focus:outline-none ${
-        enabled ? 'bg-emerald-500' : 'bg-zinc-700'
-      }`}
-    >
-      <span
-        className={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow transition duration-200 ${
-          enabled ? 'translate-x-4' : 'translate-x-0'
-        }`}
-      />
-    </button>
-  );
-}
-
 function ColorPickerField({ label, value, defaultHex, onChange, inputBg = 'bg-[#161618]' }) {
   return (
     <div>
       <label className={LABEL_CLASS}>{label}</label>
       <div className="flex items-center gap-2">
-        <input
+        <input aria-label="Renk seç"
           type="color"
           value={value || defaultHex}
           onChange={(e) => onChange(e.target.value)}
           className={`w-9 h-9 rounded-lg ${inputBg} border border-white/[0.08] p-0.5 cursor-pointer shrink-0`}
         />
-        <input
+        <input aria-label="Renk kodu (Hex)"
           type="text"
           value={value || defaultHex}
           onChange={(e) => onChange(e.target.value)}
@@ -77,11 +59,13 @@ function ColorPickerField({ label, value, defaultHex, onChange, inputBg = 'bg-[#
 }
 
 export default function ButtonRolesDashboardPage() {
+  const { toast, confirm, failLoad } = usePanel();
   const params = useParams();
   const guildId = params?.id;
 
   const [guildDetails, setGuildDetails] = useState(null);
   const [panels, setPanels] = useState([]);
+  const [savedPanels, setSavedPanels] = useState({}); // id -> sunucudaki son hâli
   const [activePanelId, setActivePanelId] = useState(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -129,9 +113,14 @@ export default function ButtonRolesDashboardPage() {
 
         const panelsRes = await fetch(`/api/guilds/${guildId}/buttonroles`);
         const panelsData = await panelsRes.json();
+        if (!panelsRes.ok) {
+          failLoad(panelsData.error);
+          return;
+        }
 
         if (Array.isArray(panelsData.panels) && panelsData.panels.length > 0) {
           setPanels(panelsData.panels);
+          setSavedPanels(Object.fromEntries(panelsData.panels.map((p) => [p.id, p])));
           setActivePanelId(panelsData.panels[0].id);
           setPanelForm(panelsData.panels[0]);
         } else {
@@ -163,12 +152,31 @@ export default function ButtonRolesDashboardPage() {
         }
       } catch (err) {
         console.error('Veri yüklenemedi:', err);
+        failLoad();
       } finally {
         setLoading(false);
       }
     }
     loadData();
   }, [guildId]);
+
+  const savedPanel = savedPanels[panelForm.id];
+  const dirty = !loading && (!savedPanel || canonical(panelForm) !== canonical(savedPanel));
+  useUnsavedGuard(dirty && Boolean(savedPanel));
+
+  const confirmDiscard = async () =>
+    !dirty ||
+    !savedPanel ||
+    confirm({
+      title: 'Kaydedilmemiş değişiklikler var',
+      text: `"${panelForm.name}" panelindeki değişiklikler kaybolur.`,
+      confirmLabel: 'Kaydetmeden geç',
+      danger: true,
+    });
+
+  const handleSwitchPanel = async (panel) => {
+    if (panel.id !== panelForm.id && (await confirmDiscard())) selectPanel(panel);
+  };
 
   const selectPanel = (panel) => {
     setActivePanelId(panel.id);
@@ -178,7 +186,14 @@ export default function ButtonRolesDashboardPage() {
     if (panel.mode !== 'MODAL') setSimTab('message');
   };
 
-  const handleAddNewPanel = () => {
+  const handleAddNewPanel = async () => {
+    if (!(await confirmDiscard())) return;
+    addNewPanel(panels);
+  };
+
+  const addNewPanel = (panels) => {
+    setSaveStatus(null);
+    setSendStatus(null);
     const isModalDefault = panels.length % 2 === 1;
     const newPanel = isModalDefault
       ? {
@@ -231,28 +246,30 @@ export default function ButtonRolesDashboardPage() {
   };
 
   const handleDeletePanel = async () => {
-    if (!confirm(`"${panelForm.name}" panelini silmek istediğinize emin misiniz?`)) return;
+    if (!(await confirm({ title: `"${panelForm.name}" paneli silinsin mi?`, text: 'Bu işlem geri alınamaz.', confirmLabel: 'Paneli sil', danger: true }))) return;
     try {
-      await fetch(`/api/guilds/${guildId}/buttonroles/delete`, {
+      const res = await fetch(`/api/guilds/${guildId}/buttonroles/delete`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ panelId: panelForm.id }),
       });
+      if (!res.ok) throw new Error();
       const remaining = panels.filter((p) => p.id !== panelForm.id);
       setPanels(remaining);
       if (remaining.length > 0) {
         selectPanel(remaining[0]);
       } else {
-        handleAddNewPanel();
+        addNewPanel([]);
       }
     } catch (e) {
-      alert('Silme sırasında hata oluştu.');
+      toast('Panel silinemedi.');
     }
   };
 
   const handleSave = async () => {
     setSaving(true);
     setSaveStatus(null);
+    setSendStatus(null);
     try {
       const res = await fetch(`/api/guilds/${guildId}/buttonroles`, {
         method: 'POST',
@@ -261,7 +278,11 @@ export default function ButtonRolesDashboardPage() {
       });
       const data = await res.json();
       if (res.ok && data.success) {
-        setSaveStatus({ type: 'success', text: 'Panel ayarları başarıyla kaydedildi!' });
+        setSaveStatus({
+          type: data.warning ? 'warning' : 'success',
+          text: data.warning || 'Panel ayarları kaydedildi.',
+        });
+        setSavedPanels((prev) => ({ ...prev, [data.panel.id]: data.panel }));
         notifyModuleStatus('buttonroles', true);
         setPanels((prev) => prev.map((p) => (p.id === data.panel.id ? data.panel : p)));
         setPanelForm(data.panel);
@@ -272,23 +293,29 @@ export default function ButtonRolesDashboardPage() {
       setSaveStatus({ type: 'error', text: 'Bağlantı hatası: ' + err.message });
     } finally {
       setSaving(false);
-      setTimeout(() => setSaveStatus(null), 4000);
     }
   };
 
   const handleSendToDiscord = async () => {
     if (!panelForm.channelId) {
-      alert('Lütfen önce mesajın gönderileceği bir metin kanalı seçin.');
+      toast('Lütfen önce mesajın gönderileceği bir metin kanalı seçin.');
       return;
     }
     setSending(true);
     setSendStatus(null);
+    setSaveStatus(null);
     try {
-      await fetch(`/api/guilds/${guildId}/buttonroles`, {
+      const saveRes = await fetch(`/api/guilds/${guildId}/buttonroles`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ panel: panelForm }),
       });
+      const saveData = await saveRes.json().catch(() => ({}));
+      if (!saveRes.ok) {
+        setSendStatus({ type: 'error', text: saveData.error || 'Panel kaydedilemediği için gönderilmedi.' });
+        return;
+      }
+      setSavedPanels((prev) => ({ ...prev, [panelForm.id]: panelForm }));
 
       const res = await fetch(`/api/guilds/${guildId}/buttonroles/send`, {
         method: 'POST',
@@ -301,10 +328,10 @@ export default function ButtonRolesDashboardPage() {
           type: 'success',
           text: `Mesaj başarıyla #${guildDetails?.textChannels?.find((c) => c.id === panelForm.channelId)?.name || 'kanala'} gönderildi!`,
         });
-        setPanelForm((prev) => ({ ...prev, messageId: data.messageId }));
-        setPanels((prev) =>
-          prev.map((p) => (p.id === panelForm.id ? { ...p, messageId: data.messageId, channelId: panelForm.channelId } : p))
-        );
+        const published = { ...panelForm, messageId: data.messageId };
+        setPanelForm(published);
+        setPanels((prev) => prev.map((p) => (p.id === published.id ? published : p)));
+        setSavedPanels((prev) => ({ ...prev, [published.id]: published }));
       } else {
         setSendStatus({ type: 'error', text: data.error || 'Mesaj gönderilemedi.' });
       }
@@ -312,13 +339,12 @@ export default function ButtonRolesDashboardPage() {
       setSendStatus({ type: 'error', text: 'Bota ulaşılamadı: ' + err.message });
     } finally {
       setSending(false);
-      setTimeout(() => setSendStatus(null), 5000);
     }
   };
 
   const handleAddButton = () => {
     if ((panelForm.buttons?.length || 0) >= 25) {
-      alert('Discord bir mesajda en fazla 25 buton destekler.');
+      toast('Discord bir mesajda en fazla 25 buton destekler.');
       return;
     }
     const newBtn = {
@@ -365,7 +391,7 @@ export default function ButtonRolesDashboardPage() {
                 <button
                   key={p.id}
                   type="button"
-                  onClick={() => selectPanel(p)}
+                  onClick={() => handleSwitchPanel(p)}
                   className={`flex items-center gap-2 py-1.5 px-3 rounded-lg text-xs font-medium whitespace-nowrap transition-colors ${
                     isActive
                       ? 'bg-[#1f1f23] text-white border border-white/[0.08]'
@@ -409,15 +435,6 @@ export default function ButtonRolesDashboardPage() {
             <Trash2 className="w-4 h-4" />
           </button>
 
-          <button
-            type="button"
-            onClick={handleSave}
-            disabled={saving || loading}
-            className="px-3.5 py-2 rounded-xl bg-[#18181b] hover:bg-[#222226] border border-white/[0.08] text-zinc-200 text-xs font-medium flex items-center gap-1.5 transition-colors disabled:opacity-50"
-          >
-            {saving ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
-            <span>{saving ? 'Kaydediliyor...' : 'Kaydet'}</span>
-          </button>
 
           <button
             type="button"
@@ -431,24 +448,14 @@ export default function ButtonRolesDashboardPage() {
         </div>
       </div>
 
-      {/* Status Alerts */}
-      {[saveStatus, sendStatus].filter(Boolean).map((st, i) => (
-        <div
-          key={i}
-          className={`px-4 py-2.5 rounded-xl flex items-center gap-2.5 text-xs font-medium border animate-fadeIn ${
-            st.type === 'success'
-              ? 'bg-emerald-500/10 border-emerald-500/20 text-emerald-300'
-              : 'bg-rose-500/10 border-rose-500/20 text-rose-300'
-          }`}
-        >
-          {st.type === 'success' ? (
-            <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-          ) : (
-            <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
-          )}
-          <span>{st.text}</span>
-        </div>
-      ))}
+      <SaveBar
+        dirty={dirty}
+        saving={saving}
+        onSave={handleSave}
+        onReset={savedPanel ? () => setPanelForm(savedPanel) : undefined}
+        status={saveStatus || sendStatus}
+        dirtyText={savedPanel ? undefined : 'Bu panel henüz kaydedilmedi'}
+      />
 
       {loading ? (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start animate-pulse">
@@ -460,7 +467,7 @@ export default function ButtonRolesDashboardPage() {
           {/* LEFT COLUMN: Configuration Studio (7 Cols) */}
           <div className="lg:col-span-7 space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
+              <span className="text-[12px] font-semibold uppercase tracking-wider text-zinc-500">
                 PANEL YAPILANDIRMASI
               </span>
 
@@ -532,7 +539,7 @@ export default function ButtonRolesDashboardPage() {
                               <Icon className="w-3.5 h-3.5" />
                             </div>
                             <span
-                              className={`text-[10px] font-medium px-2 py-0.5 rounded-md ${
+                              className={`text-[11px] font-medium px-2 py-0.5 rounded-md ${
                                 active
                                   ? 'bg-white text-zinc-950 font-semibold'
                                   : 'bg-[#111113] text-zinc-500 border border-white/[0.06]'
@@ -542,7 +549,7 @@ export default function ButtonRolesDashboardPage() {
                             </span>
                           </div>
                           <span className="font-semibold text-xs text-zinc-100">{m.title}</span>
-                          <span className="text-[11px] text-zinc-500 mt-1 leading-relaxed">
+                          <span className="text-[12px] text-zinc-500 mt-1 leading-relaxed">
                             {m.desc}
                           </span>
                         </button>
@@ -555,10 +562,10 @@ export default function ButtonRolesDashboardPage() {
                   {/* Panel Adı + Kanal */}
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                     <div>
-                      <label className={LABEL_CLASS}>
+                      <label htmlFor="buttonroles-alan-1" className={LABEL_CLASS}>
                         Panel Adı <span className="text-zinc-500 font-normal">(İç Tanım)</span>
                       </label>
-                      <input
+                      <input id="buttonroles-alan-1"
                         type="text"
                         value={panelForm.name}
                         onChange={(e) => updateForm('name', e.target.value)}
@@ -568,8 +575,8 @@ export default function ButtonRolesDashboardPage() {
                     </div>
 
                     <div>
-                      <label className={LABEL_CLASS}>Hedef Metin Kanalı *</label>
-                      <select
+                      <label htmlFor="buttonroles-alan-2" className={LABEL_CLASS}>Hedef Metin Kanalı *</label>
+                      <select id="buttonroles-alan-2"
                         value={panelForm.channelId}
                         onChange={(e) => updateForm('channelId', e.target.value)}
                         className={INPUT_CLASS}
@@ -587,8 +594,8 @@ export default function ButtonRolesDashboardPage() {
                   {/* Mesaj Formatı + Vurgu Rengi */}
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                     <div>
-                      <label className={LABEL_CLASS}>Mesaj Formatı</label>
-                      <select
+                      <label htmlFor="buttonroles-alan-3" className={LABEL_CLASS}>Mesaj Formatı</label>
+                      <select id="buttonroles-alan-3"
                         value={panelForm.messageType}
                         onChange={(e) => updateForm('messageType', e.target.value)}
                         className={INPUT_CLASS}
@@ -607,8 +614,8 @@ export default function ButtonRolesDashboardPage() {
                   </div>
 
                   <div>
-                    <label className={LABEL_CLASS}>Mesaj Başlığı</label>
-                    <input
+                    <label htmlFor="buttonroles-alan-4" className={LABEL_CLASS}>Mesaj Başlığı</label>
+                    <input id="buttonroles-alan-4"
                       type="text"
                       value={panelForm.title}
                       onChange={(e) => updateForm('title', e.target.value)}
@@ -618,8 +625,8 @@ export default function ButtonRolesDashboardPage() {
                   </div>
 
                   <div>
-                    <label className={LABEL_CLASS}>Mesaj Açıklaması</label>
-                    <textarea
+                    <label htmlFor="buttonroles-alan-5" className={LABEL_CLASS}>Mesaj Açıklaması</label>
+                    <textarea id="buttonroles-alan-5"
                       rows={3}
                       value={panelForm.description}
                       onChange={(e) => updateForm('description', e.target.value)}
@@ -628,7 +635,7 @@ export default function ButtonRolesDashboardPage() {
                     />
                   </div>
 
-                  <div className="pt-3 border-t border-white/[0.06] flex items-center justify-between text-[11px]">
+                  <div className="pt-3 border-t border-white/[0.06] flex items-center justify-between text-[12px]">
                     {panelForm.messageId ? (
                       <span className="text-emerald-400 font-medium flex items-center gap-1.5">
                         <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
@@ -658,7 +665,7 @@ export default function ButtonRolesDashboardPage() {
                           <h3 className="text-xs font-semibold text-zinc-100">
                             Buton & Rol Listesi ({panelForm.buttons?.length || 0}/25)
                           </h3>
-                          <p className="text-[11px] text-zinc-500 mt-0.5">
+                          <p className="text-[12px] text-zinc-500 mt-0.5">
                             Tıklandığında verilecek veya alınacak rolleri yapılandırın
                           </p>
                         </div>
@@ -681,7 +688,7 @@ export default function ButtonRolesDashboardPage() {
                           >
                             <div className="flex items-center justify-between gap-2">
                               <span className="text-xs font-medium text-zinc-300 flex items-center gap-2">
-                                <span className="w-5 h-5 rounded-md bg-[#242429] border border-white/[0.08] text-zinc-300 flex items-center justify-center text-[10px] font-mono">
+                                <span className="w-5 h-5 rounded-md bg-[#242429] border border-white/[0.08] text-zinc-300 flex items-center justify-center text-[11px] font-mono">
                                   {idx + 1}
                                 </span>
                                 Buton #{idx + 1}
@@ -698,10 +705,10 @@ export default function ButtonRolesDashboardPage() {
 
                             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                               <div>
-                                <label className="block text-[11px] font-medium text-zinc-400 mb-1">
+                                <label htmlFor={`buttonroles-alan-6-${btn.id || idx}`} className="block text-[12px] font-medium text-zinc-400 mb-1">
                                   Buton Başlığı
                                 </label>
-                                <input
+                                <input id={`buttonroles-alan-6-${btn.id || idx}`}
                                   type="text"
                                   value={btn.label}
                                   onChange={(e) => handleUpdateButton(idx, 'label', e.target.value)}
@@ -711,10 +718,10 @@ export default function ButtonRolesDashboardPage() {
                               </div>
 
                               <div>
-                                <label className="block text-[11px] font-medium text-zinc-400 mb-1">
+                                <label htmlFor={`buttonroles-alan-7-${btn.id || idx}`} className="block text-[12px] font-medium text-zinc-400 mb-1">
                                   Emoji
                                 </label>
-                                <input
+                                <input id={`buttonroles-alan-7-${btn.id || idx}`}
                                   type="text"
                                   value={btn.emoji || ''}
                                   onChange={(e) => handleUpdateButton(idx, 'emoji', e.target.value)}
@@ -724,10 +731,10 @@ export default function ButtonRolesDashboardPage() {
                               </div>
 
                               <div>
-                                <label className="block text-[11px] font-medium text-zinc-400 mb-1">
+                                <label htmlFor={`buttonroles-alan-8-${btn.id || idx}`} className="block text-[12px] font-medium text-zinc-400 mb-1">
                                   Buton Rengi
                                 </label>
-                                <select
+                                <select id={`buttonroles-alan-8-${btn.id || idx}`}
                                   value={btn.style || 'SECONDARY'}
                                   onChange={(e) => handleUpdateButton(idx, 'style', e.target.value)}
                                   className="w-full px-3 py-1.5 rounded-lg bg-[#111113] border border-white/[0.08] focus:border-zinc-500 text-xs text-zinc-100 outline-none"
@@ -741,10 +748,10 @@ export default function ButtonRolesDashboardPage() {
                             </div>
 
                             <div>
-                              <label className="block text-[11px] font-medium text-zinc-400 mb-1">
+                              <label htmlFor={`buttonroles-alan-9-${btn.id || idx}`} className="block text-[12px] font-medium text-zinc-400 mb-1">
                                 Verilecek / Alınacak Discord Rolü *
                               </label>
-                              <select
+                              <select id={`buttonroles-alan-9-${btn.id || idx}`}
                                 value={btn.roleId || ''}
                                 onChange={(e) => handleUpdateButton(idx, 'roleId', e.target.value)}
                                 className="w-full px-3 py-2 rounded-lg bg-[#111113] border border-white/[0.08] focus:border-zinc-500 text-xs text-zinc-100 outline-none"
@@ -771,8 +778,8 @@ export default function ButtonRolesDashboardPage() {
                     <>
                       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
                         <div className="sm:col-span-2">
-                          <label className={LABEL_CLASS}>Aksiyon Buton Metni</label>
-                          <input
+                          <label htmlFor="buttonroles-alan-10" className={LABEL_CLASS}>Aksiyon Buton Metni</label>
+                          <input id="buttonroles-alan-10"
                             type="text"
                             value={panelForm.buttonLabel || ''}
                             onChange={(e) => updateForm('buttonLabel', e.target.value)}
@@ -782,8 +789,8 @@ export default function ButtonRolesDashboardPage() {
                         </div>
 
                         <div>
-                          <label className={LABEL_CLASS}>Buton Emojisi</label>
-                          <input
+                          <label htmlFor="buttonroles-alan-11" className={LABEL_CLASS}>Buton Emojisi</label>
+                          <input id="buttonroles-alan-11"
                             type="text"
                             value={panelForm.buttonEmoji || ''}
                             onChange={(e) => updateForm('buttonEmoji', e.target.value)}
@@ -795,8 +802,8 @@ export default function ButtonRolesDashboardPage() {
 
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                         <div>
-                          <label className={LABEL_CLASS}>Açılacak Modal Form Başlığı</label>
-                          <input
+                          <label htmlFor="buttonroles-alan-12" className={LABEL_CLASS}>Açılacak Modal Form Başlığı</label>
+                          <input id="buttonroles-alan-12"
                             type="text"
                             value={panelForm.modalTitle || ''}
                             onChange={(e) => updateForm('modalTitle', e.target.value)}
@@ -806,8 +813,8 @@ export default function ButtonRolesDashboardPage() {
                         </div>
 
                         <div>
-                          <label className={LABEL_CLASS}>Buton Rengi</label>
-                          <select
+                          <label htmlFor="buttonroles-alan-13" className={LABEL_CLASS}>Buton Rengi</label>
+                          <select id="buttonroles-alan-13"
                             value={panelForm.buttonStyle || 'SUCCESS'}
                             onChange={(e) => updateForm('buttonStyle', e.target.value)}
                             className={INPUT_CLASS}
@@ -822,10 +829,10 @@ export default function ButtonRolesDashboardPage() {
 
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                         <div>
-                          <label className={LABEL_CLASS}>
+                          <label htmlFor="buttonroles-alan-14" className={LABEL_CLASS}>
                             Gerekli Rol <span className="text-zinc-500 font-normal">(Kimler Kullanabilir?)</span>
                           </label>
-                          <select
+                          <select id="buttonroles-alan-14"
                             value={panelForm.requiredRoleId || ''}
                             onChange={(e) => updateForm('requiredRoleId', e.target.value)}
                             className={INPUT_CLASS}
@@ -837,16 +844,16 @@ export default function ButtonRolesDashboardPage() {
                               </option>
                             ))}
                           </select>
-                          <p className="text-[11px] text-zinc-500 mt-1">
+                          <p className="text-[12px] text-zinc-500 mt-1">
                             Örn: 50. Seviye veya Sunucu Takviyecisi (Booster).
                           </p>
                         </div>
 
                         <div>
-                          <label className={LABEL_CLASS}>
+                          <label htmlFor="buttonroles-alan-15" className={LABEL_CLASS}>
                             Pozisyon Referans Rolü <span className="text-zinc-500 font-normal">(Taban)</span>
                           </label>
-                          <select
+                          <select id="buttonroles-alan-15"
                             value={panelForm.baseRoleId || ''}
                             onChange={(e) => updateForm('baseRoleId', e.target.value)}
                             className={INPUT_CLASS}
@@ -858,7 +865,7 @@ export default function ButtonRolesDashboardPage() {
                               </option>
                             ))}
                           </select>
-                          <p className="text-[11px] text-zinc-500 mt-1">
+                          <p className="text-[12px] text-zinc-500 mt-1">
                             Yeni roller bu rolün hemen üst sırasına yerleştirilir.
                           </p>
                         </div>
@@ -872,11 +879,11 @@ export default function ButtonRolesDashboardPage() {
                       >
                         <div>
                           <div className="text-xs font-medium text-zinc-100">Gradyan Rol Desteği</div>
-                          <p className="text-[11px] text-zinc-500 mt-0.5">
+                          <p className="text-[12px] text-zinc-500 mt-0.5">
                             Sunucuda 3 takviyeli Gradyan Rol özelliği aktifse çift renkli geçiş uygulanır
                           </p>
                         </div>
-                        <ToggleSwitch
+                        <ToggleSwitch label="Gradyan Rol Desteği"
                           enabled={panelForm.allowGradient !== false}
                           onClick={(e) => {
                             e.stopPropagation();
@@ -894,10 +901,10 @@ export default function ButtonRolesDashboardPage() {
           {/* RIGHT COLUMN: Sticky Live Preview (5 Cols, compact height) */}
           <div className="lg:col-span-5 lg:sticky lg:top-5 space-y-2.5">
             <div className="flex items-center justify-between">
-              <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
+              <span className="text-[12px] font-semibold uppercase tracking-wider text-zinc-500">
                 CANLI ÖNİZLEME
               </span>
-              <span className="inline-flex items-center gap-1 text-[11px] font-mono text-zinc-400 bg-[#111113] border border-white/[0.08] px-2 py-0.5 rounded-md">
+              <span className="inline-flex items-center gap-1 text-[12px] font-mono text-zinc-400 bg-[#111113] border border-white/[0.08] px-2 py-0.5 rounded-md">
                 <Hash className="w-3 h-3 text-zinc-500" />
                 {selectedChannel ? selectedChannel.name : 'rol-al'}
               </span>
@@ -937,10 +944,10 @@ export default function ButtonRolesDashboardPage() {
                       </div>
                       <div className="flex items-center gap-1.5">
                         <span className="text-xs font-semibold text-white">Midnight Bot</span>
-                        <span className="px-1.5 py-0.5 rounded bg-[#5865F2] text-white text-[9px] font-bold uppercase tracking-wider">
+                        <span className="px-1.5 py-0.5 rounded bg-[#5865F2] text-white text-[10px] font-bold uppercase tracking-wider">
                           BOT
                         </span>
-                        <span className="text-[10px] text-zinc-500 ml-1">Bugün 17:26</span>
+                        <span className="text-[11px] text-zinc-500 ml-1">Bugün 17:26</span>
                       </div>
                     </div>
 
@@ -964,7 +971,7 @@ export default function ButtonRolesDashboardPage() {
                                 className="absolute top-0 left-0 right-0 h-1"
                                 style={{ backgroundColor: panelForm.accentColor || '#E67E22' }}
                               />
-                              <div className="inline-flex items-center px-2 py-0.5 rounded text-[9px] font-semibold tracking-wider bg-white/[0.05] text-zinc-400 border border-white/[0.08] uppercase">
+                              <div className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-semibold tracking-wider bg-white/[0.05] text-zinc-400 border border-white/[0.08] uppercase">
                                 COMPONENTS V2 • CONTAINER
                               </div>
                             </>
@@ -1006,7 +1013,7 @@ export default function ButtonRolesDashboardPage() {
                                 )}
                                 <span>{panelForm.buttonLabel || '🏆 50. Seviye Rolünü Ayarla'}</span>
                               </button>
-                              <span className="text-[10px] text-zinc-500 block">
+                              <span className="text-[11px] text-zinc-500 block">
                                 (Form penceresini görmek için butona tıklayın)
                               </span>
                             </div>
@@ -1020,7 +1027,7 @@ export default function ButtonRolesDashboardPage() {
                   <div className="bg-[#1c1d22] border border-white/[0.08] rounded-xl p-4 space-y-3.5 animate-fadeIn">
                     <div className="flex items-center justify-between pb-2.5 border-b border-white/[0.06]">
                       <div className="flex items-center gap-2 min-w-0">
-                        <div className="w-6 h-6 rounded-full bg-[#242429] border border-white/[0.08] flex items-center justify-center text-white text-[10px] font-semibold shrink-0">
+                        <div className="w-6 h-6 rounded-full bg-[#242429] border border-white/[0.08] flex items-center justify-center text-white text-[11px] font-semibold shrink-0">
                           M
                         </div>
                         <span className="text-xs font-semibold text-white truncate">
@@ -1036,16 +1043,16 @@ export default function ButtonRolesDashboardPage() {
                       </button>
                     </div>
 
-                    <div className="p-2.5 bg-amber-500/10 border border-amber-500/20 rounded-lg text-[11px] text-amber-300 leading-relaxed">
+                    <div className="p-2.5 bg-amber-500/10 border border-amber-500/20 rounded-lg text-[12px] text-amber-300 leading-relaxed">
                       Bu form Midnight Bot uygulamasına gönderilecek. Hassas bilgilerinizi paylaşmadığınızdan emin olun.
                     </div>
 
                     <div className="space-y-3">
                       <div>
-                        <label className="block text-[11px] font-medium text-zinc-300 mb-1">
+                        <label htmlFor="buttonroles-alan-16" className="block text-[12px] font-medium text-zinc-300 mb-1">
                           Rol İsmi <span className="text-rose-400">*</span>
                         </label>
-                        <input
+                        <input id="buttonroles-alan-16"
                           type="text"
                           value={modalSimName}
                           onChange={(e) => setModalSimName(e.target.value)}
@@ -1070,7 +1077,7 @@ export default function ButtonRolesDashboardPage() {
                       />
 
                       <div className="p-2.5 bg-[#111113] rounded-lg border border-white/[0.06] text-center space-y-1">
-                        <span className="text-[10px] text-zinc-500 uppercase font-semibold tracking-wider block">
+                        <span className="text-[11px] text-zinc-500 uppercase font-semibold tracking-wider block">
                           Oluşacak Rol Görünümü
                         </span>
                         <span
@@ -1099,10 +1106,11 @@ export default function ButtonRolesDashboardPage() {
                       <button
                         type="button"
                         onClick={() => {
-                          alert(
+                          toast(
                             `Canlı Simülatör:\nRol İsmi: ${modalSimName}\nRenkler: ${modalSimColor1} ${
                               modalSimColor2 ? '/ ' + modalSimColor2 : ''
-                            }`
+                            }`,
+                            'success'
                           );
                           setSimTab('message');
                         }}
@@ -1116,7 +1124,7 @@ export default function ButtonRolesDashboardPage() {
               </div>
 
               {/* Footer Status Strip */}
-              <div className="pt-2.5 border-t border-white/[0.06] text-[11px] text-zinc-400 flex items-center justify-between flex-wrap gap-2">
+              <div className="pt-2.5 border-t border-white/[0.06] text-[12px] text-zinc-400 flex items-center justify-between flex-wrap gap-2">
                 <span>
                   Mod:{' '}
                   <strong className="text-zinc-200 font-medium">
@@ -1124,7 +1132,7 @@ export default function ButtonRolesDashboardPage() {
                   </strong>
                 </span>
                 <div className="flex items-center gap-2.5">
-                  <span className="font-mono text-[10px] text-zinc-400 bg-[#161618] px-2 py-0.5 rounded border border-white/[0.06]">
+                  <span className="font-mono text-[11px] text-zinc-400 bg-[#161618] px-2 py-0.5 rounded border border-white/[0.06]">
                     {panelForm.messageType === 'CONTAINER' ? 'Components V2' : 'Embed'}
                   </span>
                   <span

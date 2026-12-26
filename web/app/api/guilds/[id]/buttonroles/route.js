@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { requireGuildManager, safeErrorResponse } from '@/lib/guildAuth';
+import { persistResponse, loadFailedResponse } from '@/lib/persist';
 import prisma from '@/lib/prisma';
 
 const BOT_API_URL = process.env.BOT_API_URL || 'http://bot:4000';
@@ -29,17 +30,21 @@ export async function GET(request, { params }) {
   // 2. Prisma / Fallback Store
   try {
     let panels = [];
+    let dbFailed = false;
     try {
       panels = await prisma.buttonRolePanel.findMany({
         where: { guildId },
         orderBy: { createdAt: 'desc' },
       });
-    } catch (e) {}
+    } catch {
+      dbFailed = true;
+    }
 
     if ((!panels || panels.length === 0) && fallbackPanelsStore.has(guildId)) {
       panels = fallbackPanelsStore.get(guildId) || [];
     }
 
+    if (dbFailed && !fallbackPanelsStore.has(guildId)) return loadFailedResponse();
     return NextResponse.json({ panels: panels || [] });
   } catch (err) {
     return NextResponse.json({ panels: fallbackPanelsStore.get(guildId) || [] });
@@ -78,15 +83,8 @@ export async function POST(request, { params }) {
       allowGradient: panelData.allowGradient !== undefined ? Boolean(panelData.allowGradient) : true,
     };
 
-    // Belleğe yaz
-    const currentList = fallbackPanelsStore.get(guildId) || [];
-    const existingIdx = currentList.findIndex((p) => p.id === id);
-    if (existingIdx >= 0) {
-      currentList[existingIdx] = normalized;
-    } else {
-      currentList.unshift(normalized);
-    }
-    fallbackPanelsStore.set(guildId, currentList);
+    let botSaved = false;
+    let dbSaved = false;
 
     // Prisma'ya yaz
     try {
@@ -95,22 +93,35 @@ export async function POST(request, { params }) {
         create: { ...normalized, buttons: normalized.buttons },
         update: { ...normalized, buttons: normalized.buttons },
       });
+      dbSaved = true;
     } catch (dbErr) {
       console.warn('[Web API] Prisma buttonRolePanel kaydetme hatası:', dbErr.message);
     }
 
     // Bot API'ye bildir
     try {
-      await fetch(`${BOT_API_URL}/api/buttonroles`, {
+      const botRes = await fetch(`${BOT_API_URL}/api/buttonroles`, {
         method: 'POST',
         headers: { ...auth.headers, 'Content-Type': 'application/json' },
         body: JSON.stringify({ guildId, panel: normalized }),
       });
+      botSaved = botRes.ok;
     } catch (botErr) {
       console.warn('[Web API] Bota panel iletilemedi:', botErr.message);
     }
 
-    return NextResponse.json({ success: true, panel: normalized });
+    if (botSaved || dbSaved) {
+      const currentList = fallbackPanelsStore.get(guildId) || [];
+      const existingIdx = currentList.findIndex((p) => p.id === id);
+      if (existingIdx >= 0) {
+        currentList[existingIdx] = normalized;
+      } else {
+        currentList.unshift(normalized);
+      }
+      fallbackPanelsStore.set(guildId, currentList);
+    }
+
+    return persistResponse({ bot: botSaved, db: dbSaved }, { panel: normalized });
   } catch (err) {
     return safeErrorResponse('Web API ButtonRoles POST', err, 'Ayarlar kaydedilemedi.', 500);
   }

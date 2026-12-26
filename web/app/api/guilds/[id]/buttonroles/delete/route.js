@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { requireGuildManager, safeErrorResponse } from '@/lib/guildAuth';
+import { persistResponse } from '@/lib/persist';
 import prisma from '@/lib/prisma';
 
 const BOT_API_URL = process.env.BOT_API_URL || 'http://bot:4000';
@@ -17,29 +18,33 @@ export async function POST(request, { params }) {
       return NextResponse.json({ error: 'panelId eksik' }, { status: 400 });
     }
 
-    // Bellekten sil
-    if (fallbackPanelsStore.has(guildId)) {
-      const list = fallbackPanelsStore.get(guildId) || [];
-      fallbackPanelsStore.set(guildId, list.filter((p) => p.id !== panelId));
-    }
+    let botDeleted = false;
+    let dbDeleted = false;
 
     // Prisma'dan sil (guildId sahipliği ile sınırlandırılmış)
     try {
       await prisma.buttonRolePanel.deleteMany({
         where: { id: panelId, guildId },
       });
+      dbDeleted = true;
     } catch (e) {}
 
     // Bot API'ye bildir
     try {
-      await fetch(`${BOT_API_URL}/api/buttonroles/delete`, {
+      const botRes = await fetch(`${BOT_API_URL}/api/buttonroles/delete`, {
         method: 'POST',
         headers: { ...auth.headers, 'Content-Type': 'application/json' },
         body: JSON.stringify({ guildId, panelId }),
       });
+      botDeleted = botRes.ok;
     } catch (e) {}
 
-    return NextResponse.json({ success: true });
+    if ((botDeleted || dbDeleted) && fallbackPanelsStore.has(guildId)) {
+      const list = fallbackPanelsStore.get(guildId) || [];
+      fallbackPanelsStore.set(guildId, list.filter((p) => p.id !== panelId));
+    }
+
+    return persistResponse({ bot: botDeleted, db: dbDeleted });
   } catch (err) {
     return safeErrorResponse('Web API ButtonRoles Delete', err, 'Panel silinemedi.', 500);
   }

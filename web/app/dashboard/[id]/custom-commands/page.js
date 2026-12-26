@@ -8,7 +8,6 @@ import {
   Trash2,
   Save,
   Loader2,
-  CheckCircle2,
   AlertCircle,
   EyeOff,
   AlertTriangle,
@@ -29,6 +28,9 @@ import {
   Search,
   X,
 } from 'lucide-react';
+import SaveBar from '@/components/dashboard/SaveBar';
+import { useSettingsForm } from '@/components/dashboard/useSettingsForm';
+import { usePanel } from '@/components/dashboard/PanelProvider';
 
 const BDFD_TEMPLATES = [
   {
@@ -310,6 +312,7 @@ function createEmptyCommand() {
 }
 
 export default function CustomCommandsPage() {
+  const { failLoad } = usePanel();
   const params = useParams();
   const guildId = params?.id;
 
@@ -376,18 +379,18 @@ export default function CustomCommandsPage() {
     if (!guildId) return;
     setLoading(true);
     fetch(`/api/guilds/${guildId}/custom-commands`, { cache: 'no-store' })
-      .then((r) => r.json())
+      .then(async (r) => {
+        const data = await r.json().catch(() => ({}));
+        if (!r.ok || data.error) throw new Error(data.error);
+        return data;
+      })
       .then((data) => {
-        if (data.error) {
-          setErrorMsg(data.error);
-          return;
-        }
         setCommands(Array.isArray(data.commands) ? data.commands : []);
         setRoles(Array.isArray(data.roles) ? data.roles : []);
         setChannels(Array.isArray(data.channels) ? data.channels : []);
         setReservedNames(Array.isArray(data.reservedNames) ? data.reservedNames : []);
       })
-      .catch(() => setErrorMsg('Özel komutlar yüklenemedi.'))
+      .catch((err) => failLoad(err.message))
       .finally(() => setLoading(false));
     loadGuildVars();
   }, [guildId]);
@@ -501,6 +504,17 @@ export default function CustomCommandsPage() {
     updateCurrent({ options: opts });
   };
 
+  const form = useSettingsForm(commands, setCommands, !loading);
+  const barStatus = useMemo(
+    () =>
+      errorMsg
+        ? { type: 'error', text: errorMsg }
+        : successMsg
+        ? { type: 'success', text: successMsg }
+        : null,
+    [errorMsg, successMsg]
+  );
+
   const handleSave = async () => {
     setSaving(true);
     setSuccessMsg('');
@@ -517,8 +531,9 @@ export default function CustomCommandsPage() {
         return;
       }
       setCommands(Array.isArray(data.commands) ? data.commands : commands);
+      form.markSaved();
       window.dispatchEvent(
-        new CustomEvent('midnight-module-status', {
+        new CustomEvent('midnight:module-status', {
           detail: {
             module: 'custom-commands',
             enabled: (data.commands || commands).some((c) => c.enabled),
@@ -570,7 +585,7 @@ export default function CustomCommandsPage() {
           </div>
           <div>
             <h1 className="text-sm font-bold text-white">Sunucuya Özel Slash Komutlar</h1>
-            <p className="text-[11px] text-zinc-400">
+            <p className="text-[12px] text-zinc-400">
               Parametre destekli, BDFD script&apos;li ve rol aksiyonlu özel komutlar ({commands.length}/25).
             </p>
           </div>
@@ -599,19 +614,14 @@ export default function CustomCommandsPage() {
         </div>
       </div>
 
-      {successMsg && (
-        <div className="px-4 py-2 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-300 flex items-center gap-2 text-xs">
-          <CheckCircle2 className="w-4 h-4 shrink-0" />
-          <span>{successMsg}</span>
-        </div>
-      )}
-
-      {errorMsg && (
-        <div className="px-4 py-2 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-300 flex items-center gap-2 text-xs">
-          <AlertCircle className="w-4 h-4 shrink-0" />
-          <span>{errorMsg}</span>
-        </div>
-      )}
+      <SaveBar
+        dirty={form.dirty}
+        saving={saving}
+        onSave={handleSave}
+        onReset={form.reset}
+        status={barStatus}
+        saveLabel="Kaydet ve eşitle"
+      />
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
         {/* Sol Sütun: Komut Listesi + Canlı Önizleme */}
@@ -651,12 +661,12 @@ export default function CustomCommandsPage() {
                             : `/${cmd.name}`}
                       </span>
                       {cmd.triggerType && cmd.triggerType !== 'SLASH' && (
-                        <span className="text-[9px] px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-300 shrink-0">
+                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-300 shrink-0">
                           {cmd.triggerType === 'MESSAGE_PREFIX' ? 'PREFIX' : 'EVENT'}
                         </span>
                       )}
                     </div>
-                    <p className="text-[11px] text-zinc-400 truncate mt-0.5">{cmd.description}</p>
+                    <p className="text-[12px] text-zinc-400 truncate mt-0.5">{cmd.description}</p>
                   </div>
 
                   <button
@@ -701,7 +711,7 @@ export default function CustomCommandsPage() {
 
             return (
               <div className="rounded-xl bg-[#111113] border border-white/[0.08] overflow-hidden">
-                <div className="px-3 py-2 bg-[#161618] border-b border-white/[0.06] flex items-center justify-between text-[11px] text-zinc-400">
+                <div className="px-3 py-2 bg-[#161618] border-b border-white/[0.06] flex items-center justify-between text-[12px] text-zinc-400">
                   <span className="font-semibold uppercase tracking-wider">Canlı Önizleme</span>
                   <span className="font-mono text-zinc-300">/{current.name}</span>
                 </div>
@@ -716,14 +726,14 @@ export default function CustomCommandsPage() {
                       style={{ borderColor: previewColor }}
                     >
                       {previewTitle && <div className="font-bold text-white text-xs">{previewTitle}</div>}
-                      <div className="text-zinc-300 text-[11px] whitespace-pre-wrap break-words">
+                      <div className="text-zinc-300 text-[12px] whitespace-pre-wrap break-words">
                         {(previewBody || 'Yanıt açıklaması...').split('|||')[0]}
                       </div>
-                      {previewFooter && <div className="text-[10px] text-zinc-500 pt-1">{previewFooter}</div>}
+                      {previewFooter && <div className="text-[11px] text-zinc-500 pt-1">{previewFooter}</div>}
                     </div>
                   )}
                   {current.buttonLabel && current.buttonUrl && (
-                    <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[#2b2d31] text-zinc-200 text-[11px] font-medium">
+                    <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[#2b2d31] text-zinc-200 text-[12px] font-medium">
                       <span>{current.buttonLabel}</span>
                       <ExternalLink className="w-3 h-3 text-zinc-400" />
                     </div>
@@ -745,8 +755,8 @@ export default function CustomCommandsPage() {
               {/* Üst Satır: Tetikleyici + Komut/Hedef + Açıklama + Aktif */}
               <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end">
                 <div className="sm:col-span-3 space-y-1">
-                  <label className="text-[11px] font-medium text-zinc-400">Tetikleyici</label>
-                  <select
+                  <label htmlFor="customcommands-alan-1" className="text-[12px] font-medium text-zinc-400">Tetikleyici</label>
+                  <select id="customcommands-alan-1"
                     value={current.triggerType || 'SLASH'}
                     onChange={(e) => {
                       const nextType = e.target.value;
@@ -767,10 +777,10 @@ export default function CustomCommandsPage() {
 
                 {(current.triggerType || 'SLASH') === 'SLASH' && (
                   <div className="sm:col-span-3 space-y-1">
-                    <label className="text-[11px] font-medium text-zinc-400">Komut Adı</label>
+                    <label htmlFor="customcommands-alan-2" className="text-[12px] font-medium text-zinc-400">Komut Adı</label>
                     <div className="flex items-center rounded-lg bg-[#161618] border border-white/[0.08] px-2.5">
                       <span className="text-xs text-zinc-500 font-mono">/</span>
-                      <input
+                      <input id="customcommands-alan-2"
                         type="text"
                         value={current.name}
                         onChange={(e) =>
@@ -787,8 +797,8 @@ export default function CustomCommandsPage() {
 
                 {current.triggerType === 'MESSAGE_PREFIX' && (
                   <div className="sm:col-span-3 space-y-1">
-                    <label className="text-[11px] font-medium text-zinc-400">Mesaj Tetikleyicisi</label>
-                    <input
+                    <label htmlFor="customcommands-alan-3" className="text-[12px] font-medium text-zinc-400">Mesaj Tetikleyicisi</label>
+                    <input id="customcommands-alan-3"
                       type="text"
                       value={current.triggerValue || ''}
                       onChange={(e) => updateCurrent({ triggerValue: e.target.value.slice(0, 40) })}
@@ -800,8 +810,8 @@ export default function CustomCommandsPage() {
 
                 {(current.triggerType === 'MEMBER_JOIN' || current.triggerType === 'MEMBER_LEAVE') && (
                   <div className="sm:col-span-3 space-y-1">
-                    <label className="text-[11px] font-medium text-zinc-400">Olay Mesaj Kanalı</label>
-                    <select
+                    <label htmlFor="customcommands-alan-4" className="text-[12px] font-medium text-zinc-400">Olay Mesaj Kanalı</label>
+                    <select id="customcommands-alan-4"
                       value={current.targetChannelId || ''}
                       onChange={(e) => updateCurrent({ targetChannelId: e.target.value })}
                       className="w-full rounded-lg bg-[#161618] border border-white/[0.08] px-2.5 py-1.5 text-xs text-white outline-none"
@@ -817,8 +827,8 @@ export default function CustomCommandsPage() {
                 )}
 
                 <div className="sm:col-span-4 space-y-1">
-                  <label className="text-[11px] font-medium text-zinc-400">Açıklama</label>
-                  <input
+                  <label htmlFor="customcommands-alan-5" className="text-[12px] font-medium text-zinc-400">Açıklama</label>
+                  <input id="customcommands-alan-5"
                     type="text"
                     value={current.description}
                     onChange={(e) => updateCurrent({ description: e.target.value.slice(0, 100) })}
@@ -839,7 +849,7 @@ export default function CustomCommandsPage() {
               </div>
 
               {reservedNames.includes(current.name) && (
-                <p className="text-[11px] text-amber-400">
+                <p className="text-[12px] text-amber-400">
                   Bu isim botun yerleşik global komutuyla çakışıyor; farklı bir ad seçin.
                 </p>
               )}
@@ -933,7 +943,7 @@ export default function CustomCommandsPage() {
                                 const tpl = BDFD_TEMPLATES.find((t) => t.label === e.target.value);
                                 if (tpl) updateCurrent({ scriptCode: tpl.code });
                               }}
-                              className="px-2.5 py-1 rounded-lg bg-[#111113] hover:bg-[#1b1b1e] border border-white/[0.08] text-[11px] text-zinc-200 outline-none cursor-pointer"
+                              className="px-2.5 py-1 rounded-lg bg-[#111113] hover:bg-[#1b1b1e] border border-white/[0.08] text-[12px] text-zinc-200 outline-none cursor-pointer"
                             >
                               <option value="" disabled>
                                 Şablon Yükle...
@@ -949,7 +959,7 @@ export default function CustomCommandsPage() {
                           <button
                             type="button"
                             onClick={() => setGuideOpen((v) => !v)}
-                            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-medium transition-colors cursor-pointer ${
+                            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[12px] font-medium transition-colors cursor-pointer ${
                               guideOpen
                                 ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
                                 : 'bg-[#111113] hover:bg-[#1b1b1e] text-zinc-300 border-white/[0.08]'
@@ -963,7 +973,7 @@ export default function CustomCommandsPage() {
                         <div className="flex items-center gap-2">
                           {current.scriptCode?.trim() && (
                             <span
-                              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[10px] font-medium ${
+                              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[11px] font-medium ${
                                 lintErrorsCount > 0
                                   ? 'bg-rose-500/10 text-rose-300 border-rose-500/25'
                                   : lintIssues.length > 0
@@ -989,7 +999,7 @@ export default function CustomCommandsPage() {
                               )}
                             </span>
                           )}
-                          <span className="text-[10px] font-mono text-zinc-400">
+                          <span className="text-[11px] font-mono text-zinc-400">
                             {(current.scriptCode || '').length} / 4000
                           </span>
                         </div>
@@ -1000,12 +1010,12 @@ export default function CustomCommandsPage() {
                           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                             <div className="relative flex-1">
                               <Search className="w-3.5 h-3.5 absolute left-2.5 top-2 text-zinc-500" />
-                              <input
+                              <input aria-label="Fonksiyon veya açıklama ara..."
                                 type="text"
                                 value={guideSearch}
                                 onChange={(e) => setGuideSearch(e.target.value)}
                                 placeholder="Fonksiyon veya açıklama ara..."
-                                className="w-full pl-8 pr-3 py-1.5 rounded-lg bg-[#161618] border border-white/[0.06] focus:border-white/20 text-[11px] text-zinc-100 placeholder-zinc-500 outline-none"
+                                className="w-full pl-8 pr-3 py-1.5 rounded-lg bg-[#161618] border border-white/[0.06] focus:border-white/20 text-[12px] text-zinc-100 placeholder-zinc-500 outline-none"
                               />
                             </div>
                             <button
@@ -1025,7 +1035,7 @@ export default function CustomCommandsPage() {
                                   key={cat.id}
                                   type="button"
                                   onClick={() => setGuideCategory(cat.id)}
-                                  className={`px-2.5 py-1 rounded-md text-[11px] font-medium transition-colors cursor-pointer ${
+                                  className={`px-2.5 py-1 rounded-md text-[12px] font-medium transition-colors cursor-pointer ${
                                     guideCategory === cat.id
                                       ? 'bg-zinc-100 text-zinc-950'
                                       : 'bg-[#161618] text-zinc-400 hover:text-zinc-200 border border-white/[0.06]'
@@ -1056,10 +1066,10 @@ export default function CustomCommandsPage() {
                                 onClick={() => insertScriptAtCursor(item.code)}
                                 className="text-left p-2 rounded-lg bg-[#161618] hover:bg-[#1d1d20] border border-white/[0.06] hover:border-emerald-500/30 transition-colors cursor-pointer space-y-0.5"
                               >
-                                <div className="text-[11px] font-mono text-emerald-300 truncate">
+                                <div className="text-[12px] font-mono text-emerald-300 truncate">
                                   {item.code}
                                 </div>
-                                <div className="text-[10px] text-zinc-400 leading-snug line-clamp-2">
+                                <div className="text-[11px] text-zinc-400 leading-snug line-clamp-2">
                                   {item.desc}
                                 </div>
                               </button>
@@ -1068,7 +1078,7 @@ export default function CustomCommandsPage() {
                         </div>
                       )}
 
-                      <textarea
+                      <textarea aria-label="Script kodu"
                         ref={scriptTextareaRef}
                         rows={8}
                         spellCheck={false}
@@ -1083,7 +1093,7 @@ export default function CustomCommandsPage() {
                           {lintIssues.map((issue, idx) => (
                             <div
                               key={idx}
-                              className={`flex items-center gap-2 px-2.5 py-1.5 rounded-lg border text-[11px] ${
+                              className={`flex items-center gap-2 px-2.5 py-1.5 rounded-lg border text-[12px] ${
                                 issue.level === 'error'
                                   ? 'bg-rose-500/10 border-rose-500/20 text-rose-300'
                                   : 'bg-amber-500/10 border-amber-500/20 text-amber-300'
@@ -1103,7 +1113,7 @@ export default function CustomCommandsPage() {
                   )}
 
                   {current.messageType === 'NORMAL' && (
-                    <textarea
+                    <textarea aria-label="Mesaj metni"
                       rows={6}
                       value={current.normalContent}
                       onChange={(e) => updateCurrent({ normalContent: e.target.value })}
@@ -1114,21 +1124,21 @@ export default function CustomCommandsPage() {
                   {current.messageType === 'EMBED' && (
                     <div className="space-y-2.5">
                       <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5">
-                        <input
+                        <input aria-label="Embed Başlığı"
                           type="text"
                           value={current.embedTitle}
                           onChange={(e) => updateCurrent({ embedTitle: e.target.value })}
                           placeholder="Embed Başlığı"
                           className="sm:col-span-3 rounded-lg bg-[#161618] border border-white/[0.08] px-3 py-1.5 text-xs text-white outline-none"
                         />
-                        <input
+                        <input aria-label="Renk seç"
                           type="color"
                           value={current.embedColor || '#5865F2'}
                           onChange={(e) => updateCurrent({ embedColor: e.target.value })}
                           className="w-full h-8 rounded-lg bg-[#161618] border border-white/[0.08] p-1 cursor-pointer"
                         />
                       </div>
-                      <textarea
+                      <textarea aria-label="Açıklama..."
                         rows={4}
                         value={current.embedDescription}
                         onChange={(e) => updateCurrent({ embedDescription: e.target.value })}
@@ -1136,14 +1146,14 @@ export default function CustomCommandsPage() {
                         className="w-full rounded-lg bg-[#161618] border border-white/[0.08] p-2.5 text-xs text-white outline-none"
                       />
                       <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                        <input
+                        <input aria-label="Alt bilgi (Footer)"
                           type="text"
                           value={current.embedFooter}
                           onChange={(e) => updateCurrent({ embedFooter: e.target.value })}
                           placeholder="Alt bilgi (Footer)"
                           className="rounded-lg bg-[#161618] border border-white/[0.08] px-3 py-1.5 text-xs text-white outline-none"
                         />
-                        <input
+                        <input aria-label="Büyük Görsel (https://...)"
                           type="url"
                           value={current.embedImage || ''}
                           onChange={(e) => updateCurrent({ embedImage: e.target.value })}
@@ -1169,7 +1179,7 @@ export default function CustomCommandsPage() {
                             <option value="SERVER_ICON">Thumbnail: Sunucu İkonu</option>
                           </select>
                           {!['AUTHOR_AVATAR', 'TARGET_AVATAR', 'SERVER_ICON'].includes(current.embedThumbnail) && (
-                            <input
+                            <input aria-label="Thumbnail URL (https://...)"
                               type="url"
                               value={current.embedThumbnail || ''}
                               onChange={(e) => updateCurrent({ embedThumbnail: e.target.value })}
@@ -1185,27 +1195,27 @@ export default function CustomCommandsPage() {
                   {current.messageType === 'CONTAINER' && (
                     <div className="space-y-2.5">
                       <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5">
-                        <input
+                        <input aria-label="Container Başlığı"
                           type="text"
                           value={current.containerTitle}
                           onChange={(e) => updateCurrent({ containerTitle: e.target.value })}
                           placeholder="Container Başlığı"
                           className="sm:col-span-3 rounded-lg bg-[#161618] border border-white/[0.08] px-3 py-1.5 text-xs text-white outline-none"
                         />
-                        <input
+                        <input aria-label="Renk seç"
                           type="color"
                           value={current.embedColor || '#5865F2'}
                           onChange={(e) => updateCurrent({ embedColor: e.target.value })}
                           className="w-full h-8 rounded-lg bg-[#161618] border border-white/[0.08] p-1 cursor-pointer"
                         />
                       </div>
-                      <textarea
+                      <textarea aria-label="Kutu metni"
                         rows={4}
                         value={current.containerText}
                         onChange={(e) => updateCurrent({ containerText: e.target.value })}
                         className="w-full rounded-lg bg-[#161618] border border-white/[0.08] p-2.5 text-xs text-white outline-none"
                       />
-                      <input
+                      <input aria-label="Alt metin"
                         type="text"
                         value={current.containerSubText}
                         onChange={(e) => updateCurrent({ containerSubText: e.target.value })}
@@ -1254,8 +1264,8 @@ export default function CustomCommandsPage() {
 
                     <div className="flex items-center gap-1.5 ml-auto">
                       <Clock className="w-3.5 h-3.5 text-zinc-400" />
-                      <span className="text-[11px] text-zinc-400">Bekleme (sn):</span>
-                      <input
+                      <span className="text-[12px] text-zinc-400">Bekleme (sn):</span>
+                      <input aria-label="Bekleme süresi (saniye)"
                         type="number"
                         min={2}
                         max={3600}
@@ -1280,7 +1290,7 @@ export default function CustomCommandsPage() {
                         type="button"
                         onClick={handleAddOption}
                         disabled={(current.options?.length || 0) >= 3}
-                        className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#111113] hover:bg-[#222226] border border-white/[0.08] text-[11px] text-zinc-200 cursor-pointer disabled:opacity-40"
+                        className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#111113] hover:bg-[#222226] border border-white/[0.08] text-[12px] text-zinc-200 cursor-pointer disabled:opacity-40"
                       >
                         <Plus className="w-3 h-3" />
                         <span>Parametre Ekle</span>
@@ -1288,14 +1298,14 @@ export default function CustomCommandsPage() {
                     </div>
 
                     {(current.options?.length || 0) === 0 ? (
-                      <p className="text-[11px] text-zinc-500">
+                      <p className="text-[12px] text-zinc-500">
                         Hedef üye, kanal, metin veya sayı almak için parametre ekleyin (<code>{`{arg:ad}`}</code> veya <code>$arg[ad]</code>).
                       </p>
                     ) : (
                       <div className="space-y-2">
                         {current.options.map((opt, oIdx) => (
                           <div key={oIdx} className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center bg-[#111113] p-2 rounded-lg border border-white/[0.06]">
-                            <input
+                            <input aria-label="ad"
                               type="text"
                               value={opt.name}
                               onChange={(e) =>
@@ -1304,19 +1314,19 @@ export default function CustomCommandsPage() {
                                 })
                               }
                               placeholder="ad"
-                              className="sm:col-span-3 rounded bg-[#161618] border border-white/[0.08] px-2 py-1 text-[11px] font-mono text-white outline-none"
+                              className="sm:col-span-3 rounded bg-[#161618] border border-white/[0.08] px-2 py-1 text-[12px] font-mono text-white outline-none"
                             />
-                            <input
+                            <input aria-label="Açıklama"
                               type="text"
                               value={opt.description}
                               onChange={(e) => handleUpdateOption(oIdx, { description: e.target.value.slice(0, 100) })}
                               placeholder="Açıklama"
-                              className="sm:col-span-4 rounded bg-[#161618] border border-white/[0.08] px-2 py-1 text-[11px] text-white outline-none"
+                              className="sm:col-span-4 rounded bg-[#161618] border border-white/[0.08] px-2 py-1 text-[12px] text-white outline-none"
                             />
-                            <select
+                            <select aria-label="Seçenek türü"
                               value={opt.type || 'STRING'}
                               onChange={(e) => handleUpdateOption(oIdx, { type: e.target.value })}
-                              className="sm:col-span-2 rounded bg-[#161618] border border-white/[0.08] px-2 py-1 text-[11px] text-white outline-none"
+                              className="sm:col-span-2 rounded bg-[#161618] border border-white/[0.08] px-2 py-1 text-[12px] text-white outline-none"
                             >
                               <option value="STRING">Metin</option>
                               <option value="USER">Üye</option>
@@ -1324,7 +1334,7 @@ export default function CustomCommandsPage() {
                               <option value="CHANNEL">Kanal</option>
                               <option value="ROLE">Rol</option>
                             </select>
-                            <label className="sm:col-span-2 flex items-center gap-1.5 text-[11px] text-zinc-300 cursor-pointer">
+                            <label className="sm:col-span-2 flex items-center gap-1.5 text-[12px] text-zinc-300 cursor-pointer">
                               <input
                                 type="checkbox"
                                 checked={Boolean(opt.required)}
@@ -1352,10 +1362,10 @@ export default function CustomCommandsPage() {
                         <Sparkles className="w-3.5 h-3.5 text-emerald-400" />
                         <span>Güvenli Rol Aksiyonu</span>
                       </div>
-                      <span className="text-[10px] text-zinc-500">Yönetici yetkili roller güvenlik gereği engellidir.</span>
+                      <span className="text-[11px] text-zinc-500">Yönetici yetkili roller güvenlik gereği engellidir.</span>
                     </div>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                      <select
+                      <select aria-label="Aksiyon türü"
                         value={current.actionType || 'NONE'}
                         onChange={(e) => updateCurrent({ actionType: e.target.value })}
                         className="rounded-lg bg-[#111113] border border-white/[0.08] px-3 py-1.5 text-xs text-white outline-none"
@@ -1366,7 +1376,7 @@ export default function CustomCommandsPage() {
                         <option value="TOGGLE_ROLE">Rol Değiştir (Toggle)</option>
                       </select>
 
-                      <select
+                      <select aria-label="Aksiyon rolü"
                         value={current.actionRoleId || ''}
                         disabled={!current.actionType || current.actionType === 'NONE'}
                         onChange={(e) => updateCurrent({ actionRoleId: e.target.value })}
@@ -1383,21 +1393,21 @@ export default function CustomCommandsPage() {
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                    <input
+                    <input aria-label="Link Buton Yazısı (opsiyonel)"
                       type="text"
                       value={current.buttonLabel || ''}
                       onChange={(e) => updateCurrent({ buttonLabel: e.target.value.slice(0, 80) })}
                       placeholder="Link Buton Yazısı (opsiyonel)"
                       className="rounded-lg bg-[#161618] border border-white/[0.08] px-3 py-1.5 text-xs text-white outline-none"
                     />
-                    <input
+                    <input aria-label="Buton Linki (https://...)"
                       type="url"
                       value={current.buttonUrl || ''}
                       onChange={(e) => updateCurrent({ buttonUrl: e.target.value })}
                       placeholder="Buton Linki (https://...)"
                       className="rounded-lg bg-[#161618] border border-white/[0.08] px-3 py-1.5 text-xs text-white outline-none"
                     />
-                    <input
+                    <input aria-label="Oto Tepkiler (örn: 👍,👎)"
                       type="text"
                       value={current.autoReactions || ''}
                       onChange={(e) => updateCurrent({ autoReactions: e.target.value.slice(0, 100) })}
@@ -1429,7 +1439,7 @@ export default function CustomCommandsPage() {
                                 : [...selectedAllowedChannels, c.id];
                               updateCurrent({ allowedChannelIds: next.join(',') });
                             }}
-                            className={`px-2 py-1 rounded-lg text-[11px] border cursor-pointer ${
+                            className={`px-2 py-1 rounded-lg text-[12px] border cursor-pointer ${
                               active
                                 ? 'bg-white text-zinc-950 border-white font-semibold'
                                 : 'bg-[#111113] text-zinc-300 border-white/[0.08]'
@@ -1460,7 +1470,7 @@ export default function CustomCommandsPage() {
                                 : [...selectedAllowedRoles, r.id];
                               updateCurrent({ allowedRoleIds: next.join(',') });
                             }}
-                            className={`px-2 py-1 rounded-lg text-[11px] border cursor-pointer ${
+                            className={`px-2 py-1 rounded-lg text-[12px] border cursor-pointer ${
                               active
                                 ? 'bg-white text-zinc-950 border-white font-semibold'
                                 : 'bg-[#111113] text-zinc-300 border-white/[0.08]'
@@ -1482,8 +1492,8 @@ export default function CustomCommandsPage() {
                     className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-end p-3 rounded-xl bg-[#161618] border border-white/[0.06]"
                   >
                     <div className="sm:col-span-2 space-y-1">
-                      <label className="text-[10px] text-zinc-400">Kapsam</label>
-                      <select
+                      <label htmlFor="customcommands-alan-6" className="text-[11px] text-zinc-400">Kapsam</label>
+                      <select id="customcommands-alan-6"
                         value={newVar.scope}
                         onChange={(e) => setNewVar({ ...newVar, scope: e.target.value })}
                         className="w-full rounded-lg bg-[#111113] border border-white/[0.08] px-2 py-1.5 text-xs text-white outline-none"
@@ -1495,8 +1505,8 @@ export default function CustomCommandsPage() {
 
                     {newVar.scope === 'USER' && (
                       <div className="sm:col-span-3 space-y-1">
-                        <label className="text-[10px] text-zinc-400">Kullanıcı ID</label>
-                        <input
+                        <label htmlFor="customcommands-alan-7" className="text-[11px] text-zinc-400">Kullanıcı ID</label>
+                        <input id="customcommands-alan-7"
                           type="text"
                           value={newVar.targetId}
                           onChange={(e) => setNewVar({ ...newVar, targetId: e.target.value.replace(/\D/g, '') })}
@@ -1507,8 +1517,8 @@ export default function CustomCommandsPage() {
                     )}
 
                     <div className={`${newVar.scope === 'USER' ? 'sm:col-span-3' : 'sm:col-span-4'} space-y-1`}>
-                      <label className="text-[10px] text-zinc-400">Değişken Adı</label>
-                      <input
+                      <label htmlFor="customcommands-alan-8" className="text-[11px] text-zinc-400">Değişken Adı</label>
+                      <input id="customcommands-alan-8"
                         type="text"
                         value={newVar.varKey}
                         onChange={(e) =>
@@ -1523,8 +1533,8 @@ export default function CustomCommandsPage() {
                     </div>
 
                     <div className={`${newVar.scope === 'USER' ? 'sm:col-span-2' : 'sm:col-span-4'} space-y-1`}>
-                      <label className="text-[10px] text-zinc-400">Değer (Metin veya Sayı)</label>
-                      <input
+                      <label htmlFor="customcommands-alan-9" className="text-[11px] text-zinc-400">Değer (Metin veya Sayı)</label>
+                      <input id="customcommands-alan-9"
                         type="text"
                         value={newVar.value}
                         onChange={(e) => setNewVar({ ...newVar, value: e.target.value.slice(0, 200) })}
@@ -1574,7 +1584,7 @@ export default function CustomCommandsPage() {
                           >
                             <div className="flex items-center gap-2 min-w-0">
                               <span
-                                className={`text-[10px] px-1.5 py-0.5 rounded font-semibold shrink-0 ${
+                                className={`text-[11px] px-1.5 py-0.5 rounded font-semibold shrink-0 ${
                                   v.scope === 'SERVER'
                                     ? 'bg-violet-500/15 text-violet-300'
                                     : 'bg-emerald-500/15 text-emerald-300'
@@ -1586,7 +1596,7 @@ export default function CustomCommandsPage() {
                                 {v.scope === 'SERVER' ? `$getServerVar[${v.varKey}]` : `$getUserVar[${v.varKey}]`}
                               </span>
                               {v.targetId && (
-                                <span className="text-[10px] font-mono text-zinc-500 shrink-0">
+                                <span className="text-[11px] font-mono text-zinc-500 shrink-0">
                                   ({v.targetId})
                                 </span>
                               )}

@@ -5,7 +5,6 @@ import { useParams } from 'next/navigation';
 import DiscordMarkdown from '@/components/DiscordMarkdown';
 import {
   Cake,
-  Save,
   Send,
   Plus,
   Trash2,
@@ -13,11 +12,13 @@ import {
   Calendar,
   Gift,
   Clock,
-  CheckCircle2,
-  AlertCircle,
   Loader2,
 } from 'lucide-react';
 import { notifyModuleStatus } from '@/lib/moduleStatus';
+import ToggleSwitch from '@/components/dashboard/ToggleSwitch';
+import SaveBar from '@/components/dashboard/SaveBar';
+import { useSettingsForm } from '@/components/dashboard/useSettingsForm';
+import { usePanel } from '@/components/dashboard/PanelProvider';
 
 const MONTHS = [
   'Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran',
@@ -30,6 +31,7 @@ export default function BirthdaysPage() {
 
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
+  const { toast, failLoad } = usePanel();
   const [saving, setSaving] = useState(false);
   const [testing, setTesting] = useState(false);
   const [statusMsg, setStatusMsg] = useState(null);
@@ -58,20 +60,23 @@ export default function BirthdaysPage() {
   });
   const [addingUser, setAddingUser] = useState(false);
 
-  const fetchData = async () => {
+  // onlyEntries: üye listesi yenilenirken kaydedilmemiş ayarlar korunur.
+  const fetchData = async ({ onlyEntries = false } = {}) => {
     if (!guildId) return;
-    setLoading(true);
+    if (!onlyEntries) setLoading(true);
     try {
       const res = await fetch(`/api/guilds/${guildId}/birthdays`);
       if (res.ok) {
         const data = await res.json();
-        if (data.settings) setSettings((prev) => ({ ...prev, ...data.settings }));
+        if (data.settings && !onlyEntries) setSettings((prev) => ({ ...prev, ...data.settings }));
         if (Array.isArray(data.entries)) setEntries(data.entries);
         if (Array.isArray(data.textChannels)) setTextChannels(data.textChannels);
         if (Array.isArray(data.roles)) setRoles(data.roles);
+      } else if (!onlyEntries) {
+        failLoad();
       }
     } catch {
-      setStatusMsg({ type: 'error', text: 'Doğum günü verileri yüklenemedi.' });
+      if (!onlyEntries) failLoad();
     } finally {
       setLoading(false);
     }
@@ -80,6 +85,8 @@ export default function BirthdaysPage() {
   useEffect(() => {
     fetchData();
   }, [guildId]);
+
+  const form = useSettingsForm(settings, setSettings, !loading);
 
   const handleSave = async () => {
     setSaving(true);
@@ -93,6 +100,7 @@ export default function BirthdaysPage() {
       const data = await res.json().catch(() => ({}));
       if (res.ok && data.success) {
         if (data.settings) setSettings(data.settings);
+        form.markSaved(data.settings ? undefined : settings);
         notifyModuleStatus('birthdays', Boolean(settings.enabled));
         setStatusMsg({ type: 'success', text: 'Doğum günü ayarları kaydedildi.' });
       } else {
@@ -154,7 +162,7 @@ export default function BirthdaysPage() {
       const data = await res.json().catch(() => ({}));
       if (res.ok && data.success) {
         setManualUser({ userId: '', day: '15', month: '6', year: '' });
-        await fetchData();
+        await fetchData({ onlyEntries: true });
         setStatusMsg({ type: 'success', text: 'Üye doğum günü takvime eklendi.' });
       } else {
         setStatusMsg({ type: 'error', text: data.error || 'Üye eklenemedi.' });
@@ -172,10 +180,11 @@ export default function BirthdaysPage() {
         `/api/guilds/${guildId}/birthdays?userId=${encodeURIComponent(userId)}`,
         { method: 'DELETE' }
       );
-      if (res.ok) {
-        setEntries((prev) => prev.filter((e) => e.userId !== userId));
-      }
-    } catch {}
+      if (!res.ok) throw new Error();
+      setEntries((prev) => prev.filter((e) => e.userId !== userId));
+    } catch {
+      toast('Doğum günü kaydı silinemedi.');
+    }
   };
 
   const filteredEntries = entries.filter((e) => {
@@ -222,22 +231,8 @@ export default function BirthdaysPage() {
               <Cake className="w-3.5 h-3.5 text-zinc-400" />
               <span>Doğum Günü Sistemi</span>
             </span>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={settings.enabled}
-              onClick={() => setSettings((s) => ({ ...s, enabled: !s.enabled }))}
-              className={`relative inline-flex h-5 w-9 p-0.5 shrink-0 cursor-pointer rounded-full transition-colors duration-200 focus:outline-none ${
-                settings.enabled ? 'bg-white' : 'bg-zinc-700'
-              }`}
-            >
-              <span
-                className={`pointer-events-none inline-block h-4 w-4 transform rounded-full shadow transition duration-200 ${
-                  settings.enabled ? 'translate-x-4 bg-zinc-950' : 'translate-x-0 bg-white'
-                }`}
-              />
-            </button>
-            <span className={`text-[11px] font-medium ${settings.enabled ? 'text-emerald-400' : 'text-zinc-500'}`}>
+            <ToggleSwitch label="Doğum Günü Sistemi" enabled={settings.enabled} onClick={() => setSettings((s) => ({ ...s, enabled: !s.enabled }))} />
+            <span className={`text-[12px] font-medium ${settings.enabled ? 'text-emerald-400' : 'text-zinc-500'}`}>
               {settings.enabled ? 'Aktif' : 'Kapalı'}
             </span>
           </div>
@@ -253,35 +248,16 @@ export default function BirthdaysPage() {
             <Send className="w-3.5 h-3.5" />
             {testing ? 'Gönderiliyor...' : 'Test Gönder'}
           </button>
-
-          <button
-            type="button"
-            onClick={handleSave}
-            disabled={saving}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-white text-black hover:bg-zinc-200 text-xs font-semibold disabled:opacity-50"
-          >
-            <Save className="w-3.5 h-3.5" />
-            {saving ? 'Kaydediliyor...' : 'Ayarları Kaydet'}
-          </button>
         </div>
       </div>
 
-      {statusMsg && (
-        <div
-          className={`flex items-center gap-2 px-4 py-2.5 rounded-xl border text-xs ${
-            statusMsg.type === 'success'
-              ? 'bg-emerald-500/10 border-emerald-500/20 text-emerald-300'
-              : 'bg-rose-500/10 border-rose-500/20 text-rose-300'
-          }`}
-        >
-          {statusMsg.type === 'success' ? (
-            <CheckCircle2 className="w-4 h-4 shrink-0" />
-          ) : (
-            <AlertCircle className="w-4 h-4 shrink-0" />
-          )}
-          <span>{statusMsg.text}</span>
-        </div>
-      )}
+      <SaveBar
+        dirty={form.dirty}
+        saving={saving}
+        onSave={handleSave}
+        onReset={form.reset}
+        status={statusMsg}
+      />
 
       {/* 2 Sütunlu Ana Düzen */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
@@ -293,8 +269,8 @@ export default function BirthdaysPage() {
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
             <div>
-              <label className="block text-xs text-zinc-400 mb-1.5">Kutlama Kanalı</label>
-              <select
+              <label htmlFor="birthdays-alan-1" className="block text-xs text-zinc-400 mb-1.5">Kutlama Kanalı</label>
+              <select id="birthdays-alan-1"
                 value={settings.channelId || ''}
                 onChange={(e) => setSettings((s) => ({ ...s, channelId: e.target.value }))}
                 className="w-full px-3 py-2 rounded-xl bg-[#161618] border border-white/[0.08] text-xs text-zinc-200 focus:outline-none"
@@ -309,8 +285,8 @@ export default function BirthdaysPage() {
             </div>
 
             <div>
-              <label className="block text-xs text-zinc-400 mb-1.5">24 Saatlik Doğum Günü Rolü</label>
-              <select
+              <label htmlFor="birthdays-alan-2" className="block text-xs text-zinc-400 mb-1.5">24 Saatlik Doğum Günü Rolü</label>
+              <select id="birthdays-alan-2"
                 value={settings.roleId || ''}
                 onChange={(e) => setSettings((s) => ({ ...s, roleId: e.target.value }))}
                 className="w-full px-3 py-2 rounded-xl bg-[#161618] border border-white/[0.08] text-xs text-zinc-200 focus:outline-none"
@@ -325,10 +301,10 @@ export default function BirthdaysPage() {
             </div>
 
             <div>
-              <label className="flex items-center gap-1.5 text-xs text-zinc-400 mb-1.5">
+              <label htmlFor="birthdays-alan-3" className="flex items-center gap-1.5 text-xs text-zinc-400 mb-1.5">
                 <Clock className="w-3.5 h-3.5" /> Kutlama Saati (TR)
               </label>
-              <select
+              <select id="birthdays-alan-3"
                 value={settings.announceHour ?? 9}
                 onChange={(e) => setSettings((s) => ({ ...s, announceHour: Number(e.target.value) }))}
                 className="w-full px-3 py-2 rounded-xl bg-[#161618] border border-white/[0.08] text-xs text-zinc-200 focus:outline-none"
@@ -342,10 +318,10 @@ export default function BirthdaysPage() {
             </div>
 
             <div>
-              <label className="flex items-center gap-1.5 text-xs text-zinc-400 mb-1.5">
+              <label htmlFor="birthdays-alan-4" className="flex items-center gap-1.5 text-xs text-zinc-400 mb-1.5">
                 <Gift className="w-3.5 h-3.5" /> Hediye Coin Miktarı
               </label>
-              <input
+              <input id="birthdays-alan-4"
                 type="number"
                 min={0}
                 value={settings.rewardCoins ?? 0}
@@ -359,13 +335,13 @@ export default function BirthdaysPage() {
             <div>
               <label className="block text-xs text-zinc-400 mb-1.5">Embed Rengi</label>
               <div className="flex items-center gap-2">
-                <input
+                <input aria-label="Renk seç"
                   type="color"
                   value={settings.embedColor || '#EC4899'}
                   onChange={(e) => setSettings((s) => ({ ...s, embedColor: e.target.value }))}
                   className="w-9 h-9 rounded-lg bg-transparent border border-white/[0.08] cursor-pointer"
                 />
-                <input
+                <input aria-label="Renk kodu (Hex)"
                   type="text"
                   value={settings.embedColor || '#EC4899'}
                   onChange={(e) => setSettings((s) => ({ ...s, embedColor: e.target.value }))}
@@ -386,14 +362,14 @@ export default function BirthdaysPage() {
           </div>
 
           <div>
-            <label className="block text-xs text-zinc-400 mb-1.5">Kutlama Mesaj Şablonu</label>
-            <textarea
+            <label htmlFor="birthdays-alan-5" className="block text-xs text-zinc-400 mb-1.5">Kutlama Mesaj Şablonu</label>
+            <textarea id="birthdays-alan-5"
               rows={3}
               value={settings.messageTemplate || ''}
               onChange={(e) => setSettings((s) => ({ ...s, messageTemplate: e.target.value }))}
               className="w-full px-3 py-2 rounded-xl bg-[#161618] border border-white/[0.08] text-xs text-zinc-200 focus:outline-none resize-none"
             />
-            <p className="text-[11px] text-zinc-500 mt-1">
+            <p className="text-[12px] text-zinc-500 mt-1">
               Değişkenler: <code className="text-zinc-300">{'{user}'}</code>,{' '}
               <code className="text-zinc-300">{'{server}'}</code>,{' '}
               <code className="text-zinc-300">{'{age}'}</code>,{' '}
@@ -401,7 +377,7 @@ export default function BirthdaysPage() {
             </p>
           </div>
 
-          <div className="px-3.5 py-2.5 rounded-xl bg-[#161618] border border-white/[0.08] text-[11px] text-zinc-400">
+          <div className="px-3.5 py-2.5 rounded-xl bg-[#161618] border border-white/[0.08] text-[12px] text-zinc-400">
             Üyeler Discord üzerinden <code className="text-zinc-200">/dogumgunu ayarla</code>,{' '}
             <code className="text-zinc-200">/dogumgunu yaklasan</code> ve{' '}
             <code className="text-zinc-200">/dogumgunu sil</code> komutlarını kullanabilir.
@@ -423,7 +399,7 @@ export default function BirthdaysPage() {
               <p className="text-xs text-zinc-300 leading-relaxed whitespace-pre-wrap">
                 <DiscordMarkdown text={previewText} />
               </p>
-              <div className="flex flex-wrap gap-4 mt-3 pt-2.5 border-t border-white/[0.06] text-[11px]">
+              <div className="flex flex-wrap gap-4 mt-3 pt-2.5 border-t border-white/[0.06] text-[12px]">
                 <div>
                   <span className="text-zinc-500 block">🎈 Yeni Yaş</span>
                   <span className="text-zinc-200 font-semibold">21</span>
@@ -448,7 +424,7 @@ export default function BirthdaysPage() {
               </h2>
               <div className="relative">
                 <Search className="w-3.5 h-3.5 text-zinc-500 absolute left-2.5 top-1/2 -translate-y-1/2" />
-                <input
+                <input aria-label="Üye veya ID ara..."
                   type="text"
                   placeholder="Üye veya ID ara..."
                   value={searchQuery}
@@ -460,14 +436,14 @@ export default function BirthdaysPage() {
 
             {/* Panelden Manuel Ekleme */}
             <form onSubmit={handleAddUser} className="grid grid-cols-12 gap-2">
-              <input
+              <input aria-label="Discord Kullanıcı ID"
                 type="text"
                 placeholder="Discord Kullanıcı ID"
                 value={manualUser.userId}
                 onChange={(e) => setManualUser((u) => ({ ...u, userId: e.target.value }))}
                 className="col-span-5 px-2.5 py-1.5 rounded-lg bg-[#161618] border border-white/[0.08] text-xs text-zinc-200 focus:outline-none"
               />
-              <input
+              <input aria-label="Gün"
                 type="number"
                 min={1}
                 max={31}
@@ -476,7 +452,7 @@ export default function BirthdaysPage() {
                 onChange={(e) => setManualUser((u) => ({ ...u, day: e.target.value }))}
                 className="col-span-2 px-2 py-1.5 rounded-lg bg-[#161618] border border-white/[0.08] text-xs text-zinc-200 focus:outline-none"
               />
-              <select
+              <select aria-label="Ay"
                 value={manualUser.month}
                 onChange={(e) => setManualUser((u) => ({ ...u, month: e.target.value }))}
                 className="col-span-3 px-2 py-1.5 rounded-lg bg-[#161618] border border-white/[0.08] text-xs text-zinc-200 focus:outline-none"
@@ -512,10 +488,10 @@ export default function BirthdaysPage() {
                       <div className="text-xs font-medium text-zinc-200 truncate">
                         {item.username ? `@${item.username}` : item.userId}
                       </div>
-                      <div className="text-[11px] text-zinc-500 font-mono">{item.userId}</div>
+                      <div className="text-[12px] text-zinc-500 font-mono">{item.userId}</div>
                     </div>
                     <div className="flex items-center gap-3 shrink-0">
-                      <span className="px-2 py-0.5 rounded-md bg-pink-500/10 text-pink-300 border border-pink-500/20 text-[11px] font-medium">
+                      <span className="px-2 py-0.5 rounded-md bg-pink-500/10 text-pink-300 border border-pink-500/20 text-[12px] font-medium">
                         {item.day} {MONTHS[(item.month || 1) - 1]}
                         {item.year ? ` ${item.year}` : ''}
                       </span>

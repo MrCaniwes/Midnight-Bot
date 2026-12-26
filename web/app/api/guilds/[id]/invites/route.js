@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { requireGuildManager, safeErrorResponse } from '@/lib/guildAuth';
+import { loadFailedResponse } from '@/lib/persist';
 
 const BOT_API_URL = process.env.BOT_API_URL || 'http://localhost:4000';
 
@@ -20,26 +21,7 @@ export async function GET(request, { params }) {
     console.warn('[Web API Invites GET] Bota ulaşılamadı:', err.message);
   }
 
-  return NextResponse.json({
-    settings: {
-      guildId,
-      enabled: true,
-      channelId: null,
-      leaveChannelId: null,
-      fakeThresholdDays: 7,
-      messageType: 'EMBED',
-      welcomeMessage: '🎉 {user} sunucuya katıldı! Davet eden: {inviter} (**{total}** davet)',
-      leaveMessage: '📤 {user} aramızdan ayrıldı. Davet eden: {inviter} (Kalan: **{total}** davet)',
-      vanityMessage: '🎉 {user} sunucuya **Özel URL (Vanity)** ile katıldı!',
-      directMessage: '🎉 {user} sunucuya doğrudan veya bot ile katıldı!',
-      embedTitle: '📥 Yeni Üye Katıldı!',
-      embedColor: '#5865F2',
-      rewards: [],
-    },
-    leaderboard: [],
-    textChannels: [],
-    roles: [],
-  });
+  return loadFailedResponse();
 }
 
 export async function POST(request, { params }) {

@@ -6,10 +6,6 @@ import { useParams } from 'next/navigation';
 import {
   Mic,
   Sliders,
-  Save,
-  RefreshCw,
-  CheckCircle2,
-  AlertCircle,
   Lock,
   Unlock,
   Eye,
@@ -20,31 +16,15 @@ import {
   Crown,
   Volume2,
 } from 'lucide-react';
+import ToggleSwitch from '@/components/dashboard/ToggleSwitch';
+import SaveBar from '@/components/dashboard/SaveBar';
+import { useSettingsForm } from '@/components/dashboard/useSettingsForm';
+import { usePanel } from '@/components/dashboard/PanelProvider';
 
 const INPUT_CLASS =
   'w-full px-3 py-2 rounded-xl bg-[#161618] border border-white/[0.08] focus:border-zinc-500 text-xs text-zinc-100 placeholder-zinc-500 outline-none transition-colors';
 
 const LABEL_CLASS = 'block text-xs font-medium text-zinc-300 mb-1.5';
-
-function ToggleSwitch({ enabled, onClick }) {
-  return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={enabled}
-      onClick={onClick}
-      className={`relative inline-flex h-5 w-9 p-0.5 shrink-0 cursor-pointer rounded-full transition-colors duration-200 focus:outline-none ${
-        enabled ? 'bg-emerald-500' : 'bg-zinc-700'
-      }`}
-    >
-      <span
-        className={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow transition duration-200 ${
-          enabled ? 'translate-x-4' : 'translate-x-0'
-        }`}
-      />
-    </button>
-  );
-}
 
 const SLASH_COMMANDS = [
   { cmd: '/ozel-oda otomatik-kur', desc: 'Tek tıkla kategori ve oluşturucu kanalı kurar' },
@@ -58,6 +38,7 @@ export default function TempVoiceDashboardPage() {
 
   const [guildDetails, setGuildDetails] = useState(null);
   const [loading, setLoading] = useState(true);
+  const { failLoad } = usePanel();
   const [saving, setSaving] = useState(false);
   const [saveStatus, setSaveStatus] = useState(null);
   const [sectionTab, setSectionTab] = useState('config'); // 'config' | 'commands'
@@ -100,9 +81,12 @@ export default function TempVoiceDashboardPage() {
           }
           if (data.voiceChannels) setVoiceChannels(data.voiceChannels);
           if (data.categories) setCategories(data.categories);
+        } else {
+          failLoad();
         }
       } catch (err) {
         console.error('TempVoice yükleme hatası:', err);
+        failLoad();
       } finally {
         setLoading(false);
       }
@@ -113,6 +97,8 @@ export default function TempVoiceDashboardPage() {
 
   const selectedCreatorChannel = voiceChannels.find((c) => c.id === settings.creatorChannelId);
   const selectedCategory = categories.find((c) => c.id === settings.categoryId);
+
+  const form = useSettingsForm(settings, setSettings, !loading);
 
   const handleSave = async (e) => {
     if (e) e.preventDefault();
@@ -132,6 +118,7 @@ export default function TempVoiceDashboardPage() {
         setSaveStatus({ type: 'success', text: 'Özel ses odası ayarları başarıyla kaydedildi!' });
         notifyModuleStatus('tempvoice', settings.enabled);
         if (data.settings) setSettings(data.settings);
+        form.markSaved(data.settings ? undefined : settings);
       } else {
         setSaveStatus({ type: 'error', text: data.error || 'Kaydetme işlemi başarısız oldu.' });
       }
@@ -139,7 +126,6 @@ export default function TempVoiceDashboardPage() {
       setSaveStatus({ type: 'error', text: 'Bağlantı hatası: ' + err.message });
     } finally {
       setSaving(false);
-      setTimeout(() => setSaveStatus(null), 4000);
     }
   };
 
@@ -158,40 +144,21 @@ export default function TempVoiceDashboardPage() {
             }`}
           />
           <span className="text-xs font-medium text-zinc-200">Özel Ses Odası (JTC)</span>
-          <ToggleSwitch
+          <ToggleSwitch label="Özel Ses Odası (JTC)"
             enabled={settings.enabled}
             onClick={() => updateSetting('enabled', !settings.enabled)}
           />
         </div>
 
-        <button
-          type="button"
-          onClick={handleSave}
-          disabled={saving || loading}
-          className="px-4 py-2 rounded-xl bg-white hover:bg-zinc-200 text-zinc-950 text-xs font-semibold flex items-center gap-2 transition-colors disabled:opacity-50"
-        >
-          {saving ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
-          <span>{saving ? 'Kaydediliyor...' : 'Değişiklikleri Kaydet'}</span>
-        </button>
       </div>
 
-      {/* Save Status Toast */}
-      {saveStatus && (
-        <div
-          className={`px-4 py-2.5 rounded-xl flex items-center gap-2.5 text-xs font-medium border animate-fadeIn ${
-            saveStatus.type === 'success'
-              ? 'bg-emerald-500/10 border-emerald-500/20 text-emerald-300'
-              : 'bg-rose-500/10 border-rose-500/20 text-rose-300'
-          }`}
-        >
-          {saveStatus.type === 'success' ? (
-            <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-          ) : (
-            <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
-          )}
-          <span>{saveStatus.text}</span>
-        </div>
-      )}
+      <SaveBar
+        dirty={form.dirty}
+        saving={saving}
+        onSave={handleSave}
+        onReset={form.reset}
+        status={saveStatus}
+      />
 
       {loading ? (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start animate-pulse">
@@ -203,7 +170,7 @@ export default function TempVoiceDashboardPage() {
           {/* LEFT COLUMN: Configuration Studio (7 Cols) */}
           <div className="lg:col-span-7 space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
+              <span className="text-[12px] font-semibold uppercase tracking-wider text-zinc-500">
                 ÖZEL SES ODASI YAPILANDIRMASI
               </span>
 
@@ -233,8 +200,8 @@ export default function TempVoiceDashboardPage() {
                 <div className="space-y-4 animate-fadeIn">
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                     <div>
-                      <label className={LABEL_CLASS}>Oluşturucu Ses Kanalı *</label>
-                      <select
+                      <label htmlFor="tempvoice-alan-1" className={LABEL_CLASS}>Oluşturucu Ses Kanalı *</label>
+                      <select id="tempvoice-alan-1"
                         value={settings.creatorChannelId}
                         onChange={(e) => updateSetting('creatorChannelId', e.target.value)}
                         className={INPUT_CLASS}
@@ -246,14 +213,14 @@ export default function TempVoiceDashboardPage() {
                           </option>
                         ))}
                       </select>
-                      <p className="text-[11px] text-zinc-500 mt-1">
+                      <p className="text-[12px] text-zinc-500 mt-1">
                         Üye bu kanala girdiğinde bot otomatik özel oda açar.
                       </p>
                     </div>
 
                     <div>
-                      <label className={LABEL_CLASS}>Hedef Kategori</label>
-                      <select
+                      <label htmlFor="tempvoice-alan-2" className={LABEL_CLASS}>Hedef Kategori</label>
+                      <select id="tempvoice-alan-2"
                         value={settings.categoryId}
                         onChange={(e) => updateSetting('categoryId', e.target.value)}
                         className={INPUT_CLASS}
@@ -265,7 +232,7 @@ export default function TempVoiceDashboardPage() {
                           </option>
                         ))}
                       </select>
-                      <p className="text-[11px] text-zinc-500 mt-1">
+                      <p className="text-[12px] text-zinc-500 mt-1">
                         Yeni odaların oluşturulacağı kategori klasörü.
                       </p>
                     </div>
@@ -273,22 +240,22 @@ export default function TempVoiceDashboardPage() {
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                     <div>
-                      <label className={LABEL_CLASS}>Varsayılan Oda İsim Şablonu</label>
-                      <input
+                      <label htmlFor="tempvoice-alan-3" className={LABEL_CLASS}>Varsayılan Oda İsim Şablonu</label>
+                      <input id="tempvoice-alan-3"
                         type="text"
                         value={settings.defaultName}
                         onChange={(e) => updateSetting('defaultName', e.target.value)}
                         placeholder="{user} Odası"
                         className={INPUT_CLASS}
                       />
-                      <p className="text-[11px] text-zinc-500 mt-1">
+                      <p className="text-[12px] text-zinc-500 mt-1">
                         Kullanılabilir etiket: <code className="text-zinc-300 font-mono">{'{user}'}</code>
                       </p>
                     </div>
 
                     <div>
-                      <label className={LABEL_CLASS}>Varsayılan Kişi Limiti (0 = Limitsiz)</label>
-                      <input
+                      <label htmlFor="tempvoice-alan-4" className={LABEL_CLASS}>Varsayılan Kişi Limiti (0 = Limitsiz)</label>
+                      <input id="tempvoice-alan-4"
                         type="number"
                         min={0}
                         max={99}
@@ -298,7 +265,7 @@ export default function TempVoiceDashboardPage() {
                         }
                         className={`${INPUT_CLASS} font-mono`}
                       />
-                      <p className="text-[11px] text-zinc-500 mt-1">
+                      <p className="text-[12px] text-zinc-500 mt-1">
                         Oda sahibi panelden limiti sonradan değiştirebilir.
                       </p>
                     </div>
@@ -314,11 +281,11 @@ export default function TempVoiceDashboardPage() {
                       <div className="text-xs font-medium text-zinc-100">
                         Kanal İçi Butonlu Kontrol Paneli
                       </div>
-                      <p className="text-[11px] text-zinc-500 mt-0.5">
+                      <p className="text-[12px] text-zinc-500 mt-0.5">
                         Oda açıldığında odanın sohbetine yönetim butonlarını otomatik gönderir
                       </p>
                     </div>
-                    <ToggleSwitch
+                    <ToggleSwitch label="Kanal İçi Butonlu Kontrol Paneli"
                       enabled={settings.panelEnabled}
                       onClick={(e) => {
                         e.stopPropagation();
@@ -354,10 +321,10 @@ export default function TempVoiceDashboardPage() {
           {/* RIGHT COLUMN: Sticky Live Preview (5 Cols, compact height) */}
           <div className="lg:col-span-5 lg:sticky lg:top-5 space-y-2.5">
             <div className="flex items-center justify-between">
-              <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
+              <span className="text-[12px] font-semibold uppercase tracking-wider text-zinc-500">
                 CANLI ÖNİZLEME
               </span>
-              <span className="inline-flex items-center gap-1 text-[11px] font-mono text-zinc-400 bg-[#111113] border border-white/[0.08] px-2 py-0.5 rounded-md">
+              <span className="inline-flex items-center gap-1 text-[12px] font-mono text-zinc-400 bg-[#111113] border border-white/[0.08] px-2 py-0.5 rounded-md">
                 <Volume2 className="w-3 h-3 text-zinc-500" />
                 {selectedCreatorChannel ? selectedCreatorChannel.name : 'Oda Oluştur'}
               </span>
@@ -372,10 +339,10 @@ export default function TempVoiceDashboardPage() {
                   </div>
                   <div className="flex items-center gap-1.5">
                     <span className="text-xs font-semibold text-white">Midnight Bot</span>
-                    <span className="px-1.5 py-0.5 rounded bg-[#5865F2] text-white text-[9px] font-bold uppercase tracking-wider">
+                    <span className="px-1.5 py-0.5 rounded bg-[#5865F2] text-white text-[10px] font-bold uppercase tracking-wider">
                       BOT
                     </span>
-                    <span className="text-[10px] text-zinc-500 ml-1">Bugün 20:40</span>
+                    <span className="text-[11px] text-zinc-500 ml-1">Bugün 20:40</span>
                   </div>
                 </div>
 
@@ -390,13 +357,13 @@ export default function TempVoiceDashboardPage() {
                     Hoş geldin <span className="text-[#8ea1e1] font-medium">@Kullanıcı</span>! Aşağıdaki butonlarla odanı yönetebilirsin:
                   </p>
 
-                  <div className="grid grid-cols-2 gap-2 text-[11px]">
+                  <div className="grid grid-cols-2 gap-2 text-[12px]">
                     <div className="p-2 rounded-lg bg-[#111113] border border-white/[0.06]">
                       <div className="font-medium text-zinc-200 mb-0.5 flex items-center gap-1">
                         <Lock className="w-3 h-3 text-amber-400" />
                         <span>Güvenlik</span>
                       </div>
-                      <div className="text-[10px] text-zinc-500">• Kilitle / Aç • Gizle / Göster</div>
+                      <div className="text-[11px] text-zinc-500">• Kilitle / Aç • Gizle / Göster</div>
                     </div>
 
                     <div className="p-2 rounded-lg bg-[#111113] border border-white/[0.06]">
@@ -404,7 +371,7 @@ export default function TempVoiceDashboardPage() {
                         <Sliders className="w-3 h-3 text-[#8ea1e1]" />
                         <span>Oda Ayarları</span>
                       </div>
-                      <div className="text-[10px] text-zinc-500">• Limit (0-99) • İsim / At</div>
+                      <div className="text-[11px] text-zinc-500">• Limit (0-99) • İsim / At</div>
                     </div>
                   </div>
 
@@ -419,7 +386,7 @@ export default function TempVoiceDashboardPage() {
                       return (
                         <div
                           key={btn.label}
-                          className="px-2 py-1.5 rounded-lg bg-[#4e5058] text-white text-[10px] font-semibold flex items-center justify-center gap-1"
+                          className="px-2 py-1.5 rounded-lg bg-[#4e5058] text-white text-[11px] font-semibold flex items-center justify-center gap-1"
                         >
                           <Icon className="w-2.5 h-2.5" />
                           <span>{btn.label}</span>
@@ -439,7 +406,7 @@ export default function TempVoiceDashboardPage() {
                       return (
                         <div
                           key={btn.label}
-                          className={`px-2 py-1.5 rounded-lg ${btn.cls} text-white text-[10px] font-semibold flex items-center justify-center gap-1`}
+                          className={`px-2 py-1.5 rounded-lg ${btn.cls} text-white text-[11px] font-semibold flex items-center justify-center gap-1`}
                         >
                           <Icon className="w-2.5 h-2.5" />
                           <span>{btn.label}</span>
@@ -448,14 +415,14 @@ export default function TempVoiceDashboardPage() {
                     })}
                   </div>
 
-                  <div className="pt-2 border-t border-white/[0.06] text-[10px] text-zinc-500">
+                  <div className="pt-2 border-t border-white/[0.06] text-[11px] text-zinc-500">
                     Odadaki herkes çıktığında kanal otomatik olarak silinir.
                   </div>
                 </div>
               </div>
 
               {/* Footer Status Strip */}
-              <div className="pt-2.5 border-t border-white/[0.06] text-[11px] text-zinc-400 flex items-center justify-between flex-wrap gap-2">
+              <div className="pt-2.5 border-t border-white/[0.06] text-[12px] text-zinc-400 flex items-center justify-between flex-wrap gap-2">
                 <span>
                   Kategori:{' '}
                   <strong className="text-zinc-200 font-medium">
@@ -463,7 +430,7 @@ export default function TempVoiceDashboardPage() {
                   </strong>
                 </span>
                 <div className="flex items-center gap-2.5">
-                  <span className="font-mono text-[10px] text-zinc-400 bg-[#161618] px-2 py-0.5 rounded border border-white/[0.06]">
+                  <span className="font-mono text-[11px] text-zinc-400 bg-[#161618] px-2 py-0.5 rounded border border-white/[0.06]">
                     {settings.defaultUserLimit === 0
                       ? 'Limitsiz'
                       : `${settings.defaultUserLimit} Kişi`}

@@ -214,11 +214,6 @@ input[type="range"]::-moz-range-track {
 .carbon-dashboard {
   background-color: #09090b !important;
   color: #f4f4f5 !important;
-  font-family: var(--font-inter) !important;
-}
-
-.carbon-dashboard .font-\[\'Nunito\'\] {
-  font-family: var(--font-inter) !important;
 }
 
 /* Mavi/lacivert arka planları nötr karbon-siyaha çevir */
@@ -268,7 +263,7 @@ input[type="range"]::-moz-range-track {
   color: #a1a1aa !important;
 }
 .carbon-dashboard .text-slate-500 {
-  color: #71717a !important;
+  color: #8e8e98 !important;
 }
 .carbon-dashboard .text-slate-300 {
   color: #d4d4d8 !important;
@@ -286,5 +281,35 @@ input[type="range"]::-moz-range-track {
 @media (max-width: 639px) {
   .carbon-dashboard main > div {
     padding: 1rem !important;
+  }
+}
+
+/* Panelde temel küçük metin 13px; body'ye taşınan pencereleri de kapsar */
+:root:has(.carbon-dashboard) {
+  --text-xs-size: 0.8125rem;
+  --text-xs-leading: 1.125rem;
+}
+
+/* Klavye odağı: bileşenlerdeki outline-none sınıflarından bağımsız görünür kalır */
+:focus-visible {
+  outline: 2px solid rgba(255, 255, 255, 0.8) !important;
+  outline-offset: 2px;
+}
+
+input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='color']):focus-visible,
+textarea:focus-visible,
+select:focus-visible {
+  outline: 1px solid rgba(255, 255, 255, 0.45) !important;
+  outline-offset: 0;
+}
+
+.panel-dialog::backdrop {
+  background: rgba(0, 0, 0, 0.7);
+  backdrop-filter: blur(4px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-fadeIn {
+    animation: none;
   }
 }

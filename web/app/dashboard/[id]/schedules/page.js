@@ -19,6 +19,8 @@ import {
   Shuffle,
   Hash,
 } from 'lucide-react';
+import ToggleSwitch from '@/components/dashboard/ToggleSwitch';
+import { usePanel } from '@/components/dashboard/PanelProvider';
 
 const INPUT_CLASS =
   'w-full px-3 py-2 rounded-xl bg-[#161618] border border-white/[0.08] focus:border-zinc-500 text-xs text-zinc-100 placeholder-zinc-500 outline-none transition-colors';
@@ -37,34 +39,14 @@ const INTERVAL_PRESETS = [
 
 const EMBED_PRESET_COLORS = ['#5865F2', '#10B981', '#F59E0B', '#EF4444', '#EC4899', '#8B5CF6'];
 
-function ToggleSwitch({ enabled, onClick }) {
-  return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={enabled}
-      onClick={onClick}
-      className={`relative inline-flex h-5 w-9 p-0.5 shrink-0 cursor-pointer rounded-full transition-colors duration-200 focus:outline-none ${
-        enabled ? 'bg-emerald-500' : 'bg-zinc-700'
-      }`}
-    >
-      <span
-        className={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow transition duration-200 ${
-          enabled ? 'translate-x-4' : 'translate-x-0'
-        }`}
-      />
-    </button>
-  );
-}
-
 function IntervalPicker({ label, value, onChange }) {
   return (
     <div className="space-y-2.5">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <label className="text-xs font-medium text-zinc-300">{label}</label>
+        <label htmlFor="schedules-alan-1" className="text-xs font-medium text-zinc-300">{label}</label>
         <div className="flex items-center gap-1.5">
-          <span className="text-[11px] text-zinc-500">Özel Dakika:</span>
-          <input
+          <span className="text-[12px] text-zinc-500">Özel Dakika:</span>
+          <input id="schedules-alan-1"
             type="number"
             min="10"
             max="10080"
@@ -72,7 +54,7 @@ function IntervalPicker({ label, value, onChange }) {
             onChange={(e) => onChange(Math.max(10, Number(e.target.value)))}
             className="w-20 px-2 py-1 rounded-lg bg-[#111113] border border-white/[0.08] focus:border-zinc-500 text-xs text-center text-zinc-100 font-mono outline-none"
           />
-          <span className="text-[11px] text-zinc-500">Dk</span>
+          <span className="text-[12px] text-zinc-500">Dk</span>
         </div>
       </div>
       <div className="flex flex-wrap items-center gap-1.5">
@@ -100,6 +82,7 @@ function formatIntervalLabel(minutes) {
 }
 
 export default function ScheduledAnnouncementsPage() {
+  const { toast, confirm, failLoad } = usePanel();
   const params = useParams();
   const guildId = params?.id;
 
@@ -145,6 +128,8 @@ export default function ScheduledAnnouncementsPage() {
         if (Array.isArray(sData.schedules)) {
           setSchedules(sData.schedules);
         }
+      } else {
+        failLoad();
       }
     } catch (err) {
       console.error('Veri yükleme hatası:', err);
@@ -201,21 +186,21 @@ export default function ScheduledAnnouncementsPage() {
 
   const handleSaveModal = async () => {
     if (!formName.trim()) {
-      alert('Lütfen görev adı belirtin.');
+      toast('Lütfen görev adı belirtin.');
       return;
     }
     if (!formChannelId) {
-      alert('Lütfen hedef metin kanalı seçin.');
+      toast('Lütfen hedef metin kanalı seçin.');
       return;
     }
     if (formMode !== 'POOL' && !formContent.trim()) {
-      alert('Lütfen gönderilecek mesaj içeriğini girin.');
+      toast('Lütfen gönderilecek mesaj içeriğini girin.');
       return;
     }
     if (formMode === 'POOL') {
       const validPool = formPool.filter((p) => p.trim().length > 0);
       if (validPool.length === 0) {
-        alert('Lütfen havuz için en az 1 mesaj ekleyin.');
+        toast('Lütfen havuz için en az 1 mesaj ekleyin.');
         return;
       }
     }
@@ -245,15 +230,16 @@ export default function ScheduledAnnouncementsPage() {
 
       const data = await res.json();
       if (res.ok && data.success) {
-        setSaveStatus({ type: 'success', text: 'Zamanlanmış duyuru başarıyla kaydedildi!' });
+        if (data.warning) toast(data.warning, 'warning');
+        else setSaveStatus({ type: 'success', text: 'Zamanlanmış duyuru kaydedildi.' });
         notifyModuleStatus('schedules', true);
         setModalOpen(false);
         loadData();
       } else {
-        alert(data.error || 'Kaydetme işlemi başarısız oldu.');
+        toast(data.error || 'Kaydetme işlemi başarısız oldu.');
       }
     } catch (err) {
-      alert('Bağlantı hatası: ' + err.message);
+      toast('Bağlantı hatası: ' + err.message);
     } finally {
       setModalSaving(false);
       setTimeout(() => setSaveStatus(null), 4000);
@@ -268,18 +254,18 @@ export default function ScheduledAnnouncementsPage() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(updated),
       });
-      if (res.ok) {
-        setSchedules((prev) =>
-          prev.map((s) => (s.id === sched.id ? { ...s, enabled: !s.enabled } : s))
-        );
-      }
+      if (!res.ok) throw new Error('Kayıt başarısız');
+      setSchedules((prev) =>
+        prev.map((s) => (s.id === sched.id ? { ...s, enabled: !s.enabled } : s))
+      );
     } catch (err) {
       console.error('Durum değiştirme hatası:', err);
+      toast('Durum değiştirilemedi.');
     }
   };
 
   const handleDelete = async (id) => {
-    if (!confirm('Bu zamanlanmış duyuruyu silmek istediğinize emin misiniz?')) return;
+    if (!(await confirm({ title: 'Zamanlanmış duyuru silinsin mi?', text: 'Bu işlem geri alınamaz.', confirmLabel: 'Duyuruyu sil', danger: true }))) return;
     try {
       const res = await fetch(`/api/guilds/${guildId}/schedules?id=${id}`, {
         method: 'DELETE',
@@ -288,9 +274,11 @@ export default function ScheduledAnnouncementsPage() {
         setSchedules((prev) => prev.filter((s) => s.id !== id));
         setSaveStatus({ type: 'success', text: 'Duyuru silindi.' });
         setTimeout(() => setSaveStatus(null), 3000);
+      } else {
+        toast('Duyuru silinemedi.');
       }
     } catch (err) {
-      alert('Silme hatası: ' + err.message);
+      toast('Silme hatası: ' + err.message);
     }
   };
 
@@ -402,10 +390,10 @@ export default function ScheduledAnnouncementsPage() {
               className="p-4 rounded-2xl bg-[#111113] border border-white/[0.08] flex items-center justify-between gap-3"
             >
               <div>
-                <span className="text-[11px] font-medium text-zinc-400 block">{stat.label}</span>
+                <span className="text-[12px] font-medium text-zinc-400 block">{stat.label}</span>
                 <div className="mt-1.5 flex items-baseline gap-1.5">
                   <span className="text-xl font-semibold text-white font-mono">{stat.value}</span>
-                  <span className="text-[11px] text-zinc-500">{stat.suffix}</span>
+                  <span className="text-[12px] text-zinc-500">{stat.suffix}</span>
                 </div>
               </div>
               <div className="w-8 h-8 rounded-lg bg-[#161618] border border-white/[0.06] flex items-center justify-center text-zinc-400 shrink-0">
@@ -419,7 +407,7 @@ export default function ScheduledAnnouncementsPage() {
       {/* Schedules List */}
       <div className="space-y-2.5">
         <div className="flex items-center justify-between">
-          <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
+          <span className="text-[12px] font-semibold uppercase tracking-wider text-zinc-500">
             TANIMLI GÖREVLER ({schedules.length})
           </span>
         </div>
@@ -439,7 +427,7 @@ export default function ScheduledAnnouncementsPage() {
                 <h3 className="text-xs font-semibold text-zinc-100">
                   Henüz Zamanlanmış Bir Görev Yok
                 </h3>
-                <p className="text-[11px] text-zinc-500 max-w-md mx-auto leading-relaxed">
+                <p className="text-[12px] text-zinc-500 max-w-md mx-auto leading-relaxed">
                   Belirli aralıklarla kuralları hatırlatan, her gün belirli bir saatte duyuru geçen veya mesaj havuzundan sırayla gönderim yapan otomasyonlar tanımlayabilirsiniz.
                 </p>
               </div>
@@ -471,7 +459,7 @@ export default function ScheduledAnnouncementsPage() {
                         <div className="flex flex-wrap items-center gap-2">
                           <h3 className="text-xs font-semibold text-white">{sched.name}</h3>
 
-                          <span className="px-2 py-0.5 rounded-md text-[10px] font-mono bg-[#111113] text-zinc-300 border border-white/[0.08] inline-flex items-center gap-1">
+                          <span className="px-2 py-0.5 rounded-md text-[11px] font-mono bg-[#111113] text-zinc-300 border border-white/[0.08] inline-flex items-center gap-1">
                             {sched.mode === 'INTERVAL' && (
                               <>
                                 <Clock className="w-3 h-3 text-zinc-400" />
@@ -494,13 +482,13 @@ export default function ScheduledAnnouncementsPage() {
                             )}
                           </span>
 
-                          <span className="px-2 py-0.5 rounded-md text-[10px] font-mono bg-[#111113] text-zinc-400 border border-white/[0.06] inline-flex items-center gap-1">
+                          <span className="px-2 py-0.5 rounded-md text-[11px] font-mono bg-[#111113] text-zinc-400 border border-white/[0.06] inline-flex items-center gap-1">
                             <Hash className="w-3 h-3" />
                             <span>{targetChannel ? targetChannel.name : 'Bilinmeyen Kanal'}</span>
                           </span>
 
                           {sched.isEmbed && (
-                            <span className="px-2 py-0.5 rounded-md text-[10px] font-medium bg-[#242429] text-zinc-300 border border-white/[0.06]">
+                            <span className="px-2 py-0.5 rounded-md text-[11px] font-medium bg-[#242429] text-zinc-300 border border-white/[0.06]">
                               Embed
                             </span>
                           )}
@@ -509,10 +497,10 @@ export default function ScheduledAnnouncementsPage() {
                         <div className="p-3 rounded-lg bg-[#111113] border border-white/[0.06] text-xs text-zinc-300">
                           {isPool ? (
                             <div className="space-y-1">
-                              <div className="text-[11px] font-medium text-zinc-400">
+                              <div className="text-[12px] font-medium text-zinc-400">
                                 Havuz Mesajları ({poolItems.length}):
                               </div>
-                              <ul className="list-disc list-inside space-y-0.5 text-[11px] text-zinc-400">
+                              <ul className="list-disc list-inside space-y-0.5 text-[12px] text-zinc-400">
                                 {poolItems.slice(0, 3).map((item, idx) => (
                                   <li key={idx} className="truncate text-zinc-300">
                                     {item}
@@ -530,7 +518,7 @@ export default function ScheduledAnnouncementsPage() {
                           )}
                         </div>
 
-                        <p className="text-[11px] text-zinc-500 font-mono">
+                        <p className="text-[12px] text-zinc-500 font-mono">
                           Son Gönderim:{' '}
                           {sched.lastSentAt
                             ? new Date(sched.lastSentAt).toLocaleString('tr-TR')
@@ -573,7 +561,7 @@ export default function ScheduledAnnouncementsPage() {
                         </button>
 
                         <div className="ml-1">
-                          <ToggleSwitch
+                          <ToggleSwitch label={`${sched.name} aktif`}
                             enabled={Boolean(sched.enabled)}
                             onClick={() => handleToggle(sched)}
                           />
@@ -592,7 +580,9 @@ export default function ScheduledAnnouncementsPage() {
       {mounted &&
         modalOpen &&
         createPortal(
-          <div className="fixed inset-0 z-[9999] overflow-y-auto bg-black/75 backdrop-blur-sm">
+          <div role="dialog" aria-modal="true" aria-label={editingSchedule
+                        ? 'Zamanlanmış Duyuruyu Düzenle'
+                        : 'Yeni Zamanlanmış Duyuru Oluştur'} className="fixed inset-0 z-[9999] overflow-y-auto bg-black/75 backdrop-blur-sm">
             <div className="min-h-full flex items-center justify-center p-3 sm:p-6 text-left">
               <div className="w-full max-w-2xl flex flex-col max-h-[85vh] rounded-2xl bg-[#111113] border border-white/[0.08] shadow-2xl overflow-hidden my-auto animate-fadeIn">
                 {/* Modal Header */}
@@ -603,7 +593,7 @@ export default function ScheduledAnnouncementsPage() {
                         ? 'Zamanlanmış Duyuruyu Düzenle'
                         : 'Yeni Zamanlanmış Duyuru Oluştur'}
                     </h3>
-                    <p className="text-[11px] text-zinc-500">
+                    <p className="text-[12px] text-zinc-500">
                       Mod seçin, hedef kanalı ve duyuru içeriklerini belirleyin.
                     </p>
                   </div>
@@ -622,8 +612,8 @@ export default function ScheduledAnnouncementsPage() {
                 <div className="flex-1 overflow-y-auto subtle-scroll min-h-0 p-5 space-y-4">
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                     <div>
-                      <label className={LABEL_CLASS}>Görev Adı</label>
-                      <input
+                      <label htmlFor="schedules-alan-2" className={LABEL_CLASS}>Görev Adı</label>
+                      <input id="schedules-alan-2"
                         type="text"
                         value={formName}
                         onChange={(e) => setFormName(e.target.value)}
@@ -633,8 +623,8 @@ export default function ScheduledAnnouncementsPage() {
                     </div>
 
                     <div>
-                      <label className={LABEL_CLASS}>Hedef Metin Kanalı</label>
-                      <select
+                      <label htmlFor="schedules-alan-3" className={LABEL_CLASS}>Hedef Metin Kanalı</label>
+                      <select id="schedules-alan-3"
                         value={formChannelId}
                         onChange={(e) => setFormChannelId(e.target.value)}
                         className={INPUT_CLASS}
@@ -675,7 +665,7 @@ export default function ScheduledAnnouncementsPage() {
                           >
                             <Icon className="w-3.5 h-3.5 mb-1" />
                             <span>{m.label}</span>
-                            <span className="text-[10px] font-normal text-zinc-500">{m.sub}</span>
+                            <span className="text-[11px] font-normal text-zinc-500">{m.sub}</span>
                           </button>
                         );
                       })}
@@ -695,16 +685,16 @@ export default function ScheduledAnnouncementsPage() {
 
                   {formMode === 'DAILY' && (
                     <div className="p-3.5 rounded-xl bg-[#161618] border border-white/[0.06] space-y-2">
-                      <label className="block text-xs font-medium text-zinc-300">
+                      <label htmlFor="schedules-alan-4" className="block text-xs font-medium text-zinc-300">
                         Her Gün Gönderilecek Saat (TSİ)
                       </label>
-                      <input
+                      <input id="schedules-alan-4"
                         type="time"
                         value={formDailyTime}
                         onChange={(e) => setFormDailyTime(e.target.value)}
                         className="px-3 py-2 rounded-lg bg-[#111113] border border-white/[0.08] text-xs text-white font-mono outline-none focus:border-zinc-500"
                       />
-                      <p className="text-[11px] text-zinc-500">
+                      <p className="text-[12px] text-zinc-500">
                         Örn: Saat <code className="text-zinc-300 font-mono">20:00</code> ayarlandığında her akşam tam 20:00&apos;de gönderilir.
                       </p>
                     </div>
@@ -717,7 +707,7 @@ export default function ScheduledAnnouncementsPage() {
                           <div className="text-xs font-semibold text-zinc-100">
                             Mesaj Havuzu (Rotasyon)
                           </div>
-                          <p className="text-[11px] text-zinc-500 mt-0.5">
+                          <p className="text-[12px] text-zinc-500 mt-0.5">
                             Aynı mesaj üst üste gitmeyecek şekilde sırayla/rastgele seçilir.
                           </p>
                         </div>
@@ -743,10 +733,10 @@ export default function ScheduledAnnouncementsPage() {
                       <div className="space-y-2 max-h-48 overflow-y-auto subtle-scroll pr-1">
                         {formPool.map((msg, idx) => (
                           <div key={idx} className="flex items-start gap-2">
-                            <span className="text-[11px] font-mono text-zinc-500 pt-2 w-5 text-right shrink-0">
+                            <span className="text-[12px] font-mono text-zinc-500 pt-2 w-5 text-right shrink-0">
                               {idx + 1}.
                             </span>
-                            <textarea
+                            <textarea aria-label="Mesaj metni"
                               rows={2}
                               value={msg}
                               onChange={(e) => handleUpdatePoolItem(idx, e.target.value)}
@@ -770,8 +760,8 @@ export default function ScheduledAnnouncementsPage() {
 
                   {formMode !== 'POOL' && (
                     <div>
-                      <label className={LABEL_CLASS}>Gönderilecek Mesaj İçeriği</label>
-                      <textarea
+                      <label htmlFor="schedules-alan-5" className={LABEL_CLASS}>Gönderilecek Mesaj İçeriği</label>
+                      <textarea id="schedules-alan-5"
                         rows={3}
                         value={formContent}
                         onChange={(e) => setFormContent(e.target.value)}
@@ -781,7 +771,7 @@ export default function ScheduledAnnouncementsPage() {
                     </div>
                   )}
 
-                  <div className="p-3 rounded-xl bg-[#161618] border border-white/[0.06] text-[11px] text-zinc-400">
+                  <div className="p-3 rounded-xl bg-[#161618] border border-white/[0.06] text-[12px] text-zinc-400">
                     <span className="font-medium text-zinc-200">Dinamik Değişkenler:</span>{' '}
                     <code className="text-zinc-300 font-mono">{'{sunucu}'}</code>,{' '}
                     <code className="text-zinc-300 font-mono">{'{uye_sayisi}'}</code>,{' '}
@@ -799,11 +789,11 @@ export default function ScheduledAnnouncementsPage() {
                         <div className="text-xs font-medium text-zinc-100">
                           Discord Embed Kartı Olarak Gönder
                         </div>
-                        <p className="text-[11px] text-zinc-500">
+                        <p className="text-[12px] text-zinc-500">
                           Mesajı düz yazı yerine renkli Discord kartı içine alır.
                         </p>
                       </div>
-                      <ToggleSwitch
+                      <ToggleSwitch label="Discord Embed Kartı Olarak Gönder"
                         enabled={formIsEmbed}
                         onClick={(e) => {
                           e.stopPropagation();
@@ -815,10 +805,10 @@ export default function ScheduledAnnouncementsPage() {
                     {formIsEmbed && (
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-3 border-t border-white/[0.06]">
                         <div>
-                          <label className="block text-[11px] font-medium text-zinc-400 mb-1">
+                          <label htmlFor="schedules-alan-6" className="block text-[12px] font-medium text-zinc-400 mb-1">
                             Embed Başlığı
                           </label>
-                          <input
+                          <input id="schedules-alan-6"
                             type="text"
                             value={formEmbedTitle}
                             onChange={(e) => setFormEmbedTitle(e.target.value)}
@@ -828,17 +818,17 @@ export default function ScheduledAnnouncementsPage() {
                         </div>
 
                         <div>
-                          <label className="block text-[11px] font-medium text-zinc-400 mb-1">
+                          <label className="block text-[12px] font-medium text-zinc-400 mb-1">
                             Embed Rengi
                           </label>
                           <div className="flex flex-wrap items-center gap-2">
-                            <input
+                            <input aria-label="Renk seç"
                               type="color"
                               value={formEmbedColor}
                               onChange={(e) => setFormEmbedColor(e.target.value)}
                               className="w-8 h-8 rounded-lg border border-white/[0.08] bg-[#111113] p-0.5 cursor-pointer shrink-0"
                             />
-                            <input
+                            <input aria-label="Renk kodu (Hex)"
                               type="text"
                               value={formEmbedColor}
                               onChange={(e) => setFormEmbedColor(e.target.value)}

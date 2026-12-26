@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { requireGuildManager, safeErrorResponse } from '@/lib/guildAuth';
+import { persistResponse, loadFailedResponse } from '@/lib/persist';
 import prisma from '@/lib/prisma';
 
 const BOT_API_URL = process.env.BOT_API_URL || 'http://bot:4000';
@@ -28,17 +29,21 @@ export async function GET(request, { params }) {
 
   try {
     let items = [];
+    let dbFailed = false;
     try {
       items = await prisma.streamNotification.findMany({
         where: { guildId },
         orderBy: { createdAt: 'desc' },
       });
-    } catch {}
+    } catch {
+      dbFailed = true;
+    }
 
     if (items.length === 0 && fallbackStore.has(guildId)) {
       items = fallbackStore.get(guildId) || [];
     }
 
+    if (dbFailed && !fallbackStore.has(guildId)) return loadFailedResponse();
     return NextResponse.json({ items });
   } catch {
     return NextResponse.json({ items: fallbackStore.get(guildId) || [] });
@@ -90,12 +95,14 @@ export async function POST(request, { params }) {
       lastNotifiedId: raw.lastNotifiedId || null,
     };
 
+    let dbSaved = false;
     try {
       await prisma.streamNotification.upsert({
         where: { id: itemData.id },
         update: itemData,
         create: itemData,
       });
+      dbSaved = true;
     } catch (e) {
       console.warn('[Web API] Prisma StreamNotification kayıt hatası:', e.message);
     }
@@ -119,13 +126,15 @@ export async function POST(request, { params }) {
       }
     } catch {}
 
+    if (!botNotified && !dbSaved) return persistResponse({ bot: false, db: false });
+
     const list = fallbackStore.get(guildId) || [];
     const idx = list.findIndex((x) => x.id === savedItem.id);
     if (idx >= 0) list[idx] = savedItem;
     else list.unshift(savedItem);
     fallbackStore.set(guildId, list);
 
-    return NextResponse.json({ success: true, item: savedItem, botNotified });
+    return persistResponse({ bot: botNotified, db: dbSaved }, { item: savedItem });
   } catch (err) {
     return safeErrorResponse('Web API Streams POST', err, 'Yayın bildirimi kaydedilemedi.', 500);
   }
@@ -144,15 +153,20 @@ export async function DELETE(request, { params }) {
   }
 
   try {
-    await prisma.streamNotification
+    let botDeleted = false;
+    const dbDeleted = await prisma.streamNotification
       .deleteMany({ where: { id, guildId } })
-      .catch(() => {});
+      .then(() => true)
+      .catch(() => false);
 
     try {
-      await fetch(`${BOT_API_URL}/api/streams?guildId=${encodeURIComponent(guildId)}&id=${encodeURIComponent(id)}`, {
+      const botRes = await fetch(`${BOT_API_URL}/api/streams?guildId=${encodeURIComponent(guildId)}&id=${encodeURIComponent(id)}`, {
         method: 'DELETE', headers: auth.headers,
       });
+      botDeleted = botRes.ok;
     } catch {}
+
+    if (!botDeleted && !dbDeleted) return persistResponse({ bot: false, db: false });
 
     const list = fallbackStore.get(guildId) || [];
     fallbackStore.set(
@@ -160,7 +174,7 @@ export async function DELETE(request, { params }) {
       list.filter((s) => s.id !== id)
     );
 
-    return NextResponse.json({ success: true });
+    return persistResponse({ bot: botDeleted, db: dbDeleted });
   } catch (err) {
     return safeErrorResponse('Web API Streams DELETE', err, 'Yayın bildirimi silinemedi.', 500);
   }

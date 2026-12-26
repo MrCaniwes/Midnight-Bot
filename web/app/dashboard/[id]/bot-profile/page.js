@@ -21,6 +21,7 @@ import {
   Palette,
   Image as ImageIcon,
 } from 'lucide-react';
+import { usePanel } from '@/components/dashboard/PanelProvider';
 
 // Hazır Midnight Tematik Avatarları (Hızlı Seçim)
 const PRESET_AVATARS = [
@@ -57,6 +58,7 @@ const PRESET_AVATARS = [
 ];
 
 export default function BotProfilePage() {
+  const { toast } = usePanel();
   const params = useParams();
   const guildId = params?.id;
 
@@ -114,12 +116,12 @@ export default function BotProfilePage() {
     if (!file) return;
 
     if (!file.type.startsWith('image/')) {
-      alert('Lütfen geçerli bir görsel dosyası seçin (PNG, JPG, WEBP, GIF).');
+      toast('Lütfen geçerli bir görsel dosyası seçin (PNG, JPG, WEBP, GIF).');
       return;
     }
 
     if (file.size > 8 * 1024 * 1024) {
-      alert('Görsel boyutu en fazla 8MB olabilir.');
+      toast('Görsel boyutu en fazla 8MB olabilir.');
       return;
     }
 
@@ -227,10 +229,10 @@ export default function BotProfilePage() {
         {/* SOL KOLON: BOT KİMLİĞİ & AYARLAR (7 Kolon) */}
         <div className="lg:col-span-7 flex flex-col">
           <div className="h-6 mb-2 px-1 flex items-center justify-between">
-            <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
+            <span className="text-[12px] font-semibold uppercase tracking-wider text-zinc-500">
               Bot Kimliği & Ayarlar
             </span>
-            <span className="px-2 py-0.5 rounded-full bg-white/[0.06] border border-white/[0.08] text-zinc-400 text-[11px]">
+            <span className="px-2 py-0.5 rounded-full bg-white/[0.06] border border-white/[0.08] text-zinc-400 text-[12px]">
               Sunucuya Özel
             </span>
           </div>
@@ -245,7 +247,7 @@ export default function BotProfilePage() {
                     <span>Sunucu Takma Adı</span>
                   </label>
                   <span
-                    className={`text-[11px] font-mono tabular-nums ${
+                    className={`text-[12px] font-mono tabular-nums ${
                       nickname.length > 30 ? 'text-rose-400' : 'text-zinc-500'
                     }`}
                   >
@@ -253,7 +255,7 @@ export default function BotProfilePage() {
                   </span>
                 </div>
 
-                <input
+                <input aria-label="Bot takma adı"
                   type="text"
                   maxLength={32}
                   value={nickname}
@@ -262,7 +264,7 @@ export default function BotProfilePage() {
                   className="w-full px-3.5 py-2.5 rounded-xl bg-[#161618] border border-white/[0.08] focus:border-white/25 text-sm text-white font-medium placeholder:text-zinc-600 focus:outline-none transition-colors"
                 />
 
-                <div className="flex items-center justify-between text-[11px] text-zinc-500">
+                <div className="flex items-center justify-between text-[12px] text-zinc-500">
                   <span>Boş bırakılırsa genel bot kullanıcı adı görünür.</span>
                   {nickname && (
                     <button
@@ -328,14 +330,14 @@ export default function BotProfilePage() {
                 {/* TAB 1: URL */}
                 {avatarInputType === 'url' && (
                   <div className="space-y-2">
-                    <input
+                    <input aria-label="https://i.imgur.com/ornek-avatar.png"
                       type="url"
                       value={avatarUrl.startsWith('data:') ? '' : avatarUrl}
                       onChange={(e) => handleUrlChange(e.target.value)}
                       placeholder="https://i.imgur.com/ornek-avatar.png"
                       className="w-full px-3.5 py-2.5 rounded-xl bg-[#161618] border border-white/[0.08] focus:border-white/25 text-xs text-zinc-100 font-mono placeholder:text-zinc-600 focus:outline-none transition-colors"
                     />
-                    <p className="text-[11px] text-zinc-500">
+                    <p className="text-[12px] text-zinc-500">
                       PNG, JPG, WEBP veya GIF formatında doğrudan bir görsel bağlantısı girin.
                     </p>
                   </div>
@@ -356,7 +358,7 @@ export default function BotProfilePage() {
                       </div>
                       <div>
                         <p className="text-xs font-medium text-zinc-200">Görseli buraya sürükleyin veya seçin</p>
-                        <p className="text-[11px] text-zinc-500 mt-0.5">PNG, JPG, WEBP, GIF (Maks. 8 MB)</p>
+                        <p className="text-[12px] text-zinc-500 mt-0.5">PNG, JPG, WEBP, GIF (Maks. 8 MB)</p>
                       </div>
                     </div>
                   </div>
@@ -398,7 +400,7 @@ export default function BotProfilePage() {
 
                 {/* Özel Avatarı Kaldır */}
                 {avatarUrl && (
-                  <div className="pt-2 flex items-center justify-between text-[11px]">
+                  <div className="pt-2 flex items-center justify-between text-[12px]">
                     <span className="text-zinc-500">Özel sunucu avatarı seçili.</span>
                     <button
                       type="button"
@@ -417,7 +419,7 @@ export default function BotProfilePage() {
 
             {/* Footer Aksiyon Çubuğu */}
             <div className="pt-4 border-t border-white/[0.06] flex flex-wrap items-center justify-between gap-3">
-              <span className="text-[11px] text-zinc-500">Yalnızca bu sunucuda geçerlidir.</span>
+              <span className="text-[12px] text-zinc-500">Yalnızca bu sunucuda geçerlidir.</span>
 
               <div className="flex items-center gap-2">
                 <button
@@ -456,10 +458,10 @@ export default function BotProfilePage() {
         {/* SAĞ KOLON: CANLI ÖNİZLEME (5 Kolon) */}
         <div className="lg:col-span-5 lg:sticky lg:top-5">
           <div className="h-6 mb-2 px-1 flex items-center justify-between">
-            <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
+            <span className="text-[12px] font-semibold uppercase tracking-wider text-zinc-500">
               Canlı Önizleme
             </span>
-            <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 text-[11px] font-medium">
+            <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 text-[12px] font-medium">
               Gerçek Zamanlı
             </span>
           </div>
@@ -467,7 +469,7 @@ export default function BotProfilePage() {
           <div className="bg-[#111113] border border-white/[0.08] rounded-2xl p-5 flex flex-col justify-between gap-4">
             {/* 1. Discord Kanalında Görünüm */}
             <div className="space-y-2">
-              <span className="text-[11px] font-medium text-zinc-400">Discord Kanalında Görünüm</span>
+              <span className="text-[12px] font-medium text-zinc-400">Discord Kanalında Görünüm</span>
               <div className="bg-[#161618] border border-white/[0.06] rounded-xl p-4">
                 <div className="flex items-start gap-3">
                   <div className="relative shrink-0">
@@ -487,10 +489,10 @@ export default function BotProfilePage() {
                       <span className="font-semibold text-[13px] text-white">
                         {effectiveDisplayName}
                       </span>
-                      <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[9px] font-bold bg-[#5865F2] text-white tracking-wide">
+                      <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-bold bg-[#5865F2] text-white tracking-wide">
                         BOT
                       </span>
-                      <span className="text-[11px] text-zinc-500">
+                      <span className="text-[12px] text-zinc-500">
                         Bugün 14:32
                       </span>
                     </div>
@@ -505,7 +507,7 @@ export default function BotProfilePage() {
 
             {/* 2. Üye Listesi & Profil Kartı */}
             <div className="space-y-2">
-              <span className="text-[11px] font-medium text-zinc-400">Üye Listesi & Profil Kartı</span>
+              <span className="text-[12px] font-medium text-zinc-400">Üye Listesi & Profil Kartı</span>
               <div className="rounded-xl overflow-hidden bg-[#161618] border border-white/[0.06]">
                 <div className="h-14 bg-[#1c1c1f] border-b border-white/[0.06] relative">
                   <div className="absolute -bottom-5 left-4">
@@ -527,11 +529,11 @@ export default function BotProfilePage() {
                   <div>
                     <h4 className="text-sm font-bold text-white flex items-center gap-2">
                       <span className="truncate">{effectiveDisplayName}</span>
-                      <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[9px] font-bold bg-[#5865F2] text-white shrink-0">
+                      <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-bold bg-[#5865F2] text-white shrink-0">
                         BOT
                       </span>
                     </h4>
-                    <p className="text-[11px] text-zinc-500 font-mono mt-0.5">
+                    <p className="text-[12px] text-zinc-500 font-mono mt-0.5">
                       {botData?.tag || 'Midnight#0000'}
                     </p>
                   </div>
@@ -551,7 +553,7 @@ export default function BotProfilePage() {
             </div>
 
             {/* 3. Bilgi Notu */}
-            <div className="bg-[#161618] border border-white/[0.06] rounded-xl p-3 text-[11px] text-zinc-400 leading-relaxed flex items-start gap-2">
+            <div className="bg-[#161618] border border-white/[0.06] rounded-xl p-3 text-[12px] text-zinc-400 leading-relaxed flex items-start gap-2">
               <Sparkles className="w-3.5 h-3.5 text-zinc-400 shrink-0 mt-0.5" />
               <span>
                 Discord&apos;un <strong className="text-zinc-200">Per-Guild Member Profile</strong> özelliği kullanılır; yapılan değişiklikler yalnızca bu sunucuda görünür, botun diğer sunuculardaki profili değişmez.

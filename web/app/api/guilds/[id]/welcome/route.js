@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { requireGuildManager, safeErrorResponse } from '@/lib/guildAuth';
+import { persistResponse, loadFailedResponse } from '@/lib/persist';
 import prisma from '@/lib/prisma';
 
 const BOT_API_URL = process.env.BOT_API_URL || 'http://bot:4000';
@@ -99,15 +100,20 @@ export async function GET(request, { params }) {
   // 2. Prisma veya fallbackStore
   try {
     let settings = null;
+    let dbFailed = false;
     try {
       if (prisma.welcomeSettings) {
         settings = await prisma.welcomeSettings.findUnique({ where: { id: guildId } });
       }
-    } catch (e) {}
+    } catch (e) {
+      dbFailed = true;
+    }
 
     if (!settings && fallbackStore.has(guildId)) {
       settings = fallbackStore.get(guildId);
     }
+
+    if (!settings && dbFailed) return loadFailedResponse();
 
     if (!settings) {
       settings = getDefaultSettings(guildId);
@@ -132,9 +138,9 @@ export async function POST(request, { params }) {
       return NextResponse.json({ error: 'settings verisi gerekli' }, { status: 400 });
     }
 
-    fallbackStore.set(guildId, { id: guildId, ...settings });
-
     let savedSettings = null;
+    let botSaved = false;
+    let dbSaved = false;
     try {
       const botRes = await fetch(`${BOT_API_URL}/api/welcome`, {
         method: 'POST',
@@ -142,17 +148,15 @@ export async function POST(request, { params }) {
         body: JSON.stringify({ guildId, settings }),
       });
       if (botRes.ok) {
-        const botData = await botRes.json();
-        if (botData.settings) {
-          savedSettings = botData.settings;
-          fallbackStore.set(guildId, savedSettings);
-        }
+        botSaved = true;
+        const botData = await botRes.json().catch(() => ({}));
+        if (botData.settings) savedSettings = botData.settings;
       }
     } catch (botErr) {
       console.warn('[Web API] Bota ayar gönderilemedi:', botErr.message);
     }
 
-    if (!savedSettings) {
+    if (!botSaved) {
       try {
         if (prisma.welcomeSettings) {
           savedSettings = await prisma.welcomeSettings.upsert({
@@ -160,16 +164,16 @@ export async function POST(request, { params }) {
             create: { id: guildId, ...settings },
             update: { ...settings },
           });
+          dbSaved = true;
         }
       } catch (dbErr) {
         console.warn('[Web API] Prisma veritabanına kaydedilemedi:', dbErr.message);
       }
     }
 
-    return NextResponse.json({
-      success: true,
-      settings: savedSettings || { id: guildId, ...settings },
-    });
+    const result = savedSettings || { id: guildId, ...settings };
+    if (botSaved || dbSaved) fallbackStore.set(guildId, result);
+    return persistResponse({ bot: botSaved, db: dbSaved }, { settings: result });
   } catch (err) {
     return safeErrorResponse('Web API Welcome POST', err, 'Ayarlar kaydedilemedi.', 500);
   }

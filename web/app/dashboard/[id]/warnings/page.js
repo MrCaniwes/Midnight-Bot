@@ -4,17 +4,18 @@ import React, { useState, useEffect } from 'react';
 import { useParams } from 'next/navigation';
 import {
   AlertTriangle,
-  Save,
   Plus,
   Trash2,
   Search,
   ShieldAlert,
   UserX,
-  CheckCircle2,
-  AlertCircle,
   Loader2,
 } from 'lucide-react';
 import { notifyModuleStatus } from '@/lib/moduleStatus';
+import ToggleSwitch from '@/components/dashboard/ToggleSwitch';
+import SaveBar from '@/components/dashboard/SaveBar';
+import { useSettingsForm } from '@/components/dashboard/useSettingsForm';
+import { usePanel } from '@/components/dashboard/PanelProvider';
 
 const ACTION_OPTIONS = [
   { value: 'TIMEOUT', label: 'Zaman Aşımı (Timeout)' },
@@ -28,6 +29,7 @@ export default function WarningsPage() {
   const guildId = params?.id;
 
   const [loading, setLoading] = useState(true);
+  const { toast, confirm, failLoad } = usePanel();
   const [saving, setSaving] = useState(false);
   const [statusMsg, setStatusMsg] = useState(null);
 
@@ -61,9 +63,11 @@ export default function WarningsPage() {
         if (Array.isArray(data.warnings)) setWarnings(data.warnings);
         if (Array.isArray(data.textChannels)) setTextChannels(data.textChannels);
         if (Array.isArray(data.roles)) setRoles(data.roles);
+      } else {
+        failLoad();
       }
     } catch {
-      setStatusMsg({ type: 'error', text: 'Uyarı ve sicil verileri yüklenemedi.' });
+      failLoad();
     } finally {
       setLoading(false);
     }
@@ -72,6 +76,8 @@ export default function WarningsPage() {
   useEffect(() => {
     fetchData();
   }, [guildId]);
+
+  const form = useSettingsForm(settings, setSettings, !loading);
 
   const handleSave = async () => {
     setSaving(true);
@@ -85,6 +91,7 @@ export default function WarningsPage() {
       const data = await res.json().catch(() => ({}));
       if (res.ok && data.success) {
         if (data.settings) setSettings(data.settings);
+        form.markSaved(data.settings ? undefined : settings);
         notifyModuleStatus('warnings', Boolean(settings.enabled));
         setStatusMsg({ type: 'success', text: 'Uyarı ve otomatik yaptırım ayarları kaydedildi.' });
       } else {
@@ -163,23 +170,25 @@ export default function WarningsPage() {
         `/api/guilds/${guildId}/warnings?id=${encodeURIComponent(id)}`,
         { method: 'DELETE' }
       );
-      if (res.ok) {
-        setWarnings((prev) => prev.filter((w) => w.id !== id));
-      }
-    } catch {}
+      if (!res.ok) throw new Error();
+      setWarnings((prev) => prev.filter((w) => w.id !== id));
+    } catch {
+      toast('Uyarı silinemedi.');
+    }
   };
 
   const handleClearUserWarnings = async (userId) => {
-    if (!confirm('Bu üyenin tüm aktif uyarı sicilini silmek istiyor musunuz?')) return;
+    if (!(await confirm({ title: 'Üyenin tüm aktif uyarıları silinsin mi?', text: 'Bu işlem geri alınamaz.', confirmLabel: 'Uyarıları sil', danger: true }))) return;
     try {
       const res = await fetch(
         `/api/guilds/${guildId}/warnings?userId=${encodeURIComponent(userId)}&clearAll=1`,
         { method: 'DELETE' }
       );
-      if (res.ok) {
-        setWarnings((prev) => prev.filter((w) => w.userId !== userId));
-      }
-    } catch {}
+      if (!res.ok) throw new Error();
+      setWarnings((prev) => prev.filter((w) => w.userId !== userId));
+    } catch {
+      toast('Uyarılar silinemedi.');
+    }
   };
 
   const filteredWarnings = warnings.filter((w) => {
@@ -211,54 +220,22 @@ export default function WarningsPage() {
               <AlertTriangle className="w-3.5 h-3.5 text-zinc-400" />
               <span>Uyarı & Sicil Sistemi</span>
             </span>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={settings.enabled}
-              onClick={() => setSettings((s) => ({ ...s, enabled: !s.enabled }))}
-              className={`relative inline-flex h-5 w-9 p-0.5 shrink-0 cursor-pointer rounded-full transition-colors duration-200 focus:outline-none ${
-                settings.enabled ? 'bg-white' : 'bg-zinc-700'
-              }`}
-            >
-              <span
-                className={`pointer-events-none inline-block h-4 w-4 transform rounded-full shadow transition duration-200 ${
-                  settings.enabled ? 'translate-x-4 bg-zinc-950' : 'translate-x-0 bg-white'
-                }`}
-              />
-            </button>
-            <span className={`text-[11px] font-medium ${settings.enabled ? 'text-emerald-400' : 'text-zinc-500'}`}>
+            <ToggleSwitch label="Uyarı & Sicil Sistemi" enabled={settings.enabled} onClick={() => setSettings((s) => ({ ...s, enabled: !s.enabled }))} />
+            <span className={`text-[12px] font-medium ${settings.enabled ? 'text-emerald-400' : 'text-zinc-500'}`}>
               {settings.enabled ? 'Aktif' : 'Kapalı'}
             </span>
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={handleSave}
-          disabled={saving}
-          className="bg-white hover:bg-zinc-200 text-zinc-950 text-xs font-semibold px-4 py-2 rounded-xl flex items-center gap-1.5 transition-colors disabled:opacity-50 cursor-pointer"
-        >
-          <Save className="w-3.5 h-3.5" />
-          <span>{saving ? 'Kaydediliyor...' : 'Değişiklikleri Kaydet'}</span>
-        </button>
       </div>
 
-      {statusMsg && (
-        <div
-          className={`flex items-center gap-2 px-4 py-2.5 rounded-xl border text-xs ${
-            statusMsg.type === 'success'
-              ? 'bg-emerald-500/10 border-emerald-500/20 text-emerald-300'
-              : 'bg-rose-500/10 border-rose-500/20 text-rose-300'
-          }`}
-        >
-          {statusMsg.type === 'success' ? (
-            <CheckCircle2 className="w-4 h-4 shrink-0" />
-          ) : (
-            <AlertCircle className="w-4 h-4 shrink-0" />
-          )}
-          <span>{statusMsg.text}</span>
-        </div>
-      )}
+      <SaveBar
+        dirty={form.dirty}
+        saving={saving}
+        onSave={handleSave}
+        onReset={form.reset}
+        status={statusMsg}
+      />
 
       {/* 2 Sütunlu Düzen */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
@@ -271,8 +248,8 @@ export default function WarningsPage() {
 
             <div className="space-y-3">
               <div>
-                <label className="block text-xs text-zinc-400 mb-1.5">Uyarı Log Kanalı</label>
-                <select
+                <label htmlFor="warnings-alan-1" className="block text-xs text-zinc-400 mb-1.5">Uyarı Log Kanalı</label>
+                <select id="warnings-alan-1"
                   value={settings.logChannelId || ''}
                   onChange={(e) => setSettings((s) => ({ ...s, logChannelId: e.target.value }))}
                   className="w-full px-3 py-2 rounded-xl bg-[#161618] border border-white/[0.08] text-xs text-zinc-200 focus:outline-none"
@@ -287,8 +264,8 @@ export default function WarningsPage() {
               </div>
 
               <div>
-                <label className="block text-xs text-zinc-400 mb-1.5">Jail Rolü (Jail kuralı için)</label>
-                <select
+                <label htmlFor="warnings-alan-2" className="block text-xs text-zinc-400 mb-1.5">Jail Rolü (Jail kuralı için)</label>
+                <select id="warnings-alan-2"
                   value={settings.jailRoleId || ''}
                   onChange={(e) => setSettings((s) => ({ ...s, jailRoleId: e.target.value }))}
                   className="w-full px-3 py-2 rounded-xl bg-[#161618] border border-white/[0.08] text-xs text-zinc-200 focus:outline-none"
@@ -341,8 +318,8 @@ export default function WarningsPage() {
                     className="grid grid-cols-12 gap-2 items-center p-2.5 rounded-xl bg-[#161618] border border-white/[0.06]"
                   >
                     <div className="col-span-3">
-                      <label className="block text-[10px] text-zinc-500 mb-0.5">Uyarı Sayısı</label>
-                      <input
+                      <label htmlFor={`warnings-alan-3-${idx}`} className="block text-[11px] text-zinc-500 mb-0.5">Uyarı Sayısı</label>
+                      <input id={`warnings-alan-3-${idx}`}
                         type="number"
                         min={1}
                         max={50}
@@ -353,8 +330,8 @@ export default function WarningsPage() {
                     </div>
 
                     <div className={rule.action === 'TIMEOUT' ? 'col-span-5' : 'col-span-8'}>
-                      <label className="block text-[10px] text-zinc-500 mb-0.5">Yaptırım</label>
-                      <select
+                      <label htmlFor={`warnings-alan-4-${idx}`} className="block text-[11px] text-zinc-500 mb-0.5">Yaptırım</label>
+                      <select id={`warnings-alan-4-${idx}`}
                         value={rule.action}
                         onChange={(e) => handleUpdateRule(idx, 'action', e.target.value)}
                         className="w-full px-2 py-1.5 rounded-lg bg-[#111113] border border-white/[0.08] text-xs text-zinc-200"
@@ -369,8 +346,8 @@ export default function WarningsPage() {
 
                     {rule.action === 'TIMEOUT' && (
                       <div className="col-span-3">
-                        <label className="block text-[10px] text-zinc-500 mb-0.5">Süre (dk)</label>
-                        <input
+                        <label htmlFor={`warnings-alan-5-${idx}`} className="block text-[11px] text-zinc-500 mb-0.5">Süre (dk)</label>
+                        <input id={`warnings-alan-5-${idx}`}
                           type="number"
                           min={1}
                           max={40320}
@@ -384,7 +361,7 @@ export default function WarningsPage() {
                     )}
 
                     <div className="col-span-1 flex justify-end pt-3">
-                      <button
+                      <button aria-label="Ceza kademesini sil"
                         type="button"
                         onClick={() => handleRemoveRule(idx)}
                         className="p-1.5 rounded-lg text-zinc-500 hover:text-rose-400 hover:bg-rose-500/10"
@@ -397,7 +374,7 @@ export default function WarningsPage() {
               )}
             </div>
 
-            <div className="px-3.5 py-2.5 rounded-xl bg-[#161618] border border-white/[0.08] text-[11px] text-zinc-400">
+            <div className="px-3.5 py-2.5 rounded-xl bg-[#161618] border border-white/[0.08] text-[12px] text-zinc-400">
               Komutlar: <code className="text-zinc-200">/uyar</code>,{' '}
               <code className="text-zinc-200">/sicil bak</code>,{' '}
               <code className="text-zinc-200">/sicil sil</code>,{' '}
@@ -414,7 +391,7 @@ export default function WarningsPage() {
             </h2>
             <div className="relative">
               <Search className="w-3.5 h-3.5 text-zinc-500 absolute left-2.5 top-1/2 -translate-y-1/2" />
-              <input
+              <input aria-label="Üye, ID, sebep ara..."
                 type="text"
                 placeholder="Üye, ID, sebep ara..."
                 value={searchQuery}
@@ -426,14 +403,14 @@ export default function WarningsPage() {
 
           {/* Panelden Hızlı Uyarı Ver */}
           <form onSubmit={handleQuickWarn} className="grid grid-cols-12 gap-2">
-            <input
+            <input aria-label="Hedef Kullanıcı ID"
               type="text"
               placeholder="Hedef Kullanıcı ID"
               value={quickWarn.userId}
               onChange={(e) => setQuickWarn((w) => ({ ...w, userId: e.target.value }))}
               className="col-span-4 px-3 py-2 rounded-xl bg-[#161618] border border-white/[0.08] text-xs text-zinc-200 focus:outline-none"
             />
-            <input
+            <input aria-label="Uyarı sebebi..."
               type="text"
               placeholder="Uyarı sebebi..."
               value={quickWarn.reason}
@@ -466,13 +443,13 @@ export default function WarningsPage() {
                       <span className="text-xs font-semibold text-white">
                         {w.username ? `@${w.username}` : w.userId}
                       </span>
-                      <span className="text-[11px] text-zinc-500 font-mono">{w.userId}</span>
-                      <span className="px-1.5 py-0.5 rounded bg-amber-500/10 text-amber-300 border border-amber-500/20 text-[10px] font-mono">
+                      <span className="text-[12px] text-zinc-500 font-mono">{w.userId}</span>
+                      <span className="px-1.5 py-0.5 rounded bg-amber-500/10 text-amber-300 border border-amber-500/20 text-[11px] font-mono">
                         {w.id}
                       </span>
                     </div>
                     <p className="text-xs text-zinc-300">{w.reason}</p>
-                    <div className="text-[11px] text-zinc-500">
+                    <div className="text-[12px] text-zinc-500">
                       Yetkili: {w.moderatorName || w.moderatorId} •{' '}
                       {w.createdAt ? new Date(w.createdAt).toLocaleString('tr-TR') : ''}
                     </div>

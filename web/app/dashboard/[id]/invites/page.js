@@ -5,10 +5,6 @@ import React, { useState, useEffect } from 'react';
 import { useParams } from 'next/navigation';
 import DiscordMarkdown from '@/components/DiscordMarkdown';
 import {
-  Save,
-  RefreshCw,
-  CheckCircle2,
-  AlertCircle,
   Hash,
   Copy,
   Check,
@@ -16,6 +12,10 @@ import {
   Plus,
   Trophy,
 } from 'lucide-react';
+import ToggleSwitch from '@/components/dashboard/ToggleSwitch';
+import SaveBar from '@/components/dashboard/SaveBar';
+import { useSettingsForm } from '@/components/dashboard/useSettingsForm';
+import { usePanel } from '@/components/dashboard/PanelProvider';
 
 const PRESET_COLORS = [
   { name: 'Discord Blurple', hex: '#5865F2' },
@@ -51,26 +51,6 @@ const INPUT_CLASS =
 
 const LABEL_CLASS = 'block text-xs font-medium text-zinc-300 mb-1.5';
 
-function ToggleSwitch({ enabled, onClick }) {
-  return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={enabled}
-      onClick={onClick}
-      className={`relative inline-flex h-5 w-9 p-0.5 shrink-0 cursor-pointer rounded-full transition-colors duration-200 focus:outline-none ${
-        enabled ? 'bg-emerald-500' : 'bg-zinc-700'
-      }`}
-    >
-      <span
-        className={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow transition duration-200 ${
-          enabled ? 'translate-x-4' : 'translate-x-0'
-        }`}
-      />
-    </button>
-  );
-}
-
 export default function InvitesDashboardPage() {
   const params = useParams();
   const guildId = params?.id;
@@ -78,6 +58,7 @@ export default function InvitesDashboardPage() {
   const [user, setUser] = useState(null);
   const [guildDetails, setGuildDetails] = useState(null);
   const [loading, setLoading] = useState(true);
+  const { toast, failLoad } = usePanel();
   const [saving, setSaving] = useState(false);
   const [saveStatus, setSaveStatus] = useState(null);
   const [copiedTag, setCopiedTag] = useState(null);
@@ -152,9 +133,12 @@ export default function InvitesDashboardPage() {
               setNewRewardRoleId(data.roles[0].id);
             }
           }
+        } else {
+          failLoad();
         }
       } catch (err) {
         console.error('Davet verisi yüklenirken hata:', err);
+        failLoad();
       } finally {
         setLoading(false);
       }
@@ -184,7 +168,7 @@ export default function InvitesDashboardPage() {
 
     const existing = settings.rewards.find((r) => r.count === Number(newRewardCount));
     if (existing) {
-      alert(`${newRewardCount} davet için zaten bir ödül rolü tanımlanmış.`);
+      toast(`${newRewardCount} davet için zaten bir ödül rolü tanımlanmış.`);
       return;
     }
 
@@ -207,6 +191,8 @@ export default function InvitesDashboardPage() {
     setSettings({ ...settings, rewards: updated });
   };
 
+  const form = useSettingsForm(settings, setSettings, !loading);
+
   const handleSave = async (e) => {
     if (e) e.preventDefault();
     if (!guildId) return;
@@ -225,6 +211,7 @@ export default function InvitesDashboardPage() {
         setSaveStatus({ type: 'success', text: 'Davet takip ayarları başarıyla kaydedildi!' });
         notifyModuleStatus('invites', settings.enabled);
         if (data.settings) setSettings(data.settings);
+        form.markSaved(data.settings ? undefined : settings);
       } else {
         setSaveStatus({ type: 'error', text: data.error || 'Kaydetme işlemi başarısız oldu.' });
       }
@@ -232,7 +219,6 @@ export default function InvitesDashboardPage() {
       setSaveStatus({ type: 'error', text: 'Bağlantı hatası: ' + err.message });
     } finally {
       setSaving(false);
-      setTimeout(() => setSaveStatus(null), 4000);
     }
   };
 
@@ -287,48 +273,29 @@ export default function InvitesDashboardPage() {
               }`}
             />
             <span className="text-xs font-medium text-zinc-200">Davet Takip Sistemi</span>
-            <ToggleSwitch
+            <ToggleSwitch label="Davet Takip Sistemi"
               enabled={settings.enabled}
               onClick={() => updateSetting('enabled', !settings.enabled)}
             />
           </div>
 
           {leaderboard.length > 0 && (
-            <div className="bg-[#111113] border border-white/[0.08] rounded-xl px-3 py-2 text-[11px] text-zinc-400 flex items-center gap-1.5">
+            <div className="bg-[#111113] border border-white/[0.08] rounded-xl px-3 py-2 text-[12px] text-zinc-400 flex items-center gap-1.5">
               <Trophy className="w-3.5 h-3.5 text-zinc-400" />
               <span>{leaderboard.length} aktif davetçi kayıtlı</span>
             </div>
           )}
         </div>
 
-        <button
-          type="button"
-          onClick={handleSave}
-          disabled={saving || loading}
-          className="px-4 py-2 rounded-xl bg-white hover:bg-zinc-200 text-zinc-950 text-xs font-semibold flex items-center gap-2 transition-colors disabled:opacity-50"
-        >
-          {saving ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
-          <span>{saving ? 'Kaydediliyor...' : 'Değişiklikleri Kaydet'}</span>
-        </button>
       </div>
 
-      {/* Save Status Toast */}
-      {saveStatus && (
-        <div
-          className={`px-4 py-2.5 rounded-xl flex items-center gap-2.5 text-xs font-medium border animate-fadeIn ${
-            saveStatus.type === 'success'
-              ? 'bg-emerald-500/10 border-emerald-500/20 text-emerald-300'
-              : 'bg-rose-500/10 border-rose-500/20 text-rose-300'
-          }`}
-        >
-          {saveStatus.type === 'success' ? (
-            <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-          ) : (
-            <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
-          )}
-          <span>{saveStatus.text}</span>
-        </div>
-      )}
+      <SaveBar
+        dirty={form.dirty}
+        saving={saving}
+        onSave={handleSave}
+        onReset={form.reset}
+        status={saveStatus}
+      />
 
       {loading ? (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start animate-pulse">
@@ -340,7 +307,7 @@ export default function InvitesDashboardPage() {
           {/* LEFT COLUMN: Configuration Studio (7 Cols) */}
           <div className="lg:col-span-7 space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
+              <span className="text-[12px] font-semibold uppercase tracking-wider text-zinc-500">
                 DAVET YAPILANDIRMASI
               </span>
 
@@ -372,8 +339,8 @@ export default function InvitesDashboardPage() {
                 <div className="space-y-4 animate-fadeIn">
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                     <div>
-                      <label className={LABEL_CLASS}>Davet Karşılama Log Kanalı</label>
-                      <select
+                      <label htmlFor="invites-alan-1" className={LABEL_CLASS}>Davet Karşılama Log Kanalı</label>
+                      <select id="invites-alan-1"
                         value={settings.channelId}
                         onChange={(e) => updateSetting('channelId', e.target.value)}
                         className={INPUT_CLASS}
@@ -385,14 +352,14 @@ export default function InvitesDashboardPage() {
                           </option>
                         ))}
                       </select>
-                      <p className="text-[11px] text-zinc-500 mt-1">
+                      <p className="text-[12px] text-zinc-500 mt-1">
                         Üye katıldığında davet bildirimi buraya gönderilir.
                       </p>
                     </div>
 
                     <div>
-                      <label className={LABEL_CLASS}>Ayrılma Log Kanalı (Opsiyonel)</label>
-                      <select
+                      <label htmlFor="invites-alan-2" className={LABEL_CLASS}>Ayrılma Log Kanalı (Opsiyonel)</label>
+                      <select id="invites-alan-2"
                         value={settings.leaveChannelId}
                         onChange={(e) => updateSetting('leaveChannelId', e.target.value)}
                         className={INPUT_CLASS}
@@ -404,7 +371,7 @@ export default function InvitesDashboardPage() {
                           </option>
                         ))}
                       </select>
-                      <p className="text-[11px] text-zinc-500 mt-1">
+                      <p className="text-[12px] text-zinc-500 mt-1">
                         Üye ayrıldığında davetçiden düşüş burada loglanır.
                       </p>
                     </div>
@@ -419,7 +386,7 @@ export default function InvitesDashboardPage() {
                         {settings.fakeThresholdDays} Gün
                       </span>
                     </div>
-                    <input
+                    <input aria-label="Sahte hesap eşiği (gün)"
                       type="range"
                       min="0"
                       max="30"
@@ -427,7 +394,7 @@ export default function InvitesDashboardPage() {
                       onChange={(e) => updateSetting('fakeThresholdDays', Number(e.target.value))}
                       className="w-full accent-white bg-zinc-800 rounded-lg cursor-pointer h-1.5"
                     />
-                    <p className="text-[11px] text-zinc-500 leading-relaxed">
+                    <p className="text-[12px] text-zinc-500 leading-relaxed">
                       Discord hesabı oluşturulalı bu günden az olan kullanıcılar{' '}
                       <strong className="text-zinc-300">sahte davet</strong> olarak sayılır ve net davet toplamına eklenmez.
                     </p>
@@ -437,7 +404,7 @@ export default function InvitesDashboardPage() {
                     <Trophy className="w-4 h-4 text-zinc-400 shrink-0 mt-0.5" />
                     <div className="space-y-1">
                       <div className="font-medium text-zinc-200">Discord Slash Komutları</div>
-                      <p className="text-[11px] text-zinc-500">
+                      <p className="text-[12px] text-zinc-500">
                         Sunucunuzda{' '}
                         <code className="text-zinc-300 bg-[#111113] border border-white/[0.06] px-1.5 py-0.5 rounded font-mono">
                           /davet istatistik
@@ -482,8 +449,8 @@ export default function InvitesDashboardPage() {
                   {settings.messageType === 'EMBED' && (
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                       <div>
-                        <label className={LABEL_CLASS}>Embed Başlığı</label>
-                        <input
+                        <label htmlFor="invites-alan-3" className={LABEL_CLASS}>Embed Başlığı</label>
+                        <input id="invites-alan-3"
                           type="text"
                           value={settings.embedTitle}
                           onChange={(e) => updateSetting('embedTitle', e.target.value)}
@@ -494,10 +461,10 @@ export default function InvitesDashboardPage() {
                       <div>
                         <div className="flex items-center justify-between mb-1.5">
                           <label className="text-xs font-medium text-zinc-300">Embed Kenar Rengi</label>
-                          <span className="font-mono text-[10px] text-zinc-500">{settings.embedColor}</span>
+                          <span className="font-mono text-[11px] text-zinc-500">{settings.embedColor}</span>
                         </div>
                         <div className="flex items-center gap-2">
-                          <input
+                          <input aria-label="Renk seç"
                             type="color"
                             value={settings.embedColor}
                             onChange={(e) => updateSetting('embedColor', e.target.value)}
@@ -525,7 +492,7 @@ export default function InvitesDashboardPage() {
                   )}
 
                   <div>
-                    <span className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500 block mb-1.5">
+                    <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500 block mb-1.5">
                       Kullanılabilir Değişkenler (Tıklayarak Kopyala)
                     </span>
                     <div className="flex flex-wrap gap-1.5">
@@ -535,7 +502,7 @@ export default function InvitesDashboardPage() {
                           type="button"
                           onClick={() => handleCopy(p.tag)}
                           title={p.label}
-                          className="px-2 py-1 rounded-lg bg-[#161618] hover:bg-[#1f1f23] border border-white/[0.06] hover:border-white/[0.14] text-zinc-300 hover:text-white text-[11px] font-mono flex items-center gap-1.5 transition-colors"
+                          className="px-2 py-1 rounded-lg bg-[#161618] hover:bg-[#1f1f23] border border-white/[0.06] hover:border-white/[0.14] text-zinc-300 hover:text-white text-[12px] font-mono flex items-center gap-1.5 transition-colors"
                         >
                           <span>{p.tag}</span>
                           {copiedTag === p.tag ? (
@@ -553,8 +520,8 @@ export default function InvitesDashboardPage() {
                   <div className="space-y-3">
                     {TEMPLATE_FIELDS.map((tpl) => (
                       <div key={tpl.key}>
-                        <label className={LABEL_CLASS}>{tpl.label}</label>
-                        <textarea
+                        <label htmlFor={`invites-alan-4-${tpl.key}`} className={LABEL_CLASS}>{tpl.label}</label>
+                        <textarea id={`invites-alan-4-${tpl.key}`}
                           rows={2}
                           value={settings[tpl.key]}
                           onFocus={() => setPreviewTab(tpl.preview)}
@@ -572,10 +539,10 @@ export default function InvitesDashboardPage() {
                 <div className="space-y-4 animate-fadeIn">
                   <div className="p-3.5 rounded-xl bg-[#161618] border border-white/[0.06] grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
                     <div className="sm:col-span-3">
-                      <label className="block text-[11px] font-medium text-zinc-400 mb-1">
+                      <label htmlFor="invites-alan-5" className="block text-[12px] font-medium text-zinc-400 mb-1">
                         Davet Sayısı
                       </label>
-                      <input
+                      <input id="invites-alan-5"
                         type="number"
                         min="1"
                         max="1000"
@@ -586,10 +553,10 @@ export default function InvitesDashboardPage() {
                     </div>
 
                     <div className="sm:col-span-6">
-                      <label className="block text-[11px] font-medium text-zinc-400 mb-1">
+                      <label htmlFor="invites-alan-6" className="block text-[12px] font-medium text-zinc-400 mb-1">
                         Verilecek Discord Rolü
                       </label>
-                      <select
+                      <select id="invites-alan-6"
                         value={newRewardRoleId}
                         onChange={(e) => setNewRewardRoleId(e.target.value)}
                         className="w-full px-3 py-2 rounded-lg bg-[#111113] border border-white/[0.08] focus:border-zinc-500 text-xs text-zinc-100 outline-none"
@@ -658,10 +625,10 @@ export default function InvitesDashboardPage() {
           {/* RIGHT COLUMN: Sticky Live Preview (5 Cols, compact height) */}
           <div className="lg:col-span-5 lg:sticky lg:top-5 space-y-2.5">
             <div className="flex items-center justify-between">
-              <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
+              <span className="text-[12px] font-semibold uppercase tracking-wider text-zinc-500">
                 CANLI ÖNİZLEME
               </span>
-              <span className="inline-flex items-center gap-1 text-[11px] font-mono text-zinc-400 bg-[#111113] border border-white/[0.08] px-2 py-0.5 rounded-md">
+              <span className="inline-flex items-center gap-1 text-[12px] font-mono text-zinc-400 bg-[#111113] border border-white/[0.08] px-2 py-0.5 rounded-md">
                 <Hash className="w-3 h-3 text-zinc-500" />
                 {activePreviewChannel}
               </span>
@@ -669,7 +636,7 @@ export default function InvitesDashboardPage() {
 
             <div className="rounded-2xl bg-[#111113] border border-white/[0.08] p-4 space-y-3">
               {/* Preview Tab Switcher */}
-              <div className="grid grid-cols-3 gap-1 bg-[#161618] p-1 rounded-xl border border-white/[0.06] text-[11px] font-medium">
+              <div className="grid grid-cols-3 gap-1 bg-[#161618] p-1 rounded-xl border border-white/[0.06] text-[12px] font-medium">
                 {TEMPLATE_FIELDS.map((tpl) => (
                   <button
                     key={tpl.preview}
@@ -695,10 +662,10 @@ export default function InvitesDashboardPage() {
                   </div>
                   <div className="flex items-center gap-1.5">
                     <span className="text-xs font-semibold text-white">Midnight Bot</span>
-                    <span className="px-1.5 py-0.5 rounded bg-[#5865F2] text-white text-[9px] font-bold uppercase tracking-wider">
+                    <span className="px-1.5 py-0.5 rounded bg-[#5865F2] text-white text-[10px] font-bold uppercase tracking-wider">
                       BOT
                     </span>
-                    <span className="text-[10px] text-zinc-500 ml-1">Bugün 20:45</span>
+                    <span className="text-[11px] text-zinc-500 ml-1">Bugün 20:45</span>
                   </div>
                 </div>
 
@@ -716,7 +683,7 @@ export default function InvitesDashboardPage() {
                     <div className="text-xs text-zinc-300 leading-relaxed break-words whitespace-pre-wrap">
                       <DiscordMarkdown text={renderPreviewDescription(activePreviewMessage)} />
                     </div>
-                    <div className="pt-2 border-t border-white/[0.06] flex items-center justify-between text-[10px] text-zinc-500">
+                    <div className="pt-2 border-t border-white/[0.06] flex items-center justify-between text-[11px] text-zinc-500">
                       <span>{guild?.name || 'Sunucu Adı'} • Toplam {guild?.memberCount || 342} Üye</span>
                       <span>Bugün 20:45</span>
                     </div>
@@ -729,7 +696,7 @@ export default function InvitesDashboardPage() {
               </div>
 
               {/* Footer Status Strip */}
-              <div className="pt-2.5 border-t border-white/[0.06] text-[11px] text-zinc-400 flex items-center justify-between flex-wrap gap-2">
+              <div className="pt-2.5 border-t border-white/[0.06] text-[12px] text-zinc-400 flex items-center justify-between flex-wrap gap-2">
                 <div className="flex items-center gap-2">
                   <span>
                     Eşik: <strong className="text-zinc-200 font-mono">{settings.fakeThresholdDays}g</strong>
@@ -740,7 +707,7 @@ export default function InvitesDashboardPage() {
                   </span>
                 </div>
                 <div className="flex items-center gap-2.5">
-                  <span className="font-mono text-[10px] text-zinc-400 bg-[#161618] px-2 py-0.5 rounded border border-white/[0.06]">
+                  <span className="font-mono text-[11px] text-zinc-400 bg-[#161618] px-2 py-0.5 rounded border border-white/[0.06]">
                     {settings.messageType === 'EMBED' ? 'Embed' : 'Düz Metin'}
                   </span>
                   <span

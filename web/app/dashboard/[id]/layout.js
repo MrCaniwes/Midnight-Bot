@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 import { useParams, usePathname, useRouter } from 'next/navigation';
 import {
@@ -22,8 +22,6 @@ import {
   MessageCircle,
   Plus,
   Compass,
-  CheckCircle2,
-  XCircle,
   LogOut,
   ChevronDown,
   ChevronRight,
@@ -54,6 +52,7 @@ import {
   Smile,
   Menu,
 } from 'lucide-react';
+import { PanelProvider } from '@/components/dashboard/PanelProvider';
 
 export default function DashboardGuildLayout({ children }) {
   const params = useParams();
@@ -64,29 +63,7 @@ export default function DashboardGuildLayout({ children }) {
   const [user, setUser] = useState(null);
   const [guilds, setGuilds] = useState([]);
   const [currentGuild, setCurrentGuild] = useState(null);
-  const [autoroleStatus, setAutoroleStatus] = useState(false);
-  const [welcomeStatus, setWelcomeStatus] = useState(false);
-  const [autoresponderStatus, setAutoresponderStatus] = useState(false);
-  const [customCommandsStatus, setCustomCommandsStatus] = useState(false);
-  const [modlogStatus, setModlogStatus] = useState(false);
-  const [registerStatus, setRegisterStatus] = useState(false);
-  const [clanTagStatus, setClanTagStatus] = useState(false);
-  const [buttonRoleStatus, setButtonRoleStatus] = useState(false);
-  const [reactionRoleStatus, setReactionRoleStatus] = useState(false);
-  const [captchaStatus, setCaptchaStatus] = useState(false);
-  const [ticketStatus, setTicketStatus] = useState(false);
-  const [guardStatus, setGuardStatus] = useState(false);
-  const [economyStatus, setEconomyStatus] = useState(false);
-  const [schedulesStatus, setSchedulesStatus] = useState(false);
-  const [levelStatus, setLevelStatus] = useState(false);
-  const [tempVoiceStatus, setTempVoiceStatus] = useState(false);
-  const [invitesStatus, setInvitesStatus] = useState(false);
-  const [mediaStatus, setMediaStatus] = useState(false);
-  const [giveawaysStatus, setGiveawaysStatus] = useState(false);
-  const [streamsStatus, setStreamsStatus] = useState(false);
-  const [birthdaysStatus, setBirthdaysStatus] = useState(false);
-  const [warningsStatus, setWarningsStatus] = useState(false);
-  const [minigamesStatus, setMinigamesStatus] = useState(false);
+  const [moduleStatuses, setModuleStatuses] = useState({});
   const [loading, setLoading] = useState(true);
   const [searchModule, setSearchModule] = useState('');
   const [searchFocused, setSearchFocused] = useState(false);
@@ -108,7 +85,19 @@ export default function DashboardGuildLayout({ children }) {
   const BOT_INVITE_URL =
     'https://discord.com/oauth2/authorize?client_id=1358954913887031338&permissions=8&scope=bot%20applications.commands';
 
+  const refreshModuleStatuses = useCallback(async () => {
+    if (!guildId) return;
+    try {
+      const res = await fetch(`/api/guilds/${guildId}/module-status`);
+      if (!res.ok) return;
+      const data = await res.json();
+      setModuleStatuses(data.statuses || {});
+    } catch {}
+  }, [guildId]);
+
   useEffect(() => {
+    setModuleStatuses({});
+
     async function loadLayoutData() {
       if (!guildId) return;
       try {
@@ -139,216 +128,8 @@ export default function DashboardGuildLayout({ children }) {
           if (detailsData.guild) setCurrentGuild(detailsData.guild);
         }
 
-        // 4. Fetch module statuses
-        fetch(`/api/guilds/${guildId}/autorole`)
-          .then((r) => r.json())
-          .then((d) => {
-            if (d?.settings?.enabled) setAutoroleStatus(true);
-          })
-          .catch(() => {});
-
-        fetch(`/api/guilds/${guildId}/welcome`)
-          .then((r) => r.json())
-          .then((d) => {
-            if (d?.settings?.welcomeEnabled || d?.settings?.leaveEnabled) {
-              setWelcomeStatus(true);
-            }
-          })
-          .catch(() => {});
-
-        fetch(`/api/guilds/${guildId}/autoresponder`)
-          .then((r) => r.json())
-          .then((d) => {
-            if (Array.isArray(d?.items) && d.items.some((it) => it.enabled)) {
-              setAutoresponderStatus(true);
-            }
-          })
-          .catch(() => {});
-
-        fetch(`/api/guilds/${guildId}/custom-commands`)
-          .then((r) => r.json())
-          .then((d) => {
-            if (Array.isArray(d?.commands) && d.commands.some((x) => x.enabled)) {
-              setCustomCommandsStatus(true);
-            }
-          })
-          .catch(() => {});
-
-        fetch(`/api/guilds/${guildId}/modlog`)
-          .then((r) => r.json())
-          .then((d) => {
-            if (d?.settings?.enabled) {
-              setModlogStatus(true);
-            }
-          })
-          .catch(() => {});
-
-        fetch(`/api/guilds/${guildId}/register`)
-          .then((r) => r.json())
-          .then((d) => {
-            if (d?.settings?.enabled) {
-              setRegisterStatus(true);
-            }
-          })
-          .catch(() => {});
-
-        fetch(`/api/guilds/${guildId}/clantag`)
-          .then((r) => r.json())
-          .then((d) => {
-            if (d?.settings?.enabled) {
-              setClanTagStatus(true);
-            }
-          })
-          .catch(() => {});
-
-        fetch(`/api/guilds/${guildId}/buttonroles`)
-          .then((r) => r.json())
-          .then((d) => {
-            if (Array.isArray(d?.panels) && d.panels.length > 0) {
-              setButtonRoleStatus(true);
-            }
-          })
-          .catch(() => {});
-
-        fetch(`/api/guilds/${guildId}/tickets`)
-          .then((r) => r.json())
-          .then((d) => {
-            if (d?.settings?.enabled) {
-              setTicketStatus(true);
-            }
-          })
-          .catch(() => {});
-
-        fetch(`/api/guilds/${guildId}/guard`)
-          .then((r) => r.json())
-          .then((d) => {
-            if (d?.settings?.enabled) {
-              setGuardStatus(true);
-            }
-          })
-          .catch(() => {});
-
-        fetch(`/api/guilds/${guildId}/economy`)
-          .then((r) => r.json())
-          .then((d) => {
-            if (d?.settings?.enabled) {
-              setEconomyStatus(true);
-            }
-          })
-          .catch(() => {});
-        fetch(`/api/guilds/${guildId}/schedules`)
-          .then((r) => r.json())
-          .then((d) => {
-            if (Array.isArray(d?.schedules) && d.schedules.some((s) => s.enabled)) {
-              setSchedulesStatus(true);
-            }
-          })
-          .catch(() => {});
-
-        fetch(`/api/guilds/${guildId}/levels`)
-          .then((r) => r.json())
-          .then((d) => {
-            if (d?.settings?.enabled) {
-              setLevelStatus(true);
-            }
-          })
-          .catch(() => {});
-
-        fetch(`/api/guilds/${guildId}/tempvoice`)
-          .then((r) => r.json())
-          .then((d) => {
-            if (d?.settings?.enabled) {
-              setTempVoiceStatus(true);
-            }
-          })
-          .catch(() => {});
-
-        fetch(`/api/guilds/${guildId}/invites`)
-          .then((r) => r.json())
-          .then((d) => {
-            if (d?.settings?.enabled) {
-              setInvitesStatus(true);
-            }
-          })
-          .catch(() => {});
-
-        fetch(`/api/guilds/${guildId}/media`)
-          .then((r) => r.json())
-          .then((d) => {
-            if (Array.isArray(d?.items) && d.items.length > 0) {
-              setMediaStatus(true);
-            }
-          })
-          .catch(() => {});
-
-        fetch(`/api/guilds/${guildId}/giveaways`)
-          .then((r) => r.json())
-          .then((d) => {
-            if (
-              Array.isArray(d?.giveaways) &&
-              d.giveaways.some((g) => g.status === 'ACTIVE')
-            ) {
-              setGiveawaysStatus(true);
-            }
-          })
-          .catch(() => {});
-
-        fetch(`/api/guilds/${guildId}/streams`)
-          .then((r) => r.json())
-          .then((d) => {
-            if (
-              Array.isArray(d?.items) &&
-              d.items.some((s) => s.enabled !== false)
-            ) {
-              setStreamsStatus(true);
-            }
-          })
-          .catch(() => {});
-
-        fetch(`/api/guilds/${guildId}/birthdays`)
-          .then((r) => r.json())
-          .then((d) => {
-            if (d?.settings?.enabled) {
-              setBirthdaysStatus(true);
-            }
-          })
-          .catch(() => {});
-
-        fetch(`/api/guilds/${guildId}/warnings`)
-          .then((r) => r.json())
-          .then((d) => {
-            if (d?.settings?.enabled) {
-              setWarningsStatus(true);
-            }
-          })
-          .catch(() => {});
-
-        fetch(`/api/guilds/${guildId}/minigames`)
-          .then((r) => r.json())
-          .then((d) => {
-            if (d?.settings?.wordEnabled || d?.settings?.bomEnabled) {
-              setMinigamesStatus(true);
-            }
-          })
-          .catch(() => {});
-
-        fetch(`/api/guilds/${guildId}/reactionroles`)
-          .then((r) => r.json())
-          .then((d) => {
-            if (Array.isArray(d?.panels) && d.panels.length > 0) {
-              setReactionRoleStatus(true);
-            }
-          })
-          .catch(() => {});
-
-        fetch(`/api/guilds/${guildId}/captcha`)
-          .then((r) => r.json())
-          .then((d) => {
-            if (d?.settings?.enabled) {
-              setCaptchaStatus(true);
-            }
-          })
-          .catch(() => {});
+        // 4. Modül durumları (tek istek)
+        refreshModuleStatuses();
       } catch (err) {
         console.error('Layout yükleme hatası:', err);
       } finally {
@@ -361,38 +142,9 @@ export default function DashboardGuildLayout({ children }) {
 
   // Modül durumu değişikliklerini anlık dinle (sayfa yenilemeden yeşil ışık güncelle)
   useEffect(() => {
-    const setters = {
-      autorole: setAutoroleStatus,
-      welcome: setWelcomeStatus,
-      autoresponder: setAutoresponderStatus,
-      'custom-commands': setCustomCommandsStatus,
-      modlog: setModlogStatus,
-      register: setRegisterStatus,
-      clantag: setClanTagStatus,
-      buttonroles: setButtonRoleStatus,
-      reactionroles: setReactionRoleStatus,
-      captcha: setCaptchaStatus,
-      tickets: setTicketStatus,
-      guard: setGuardStatus,
-      economy: setEconomyStatus,
-      schedules: setSchedulesStatus,
-      levels: setLevelStatus,
-      tempvoice: setTempVoiceStatus,
-      invites: setInvitesStatus,
-      media: setMediaStatus,
-      giveaways: setGiveawaysStatus,
-      streams: setStreamsStatus,
-      birthdays: setBirthdaysStatus,
-      warnings: setWarningsStatus,
-      minigames: setMinigamesStatus,
-    };
-
     const handleModuleStatus = (e) => {
-      const mod = e?.detail?.module;
-      const enabled = Boolean(e?.detail?.enabled);
-      if (mod && setters[mod]) {
-        setters[mod](enabled);
-      }
+      const { module, enabled } = e?.detail || {};
+      if (module) setModuleStatuses((prev) => ({ ...prev, [module]: Boolean(enabled) }));
     };
 
     window.addEventListener('midnight:module-status', handleModuleStatus);
@@ -451,7 +203,7 @@ export default function DashboardGuildLayout({ children }) {
           icon: UserCheck,
           href: `/dashboard/${guildId}/autorole`,
           active: pathname.includes('/autorole'),
-          status: autoroleStatus,
+          status: moduleStatuses.autorole,
         },
         {
           id: 'register',
@@ -459,7 +211,7 @@ export default function DashboardGuildLayout({ children }) {
           icon: UserPlus,
           href: `/dashboard/${guildId}/register`,
           active: pathname.includes('/register'),
-          status: registerStatus,
+          status: moduleStatuses.register,
         },
         {
           id: 'clantag',
@@ -467,7 +219,7 @@ export default function DashboardGuildLayout({ children }) {
           icon: Tag,
           href: `/dashboard/${guildId}/clantag`,
           active: pathname.includes('/clantag'),
-          status: clanTagStatus,
+          status: moduleStatuses.clantag,
         },
         {
           id: 'buttonroles',
@@ -475,7 +227,7 @@ export default function DashboardGuildLayout({ children }) {
           icon: Award,
           href: `/dashboard/${guildId}/buttonroles`,
           active: pathname.includes('/buttonroles'),
-          status: buttonRoleStatus,
+          status: moduleStatuses.buttonroles,
         },
         {
           id: 'reactionroles',
@@ -483,7 +235,7 @@ export default function DashboardGuildLayout({ children }) {
           icon: Sparkles,
           href: `/dashboard/${guildId}/reactionroles`,
           active: pathname.includes('/reactionroles'),
-          status: reactionRoleStatus,
+          status: moduleStatuses.reactionroles,
         },
         {
           id: 'invites',
@@ -491,7 +243,7 @@ export default function DashboardGuildLayout({ children }) {
           icon: Share2,
           href: `/dashboard/${guildId}/invites`,
           active: pathname.includes('/invites'),
-          status: invitesStatus,
+          status: moduleStatuses.invites,
         },
         {
           id: 'birthdays',
@@ -499,7 +251,7 @@ export default function DashboardGuildLayout({ children }) {
           icon: Cake,
           href: `/dashboard/${guildId}/birthdays`,
           active: pathname.includes('/birthdays'),
-          status: birthdaysStatus,
+          status: moduleStatuses.birthdays,
         },
       ],
     },
@@ -515,7 +267,7 @@ export default function DashboardGuildLayout({ children }) {
           icon: ShieldCheck,
           href: `/dashboard/${guildId}/guard`,
           active: pathname.includes('/guard'),
-          status: guardStatus,
+          status: moduleStatuses.guard,
         },
         {
           id: 'captcha',
@@ -523,7 +275,7 @@ export default function DashboardGuildLayout({ children }) {
           icon: Shield,
           href: `/dashboard/${guildId}/captcha`,
           active: pathname.includes('/captcha'),
-          status: captchaStatus,
+          status: moduleStatuses.captcha,
         },
         {
           id: 'warnings',
@@ -531,7 +283,7 @@ export default function DashboardGuildLayout({ children }) {
           icon: AlertTriangle,
           href: `/dashboard/${guildId}/warnings`,
           active: pathname.includes('/warnings'),
-          status: warningsStatus,
+          status: moduleStatuses.warnings,
         },
         {
           id: 'modlog',
@@ -539,7 +291,7 @@ export default function DashboardGuildLayout({ children }) {
           icon: ShieldAlert,
           href: `/dashboard/${guildId}/modlog`,
           active: pathname.includes('/modlog'),
-          status: modlogStatus,
+          status: moduleStatuses.modlog,
         },
         {
           id: 'tickets',
@@ -547,7 +299,7 @@ export default function DashboardGuildLayout({ children }) {
           icon: LifeBuoy,
           href: `/dashboard/${guildId}/tickets`,
           active: pathname.includes('/tickets'),
-          status: ticketStatus,
+          status: moduleStatuses.tickets,
         },
       ],
     },
@@ -563,7 +315,7 @@ export default function DashboardGuildLayout({ children }) {
           icon: MessageSquare,
           href: `/dashboard/${guildId}/welcome`,
           active: pathname.includes('/welcome'),
-          status: welcomeStatus,
+          status: moduleStatuses.welcome,
         },
         {
           id: 'autoresponder',
@@ -571,7 +323,7 @@ export default function DashboardGuildLayout({ children }) {
           icon: MessageCircle,
           href: `/dashboard/${guildId}/autoresponder`,
           active: pathname.includes('/autoresponder'),
-          status: autoresponderStatus,
+          status: moduleStatuses.autoresponder,
         },
         {
           id: 'custom-commands',
@@ -579,7 +331,7 @@ export default function DashboardGuildLayout({ children }) {
           icon: Terminal,
           href: `/dashboard/${guildId}/custom-commands`,
           active: pathname.includes('/custom-commands'),
-          status: customCommandsStatus,
+          status: moduleStatuses['custom-commands'],
         },
         {
           id: 'media',
@@ -587,7 +339,7 @@ export default function DashboardGuildLayout({ children }) {
           icon: ImageIcon,
           href: `/dashboard/${guildId}/media`,
           active: pathname.includes('/media'),
-          status: mediaStatus,
+          status: moduleStatuses.media,
         },
         {
           id: 'tempvoice',
@@ -595,7 +347,7 @@ export default function DashboardGuildLayout({ children }) {
           icon: Mic,
           href: `/dashboard/${guildId}/tempvoice`,
           active: pathname.includes('/tempvoice'),
-          status: tempVoiceStatus,
+          status: moduleStatuses.tempvoice,
         },
         {
           id: 'schedules',
@@ -603,7 +355,7 @@ export default function DashboardGuildLayout({ children }) {
           icon: Clock,
           href: `/dashboard/${guildId}/schedules`,
           active: pathname.includes('/schedules'),
-          status: schedulesStatus,
+          status: moduleStatuses.schedules,
         },
         {
           id: 'streams',
@@ -611,7 +363,7 @@ export default function DashboardGuildLayout({ children }) {
           icon: Radio,
           href: `/dashboard/${guildId}/streams`,
           active: pathname.includes('/streams'),
-          status: streamsStatus,
+          status: moduleStatuses.streams,
         },
       ],
     },
@@ -627,7 +379,7 @@ export default function DashboardGuildLayout({ children }) {
           icon: Coins,
           href: `/dashboard/${guildId}/economy`,
           active: pathname.includes('/economy'),
-          status: economyStatus,
+          status: moduleStatuses.economy,
         },
         {
           id: 'giveaways',
@@ -635,7 +387,7 @@ export default function DashboardGuildLayout({ children }) {
           icon: Gift,
           href: `/dashboard/${guildId}/giveaways`,
           active: pathname.includes('/giveaways'),
-          status: giveawaysStatus,
+          status: moduleStatuses.giveaways,
         },
         {
           id: 'minigames',
@@ -643,7 +395,7 @@ export default function DashboardGuildLayout({ children }) {
           icon: Gamepad2,
           href: `/dashboard/${guildId}/minigames`,
           active: pathname.includes('/minigames'),
-          status: minigamesStatus,
+          status: moduleStatuses.minigames,
         },
         {
           id: 'levels',
@@ -651,7 +403,7 @@ export default function DashboardGuildLayout({ children }) {
           icon: Zap,
           href: `/dashboard/${guildId}/levels`,
           active: pathname.includes('/levels'),
-          status: levelStatus,
+          status: moduleStatuses.levels,
         },
         {
           id: 'leaderboard',
@@ -826,7 +578,7 @@ export default function DashboardGuildLayout({ children }) {
               <div className="text-[13px] font-semibold text-zinc-100 truncate leading-tight">
                 {currentGuild?.name || 'Sunucu'}
               </div>
-              <div className="flex items-center gap-1.5 mt-0.5 text-[11px] text-zinc-500">
+              <div className="flex items-center gap-1.5 mt-0.5 text-[12px] text-zinc-500">
                 <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
                 <span>{currentGuild?.memberCount || 0} üye</span>
               </div>
@@ -857,7 +609,7 @@ export default function DashboardGuildLayout({ children }) {
                 onClick={() => setServerDropdownOpen(false)}
               />
               <div className="absolute left-3 right-3 top-[calc(100%-4px)] mt-1 rounded-xl bg-[#141416] border border-white/[0.1] shadow-2xl overflow-hidden z-50">
-                <div className="px-3 py-2 text-[10px] font-semibold uppercase tracking-wider text-zinc-500 border-b border-white/[0.06]">
+                <div className="px-3 py-2 text-[11px] font-semibold uppercase tracking-wider text-zinc-500 border-b border-white/[0.06]">
                   Sunucular ({guilds.length})
                 </div>
 
@@ -882,7 +634,7 @@ export default function DashboardGuildLayout({ children }) {
                             : 'text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.04]'
                         }`}
                       >
-                        <div className="w-6 h-6 rounded-md bg-[#1c1c1f] border border-white/[0.08] flex items-center justify-center text-[10px] font-bold shrink-0 overflow-hidden">
+                        <div className="w-6 h-6 rounded-md bg-[#1c1c1f] border border-white/[0.08] flex items-center justify-center text-[11px] font-bold shrink-0 overflow-hidden">
                           {g.icon ? (
                             <img
                               src={
@@ -908,7 +660,7 @@ export default function DashboardGuildLayout({ children }) {
                   <Link
                     href="/dashboard"
                     onClick={() => setServerDropdownOpen(false)}
-                    className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-[11px] font-medium text-zinc-400 hover:text-white hover:bg-white/[0.04] transition-colors"
+                    className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-[12px] font-medium text-zinc-400 hover:text-white hover:bg-white/[0.04] transition-colors"
                   >
                     <ArrowLeft className="w-3.5 h-3.5" />
                     <span>Tüm Sunucular</span>
@@ -917,7 +669,7 @@ export default function DashboardGuildLayout({ children }) {
                     href={BOT_INVITE_URL}
                     target="_blank"
                     rel="noreferrer"
-                    className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-[11px] font-medium text-emerald-400 hover:bg-emerald-500/10 transition-colors"
+                    className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-[12px] font-medium text-emerald-400 hover:bg-emerald-500/10 transition-colors"
                   >
                     <Plus className="w-3.5 h-3.5" />
                     <span>Yeni Sunucuya Ekle</span>
@@ -930,7 +682,7 @@ export default function DashboardGuildLayout({ children }) {
           {/* Sidebar İçi Hızlı Filtre */}
           <div className="mt-2.5 relative">
             <Search className="w-3.5 h-3.5 text-zinc-500 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <input
+            <input aria-label="Modül ara..."
               type="text"
               placeholder="Modül ara..."
               value={searchModule}
@@ -954,7 +706,7 @@ export default function DashboardGuildLayout({ children }) {
           {/* GENEL */}
           {filteredMenuGeneral.length > 0 && (
             <div className="space-y-0.5">
-              <div className="px-2.5 pb-1 text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
+              <div className="px-2.5 pb-1 text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
                 Genel
               </div>
               {filteredMenuGeneral.map((item) => {
@@ -994,7 +746,7 @@ export default function DashboardGuildLayout({ children }) {
                       onClick={() => toggleCategoryCollapse(category.id)}
                       className="w-full flex items-center justify-between px-2.5 py-1 text-zinc-500 hover:text-zinc-300 transition-colors cursor-pointer group"
                     >
-                      <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider">
+                      <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider">
                         {isCollapsed ? (
                           <ChevronRight className="w-3 h-3 text-zinc-600 group-hover:text-zinc-400" />
                         ) : (
@@ -1003,7 +755,7 @@ export default function DashboardGuildLayout({ children }) {
                         <span>{category.name}</span>
                       </div>
                       {activeCount > 0 && (
-                        <span className="text-[10px] font-medium text-zinc-500 tabular-nums">
+                        <span className="text-[11px] font-medium text-zinc-500 tabular-nums">
                           {activeCount}
                         </span>
                       )}
@@ -1023,7 +775,7 @@ export default function DashboardGuildLayout({ children }) {
                                   <Icon className="w-4 h-4 shrink-0 text-zinc-700" />
                                   <span className="truncate">{item.name}</span>
                                 </div>
-                                <span className="text-[9px] px-1.5 py-0.5 rounded bg-white/[0.04] text-zinc-500">
+                                <span className="text-[10px] px-1.5 py-0.5 rounded bg-white/[0.04] text-zinc-500">
                                   Yakında
                                 </span>
                               </div>
@@ -1091,7 +843,7 @@ export default function DashboardGuildLayout({ children }) {
                     />
                   ) : null}
                   <span
-                    className={`text-[11px] font-bold text-zinc-300 items-center justify-center ${
+                    className={`text-[12px] font-bold text-zinc-300 items-center justify-center ${
                       avatarUrl ? 'hidden' : 'flex'
                     }`}
                   >
@@ -1102,7 +854,7 @@ export default function DashboardGuildLayout({ children }) {
                   <div className="text-xs font-semibold text-zinc-200 truncate">
                     {user.global_name || user.username}
                   </div>
-                  <div className="text-[10px] text-zinc-500 truncate">Midnight v2.4</div>
+                  <div className="text-[11px] text-zinc-500 truncate">Midnight v2.4</div>
                 </div>
               </div>
 
@@ -1176,9 +928,11 @@ export default function DashboardGuildLayout({ children }) {
         </header>
 
         {/* Sayfa İçeriği */}
-        <main key={pathname} className="flex-1 overflow-x-hidden animate-fadeIn">
-          {children}
-        </main>
+        <PanelProvider moduleStatuses={moduleStatuses} refreshModuleStatuses={refreshModuleStatuses}>
+          <main key={pathname} className="flex-1 overflow-x-hidden pb-24 animate-fadeIn">
+            {children}
+          </main>
+        </PanelProvider>
       </div>
     </div>
   );

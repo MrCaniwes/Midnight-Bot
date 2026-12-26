@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { requireGuildManager, safeErrorResponse } from '@/lib/guildAuth';
+import { persistResponse, loadFailedResponse } from '@/lib/persist';
 import prisma from '@/lib/prisma';
 
 const BOT_API_URL = process.env.BOT_API_URL || 'http://bot:4000';
@@ -63,14 +64,18 @@ export async function GET(request, { params }) {
   // 2. Prisma veya fallbackStore
   try {
     let settings = null;
+    let dbFailed = false;
     try {
       if (prisma?.registerSettings) {
         settings = await prisma.registerSettings.findUnique({
           where: { id: guildId },
         });
       }
-    } catch (e) {}
+    } catch (e) {
+      dbFailed = true;
+    }
 
+    if (!settings && dbFailed && !fallbackStore.has(guildId)) return loadFailedResponse();
     if (!settings) {
       settings = fallbackStore.get(guildId) || defaultSettings(guildId);
     }
@@ -91,6 +96,8 @@ export async function POST(request, { params }) {
     const settings = body.settings || body;
 
     // 1. Bot API'ye kaydet
+    let botOk = false;
+    let dbSaved = false;
     let botSaved = null;
     try {
       const botRes = await fetch(`${BOT_API_URL}/api/register`, {
@@ -99,7 +106,8 @@ export async function POST(request, { params }) {
         body: JSON.stringify({ guildId, settings }),
       });
       if (botRes.ok) {
-        const botData = await botRes.json();
+        botOk = true;
+        const botData = await botRes.json().catch(() => ({}));
         botSaved = botData.settings;
       }
     } catch (botErr) {
@@ -115,14 +123,14 @@ export async function POST(request, { params }) {
           update: settings,
           create: { id: guildId, ...settings },
         });
+        dbSaved = true;
       }
     } catch (dbErr) {
       console.warn('[Web API] Prisma kayıt uyarısı:', dbErr.message);
     }
 
-    fallbackStore.set(guildId, savedSettings);
-
-    return NextResponse.json({ success: true, settings: savedSettings });
+    if (botOk || dbSaved) fallbackStore.set(guildId, savedSettings);
+    return persistResponse({ bot: botOk, db: dbSaved }, { settings: savedSettings });
   } catch (err) {
     return safeErrorResponse('Web API Register POST', err, 'Ayarlar kaydedilemedi.', 500);
   }

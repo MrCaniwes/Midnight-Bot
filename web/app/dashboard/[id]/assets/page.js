@@ -22,8 +22,10 @@ import {
   Loader2,
   X,
 } from 'lucide-react';
+import { usePanel } from '@/components/dashboard/PanelProvider';
 
 export default function GuildAssetsPage() {
+  const { confirm } = usePanel();
   const params = useParams();
   const guildId = params?.id;
 
@@ -215,7 +217,7 @@ export default function GuildAssetsPage() {
 
   const handleDeleteAsset = async (type, id, name) => {
     const label = type === 'emoji' ? `:${name}: emojisini` : `"${name}" stickerını`;
-    if (!window.confirm(`${label} sunucudan kalıcı olarak silmek istiyor musunuz?`)) return;
+    if (!(await confirm({ title: `${label} silmek istiyor musunuz?`, text: 'Sunucudan kalıcı olarak silinir, bu işlem geri alınamaz.', confirmLabel: 'Sil', danger: true }))) return;
     setStatusMsg(null);
     try {
       const res = await fetch(
@@ -305,7 +307,7 @@ export default function GuildAssetsPage() {
           </div>
 
           {/* Slot Göstergeleri */}
-          <div className="hidden md:flex items-center gap-2 px-3 py-2 rounded-xl bg-[#111113] border border-white/[0.08] text-[11px] font-mono text-zinc-400">
+          <div className="hidden md:flex items-center gap-2 px-3 py-2 rounded-xl bg-[#111113] border border-white/[0.08] text-[12px] font-mono text-zinc-400">
             <span>Statik: {staticCount}/{limits.staticEmoji}</span>
             <span className="text-zinc-700">•</span>
             <span>GIF: {animatedCount}/{limits.animatedEmoji}</span>
@@ -317,7 +319,7 @@ export default function GuildAssetsPage() {
         <div className="flex flex-wrap items-center gap-2">
           <div className="relative">
             <Search className="w-3.5 h-3.5 text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2" />
-            <input
+            <input aria-label="İsim veya ID ara..."
               type="text"
               placeholder="İsim veya ID ara..."
               value={searchQuery}
@@ -389,7 +391,7 @@ export default function GuildAssetsPage() {
                   key={f.key}
                   type="button"
                   onClick={() => setEmojiFilter(f.key)}
-                  className={`px-3 py-1.5 rounded-lg text-[11px] font-medium border transition-colors cursor-pointer ${
+                  className={`px-3 py-1.5 rounded-lg text-[12px] font-medium border transition-colors cursor-pointer ${
                     emojiFilter === f.key
                       ? 'bg-white text-zinc-950 border-white font-semibold'
                       : 'bg-[#111113] text-zinc-400 border-white/[0.08] hover:text-zinc-200'
@@ -400,7 +402,7 @@ export default function GuildAssetsPage() {
               ))}
             </div>
 
-            <span className="text-[11px] text-zinc-500">
+            <span className="text-[12px] text-zinc-500">
               Discord üzerinde <code className="text-zinc-300">/emoji ekle</code>,{' '}
               <code className="text-zinc-300">/emoji sil</code> ve{' '}
               <code className="text-zinc-300">/emoji liste</code> desteklenir.
@@ -426,7 +428,7 @@ export default function GuildAssetsPage() {
                     <div className="w-16 h-16 rounded-xl bg-[#161618] border border-white/[0.06] flex items-center justify-center relative">
                       <img src={em.url} alt={em.name} className="w-11 h-11 object-contain" />
                       {em.animated && (
-                        <span className="absolute top-1 right-1 px-1 py-0.5 rounded bg-zinc-900/90 border border-white/[0.1] text-[9px] font-mono text-emerald-400">
+                        <span className="absolute top-1 right-1 px-1 py-0.5 rounded bg-zinc-900/90 border border-white/[0.1] text-[10px] font-mono text-emerald-400">
                           GIF
                         </span>
                       )}
@@ -434,7 +436,7 @@ export default function GuildAssetsPage() {
 
                     {editingEmojiId === em.id ? (
                       <div className="w-full flex items-center gap-1">
-                        <input
+                        <input aria-label="Emoji adı"
                           type="text"
                           value={editingEmojiName}
                           onChange={(e) => setEditingEmojiName(e.target.value)}
@@ -442,7 +444,7 @@ export default function GuildAssetsPage() {
                             if (e.key === 'Enter') handleRenameEmoji(em.id);
                             if (e.key === 'Escape') setEditingEmojiId(null);
                           }}
-                          className="w-full px-2 py-1 rounded-md bg-[#161618] border border-white/20 text-[11px] text-white focus:outline-none"
+                          className="w-full px-2 py-1 rounded-md bg-[#161618] border border-white/20 text-[12px] text-white focus:outline-none"
                           autoFocus
                         />
                         <button
@@ -465,7 +467,7 @@ export default function GuildAssetsPage() {
                       type="button"
                       onClick={() => handleCopyCode(em.id, em.code)}
                       title="Emoji kodunu kopyala"
-                      className="flex-1 inline-flex items-center justify-center gap-1 py-1.5 rounded-lg bg-[#161618] hover:bg-[#1f1f24] border border-white/[0.06] text-[10px] text-zinc-300 cursor-pointer"
+                      className="flex-1 inline-flex items-center justify-center gap-1 py-1.5 rounded-lg bg-[#161618] hover:bg-[#1f1f24] border border-white/[0.06] text-[11px] text-zinc-300 cursor-pointer"
                     >
                       {copiedId === em.id ? (
                         <Check className="w-3 h-3 text-emerald-400" />
@@ -508,7 +510,7 @@ export default function GuildAssetsPage() {
             <span className="text-xs text-zinc-400">
               Sunucu Boost Seviyesi: <strong className="text-zinc-200">Seviye {limits.tier}</strong> ({stickers.length} / {limits.sticker} slot dolu)
             </span>
-            <span className="text-[11px] text-zinc-500">
+            <span className="text-[12px] text-zinc-500">
               Discord üzerinde <code className="text-zinc-300">/sticker ekle</code>,{' '}
               <code className="text-zinc-300">/sticker sil</code> ve{' '}
               <code className="text-zinc-300">/sticker liste</code> desteklenir.
@@ -537,22 +539,22 @@ export default function GuildAssetsPage() {
                     <div className="min-w-0 flex-1 space-y-1">
                       <div className="text-sm font-bold text-white truncate">{st.name}</div>
                       {st.tags && (
-                        <span className="inline-block px-2 py-0.5 rounded-md bg-[#161618] border border-white/[0.08] text-[10px] text-zinc-300">
+                        <span className="inline-block px-2 py-0.5 rounded-md bg-[#161618] border border-white/[0.08] text-[11px] text-zinc-300">
                           {st.tags}
                         </span>
                       )}
-                      <p className="text-[11px] text-zinc-500 line-clamp-2">
+                      <p className="text-[12px] text-zinc-500 line-clamp-2">
                         {st.description || 'Açıklama yok'}
                       </p>
                     </div>
                   </div>
 
                   <div className="flex items-center justify-between pt-2.5 border-t border-white/[0.06]">
-                    <span className="text-[10px] font-mono text-zinc-500 truncate">{st.id}</span>
+                    <span className="text-[11px] font-mono text-zinc-500 truncate">{st.id}</span>
                     <button
                       type="button"
                       onClick={() => handleDeleteAsset('sticker', st.id, st.name)}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#161618] hover:bg-rose-500/15 border border-white/[0.08] text-[11px] text-zinc-400 hover:text-rose-400 cursor-pointer"
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#161618] hover:bg-rose-500/15 border border-white/[0.08] text-[12px] text-zinc-400 hover:text-rose-400 cursor-pointer"
                     >
                       <Trash2 className="w-3 h-3" />
                       <span>Sil</span>
@@ -569,7 +571,7 @@ export default function GuildAssetsPage() {
       {typeof document !== 'undefined' &&
         modalOpen &&
         createPortal(
-          <div
+          <div role="dialog" aria-modal="true" aria-label={modalKind === 'emoji' ? 'Yeni Sunucu Emojisi Ekle' : 'Yeni Sunucu Stickerı Ekle'}
             className="fixed inset-0 z-[9999] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"
             onClick={() => setModalOpen(false)}
           >
@@ -660,7 +662,7 @@ export default function GuildAssetsPage() {
                     >
                       <Upload className="w-5 h-5 text-zinc-400" />
                       <span>{fileName || 'Bilgisayardan görsel seçmek için tıklayın'}</span>
-                      <span className="text-[10px] text-zinc-500">
+                      <span className="text-[11px] text-zinc-500">
                         {modalKind === 'sticker'
                           ? 'PNG veya APNG • Maksimum 512 KB'
                           : 'PNG, JPG, WEBP veya GIF • Maksimum 256 KB'}
@@ -671,8 +673,8 @@ export default function GuildAssetsPage() {
 
                 {sourceMode === 'url' && (
                   <div className="space-y-1.5">
-                    <label className="text-xs font-medium text-zinc-300">Görsel HTTPS URL</label>
-                    <input
+                    <label htmlFor="assets-alan-1" className="text-xs font-medium text-zinc-300">Görsel HTTPS URL</label>
+                    <input id="assets-alan-1"
                       type="url"
                       required
                       placeholder="https://cdn.discordapp.com/..."
@@ -685,10 +687,10 @@ export default function GuildAssetsPage() {
 
                 {sourceMode === 'steal' && modalKind === 'emoji' && (
                   <div className="space-y-1.5">
-                    <label className="text-xs font-medium text-zinc-300">
+                    <label htmlFor="assets-alan-2" className="text-xs font-medium text-zinc-300">
                       Emoji Kodu (&lt;:ad:id&gt; veya &lt;a:ad:id&gt;)
                     </label>
-                    <input
+                    <input id="assets-alan-2"
                       type="text"
                       required
                       placeholder="<a:dance:123456789012345678>"
@@ -705,14 +707,14 @@ export default function GuildAssetsPage() {
                     {previewImageSrc ? (
                       <img src={previewImageSrc} alt="Önizleme" className="w-12 h-12 object-contain" />
                     ) : (
-                      <span className="text-[10px] text-zinc-600">Önizleme</span>
+                      <span className="text-[11px] text-zinc-600">Önizleme</span>
                     )}
                   </div>
                   <div className="flex-1 space-y-1.5">
-                    <label className="text-xs font-medium text-zinc-300">
+                    <label htmlFor="assets-alan-3" className="text-xs font-medium text-zinc-300">
                       {modalKind === 'emoji' ? 'Emoji Adı (harf, rakam, _)' : 'Sticker Adı (2-30 karakter)'}
                     </label>
-                    <input
+                    <input id="assets-alan-3"
                       type="text"
                       required={sourceMode !== 'steal'}
                       placeholder={
@@ -732,8 +734,8 @@ export default function GuildAssetsPage() {
                 {modalKind === 'sticker' && (
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div className="space-y-1.5">
-                      <label className="text-xs font-medium text-zinc-300">İlgili Emoji / Etiket</label>
-                      <input
+                      <label htmlFor="assets-alan-4" className="text-xs font-medium text-zinc-300">İlgili Emoji / Etiket</label>
+                      <input id="assets-alan-4"
                         type="text"
                         required
                         placeholder="🔥 veya smile"
@@ -743,8 +745,8 @@ export default function GuildAssetsPage() {
                       />
                     </div>
                     <div className="space-y-1.5">
-                      <label className="text-xs font-medium text-zinc-300">Açıklama (Opsiyonel)</label>
-                      <input
+                      <label htmlFor="assets-alan-5" className="text-xs font-medium text-zinc-300">Açıklama (Opsiyonel)</label>
+                      <input id="assets-alan-5"
                         type="text"
                         placeholder="Sticker açıklaması..."
                         value={assetDesc}

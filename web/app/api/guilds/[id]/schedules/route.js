@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { requireGuildManager, safeErrorResponse } from '@/lib/guildAuth';
+import { persistResponse, loadFailedResponse } from '@/lib/persist';
 import prisma from '@/lib/prisma';
 
 const BOT_API_URL = process.env.BOT_API_URL || 'http://bot:4000';
@@ -29,17 +30,21 @@ export async function GET(request, { params }) {
   // 2. Prisma / Fallback Store
   try {
     let list = [];
+    let dbFailed = false;
     try {
       list = await prisma.scheduledMessage.findMany({
         where: { guildId },
         orderBy: { createdAt: 'asc' },
       });
-    } catch (e) {}
+    } catch {
+      dbFailed = true;
+    }
 
     if (list.length === 0 && fallbackScheduleStore.has(guildId)) {
       list = fallbackScheduleStore.get(guildId) || [];
     }
 
+    if (dbFailed && !fallbackScheduleStore.has(guildId)) return loadFailedResponse();
     return NextResponse.json({ schedules: list });
   } catch (err) {
     return NextResponse.json({ schedules: fallbackScheduleStore.get(guildId) || [] });
@@ -91,12 +96,14 @@ export async function POST(request, { params }) {
     };
 
     // 1. Prisma Kaydet
+    let dbSaved = false;
     try {
       await prisma.scheduledMessage.upsert({
         where: { id: schedData.id },
         update: schedData,
         create: schedData,
       });
+      dbSaved = true;
     } catch (e) {
       console.warn('[Web API] Prisma ScheduledMessage kayıt hatası:', e.message);
     }
@@ -114,6 +121,8 @@ export async function POST(request, { params }) {
       console.warn('[Web API] Bot API schedule senkronizasyon hatası:', e.message);
     }
 
+    if (!botNotified && !dbSaved) return persistResponse({ bot: false, db: false });
+
     // Fallback store güncelle
     const list = fallbackScheduleStore.get(guildId) || [];
     const idx = list.findIndex((x) => x.id === schedData.id);
@@ -121,7 +130,7 @@ export async function POST(request, { params }) {
     else list.push(schedData);
     fallbackScheduleStore.set(guildId, list);
 
-    return NextResponse.json({ success: true, schedule: schedData, botNotified });
+    return persistResponse({ bot: botNotified, db: dbSaved }, { schedule: schedData });
   } catch (err) {
     return safeErrorResponse('Web API Schedules POST', err, 'Zamanlanmış mesaj kaydedilemedi.', 500);
   }
@@ -140,20 +149,26 @@ export async function DELETE(request, { params }) {
   }
 
   try {
+    let botDeleted = false;
+    let dbDeleted = false;
     try {
       await prisma.scheduledMessage.deleteMany({ where: { id, guildId } });
+      dbDeleted = true;
     } catch (e) {}
 
     try {
-      await fetch(`${BOT_API_URL}/api/schedules?guildId=${encodeURIComponent(guildId)}&id=${encodeURIComponent(id)}`, {
+      const botRes = await fetch(`${BOT_API_URL}/api/schedules?guildId=${encodeURIComponent(guildId)}&id=${encodeURIComponent(id)}`, {
         method: 'DELETE', headers: auth.headers,
       });
+      botDeleted = botRes.ok;
     } catch (e) {}
+
+    if (!botDeleted && !dbDeleted) return persistResponse({ bot: false, db: false });
 
     const list = fallbackScheduleStore.get(guildId) || [];
     fallbackScheduleStore.set(guildId, list.filter((x) => x.id !== id));
 
-    return NextResponse.json({ success: true });
+    return persistResponse({ bot: botDeleted, db: dbDeleted });
   } catch (err) {
     return safeErrorResponse('Web API Schedules DELETE', err, 'Zamanlanmış mesaj silinemedi.', 500);
   }

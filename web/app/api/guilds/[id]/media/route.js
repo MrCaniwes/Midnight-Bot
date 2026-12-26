@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { requireGuildManager, safeErrorResponse } from '@/lib/guildAuth';
+import { loadFailedResponse } from '@/lib/persist';
 
 const BOT_API_URL = process.env.BOT_API_URL || 'http://localhost:4000';
 
@@ -21,11 +22,7 @@ export async function GET(request, { params }) {
     console.warn('[Web API Media GET] Bota ulaşılamadı:', err.message);
   }
 
-  return NextResponse.json({
-    items: [],
-    textChannels: [],
-    roles: [],
-  });
+  return loadFailedResponse();
 }
 
 export async function POST(request, { params }) {

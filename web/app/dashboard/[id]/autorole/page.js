@@ -11,7 +11,6 @@ import {
   Users,
   Sparkles,
   UserCheck,
-  Save,
   CheckCircle2,
   Copy,
   Hash,
@@ -19,7 +18,6 @@ import {
   FileText,
   Layout,
   MessageSquare,
-  AlertCircle,
   HelpCircle,
   Eye,
   Plus,
@@ -27,8 +25,11 @@ import {
   Link as LinkIcon,
   MousePointerClick,
   ChevronRight,
-  RefreshCw,
 } from 'lucide-react';
+import ToggleSwitch from '@/components/dashboard/ToggleSwitch';
+import SaveBar from '@/components/dashboard/SaveBar';
+import { useSettingsForm } from '@/components/dashboard/useSettingsForm';
+import { usePanel } from '@/components/dashboard/PanelProvider';
 
 const PRESET_COLORS = [
   { name: 'Discord Blurple', hex: '#5865F2' },
@@ -56,6 +57,7 @@ export default function AutoRoleConfigPage() {
   const [user, setUser] = useState(null);
   const [guildDetails, setGuildDetails] = useState(null);
   const [loading, setLoading] = useState(true);
+  const { failLoad } = usePanel();
 
   // Form State
   const [settings, setSettings] = useState({
@@ -109,6 +111,10 @@ export default function AutoRoleConfigPage() {
         // 3. Otorol settings
         const settingsRes = await fetch(`/api/guilds/${guildId}/autorole`);
         const settingsData = await settingsRes.json();
+        if (!settingsRes.ok) {
+          failLoad(settingsData.error);
+          return;
+        }
         if (settingsData.settings) {
           setSettings((prev) => ({
             ...prev,
@@ -126,6 +132,7 @@ export default function AutoRoleConfigPage() {
         }
       } catch (err) {
         console.error('Otorol verisi yüklenirken hata:', err);
+        failLoad();
       } finally {
         setLoading(false);
       }
@@ -133,6 +140,8 @@ export default function AutoRoleConfigPage() {
 
     loadData();
   }, [guildId]);
+
+  const form = useSettingsForm(settings, setSettings, !loading);
 
   const handleSave = async (e) => {
     if (e) e.preventDefault();
@@ -147,8 +156,9 @@ export default function AutoRoleConfigPage() {
         body: JSON.stringify({ settings }),
       });
       const data = await res.json();
-      if (data.success) {
-        setSaveStatus({ type: 'success', message: 'Otorol ayarları başarıyla kaydedildi!' });
+      if (res.ok && data.success) {
+        setSaveStatus({ type: data.warning ? 'warning' : 'success', message: data.warning || 'Otorol ayarları kaydedildi.' });
+        form.markSaved(settings);
         if (typeof window !== 'undefined') {
           window.dispatchEvent(
             new CustomEvent('midnight:module-status', {
@@ -163,7 +173,6 @@ export default function AutoRoleConfigPage() {
       setSaveStatus({ type: 'error', message: 'Bağlantı hatası: ' + err.message });
     } finally {
       setSaving(false);
-      setTimeout(() => setSaveStatus(null), 4000);
     }
   };
 
@@ -300,22 +309,8 @@ export default function AutoRoleConfigPage() {
               <UserCheck className="w-3.5 h-3.5 text-zinc-400" />
               <span>Otorol Sistemi</span>
             </span>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={settings.enabled}
-              onClick={() => setSettings((prev) => ({ ...prev, enabled: !prev.enabled }))}
-              className={`relative inline-flex h-5 w-9 p-0.5 shrink-0 cursor-pointer rounded-full transition-colors duration-200 focus:outline-none ${
-                settings.enabled ? 'bg-white' : 'bg-zinc-700'
-              }`}
-            >
-              <span
-                className={`pointer-events-none inline-block h-4 w-4 transform rounded-full shadow transition duration-200 ${
-                  settings.enabled ? 'translate-x-4 bg-zinc-950' : 'translate-x-0 bg-white'
-                }`}
-              />
-            </button>
-            <span className={`text-[11px] font-medium ${settings.enabled ? 'text-emerald-400' : 'text-zinc-500'}`}>
+            <ToggleSwitch label="Otorol Sistemi" enabled={settings.enabled} onClick={() => setSettings((prev) => ({ ...prev, enabled: !prev.enabled }))} />
+            <span className={`text-[12px] font-medium ${settings.enabled ? 'text-emerald-400' : 'text-zinc-500'}`}>
               {settings.enabled ? 'Aktif' : 'Kapalı'}
             </span>
           </div>
@@ -326,55 +321,22 @@ export default function AutoRoleConfigPage() {
               <MessageSquare className="w-3.5 h-3.5 text-zinc-400" />
               <span>Karşılama Mesajı</span>
             </span>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={settings.sendMessage}
-              onClick={() => setSettings((prev) => ({ ...prev, sendMessage: !prev.sendMessage }))}
-              className={`relative inline-flex h-5 w-9 p-0.5 shrink-0 cursor-pointer rounded-full transition-colors duration-200 focus:outline-none ${
-                settings.sendMessage ? 'bg-white' : 'bg-zinc-700'
-              }`}
-            >
-              <span
-                className={`pointer-events-none inline-block h-4 w-4 transform rounded-full shadow transition duration-200 ${
-                  settings.sendMessage ? 'translate-x-4 bg-zinc-950' : 'translate-x-0 bg-white'
-                }`}
-              />
-            </button>
-            <span className={`text-[11px] font-medium ${settings.sendMessage ? 'text-emerald-400' : 'text-zinc-500'}`}>
+            <ToggleSwitch label="Karşılama Mesajı" enabled={settings.sendMessage} onClick={() => setSettings((prev) => ({ ...prev, sendMessage: !prev.sendMessage }))} />
+            <span className={`text-[12px] font-medium ${settings.sendMessage ? 'text-emerald-400' : 'text-zinc-500'}`}>
               {settings.sendMessage ? 'Açık' : 'Kapalı'}
             </span>
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={handleSave}
-          disabled={saving}
-          className="bg-white hover:bg-zinc-200 text-zinc-950 text-xs font-semibold px-4 py-2 rounded-xl flex items-center gap-1.5 transition-colors disabled:opacity-50 cursor-pointer"
-        >
-          {saving ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
-          <span>{saving ? 'Kaydediliyor...' : 'Değişiklikleri Kaydet'}</span>
-        </button>
       </div>
 
-      {/* Save Status Toast */}
-      {saveStatus && (
-        <div
-          className={`px-4 py-2.5 rounded-xl flex items-center gap-2.5 text-xs font-medium border animate-fadeIn ${
-            saveStatus.type === 'success'
-              ? 'bg-emerald-500/10 border-emerald-500/20 text-emerald-300'
-              : 'bg-rose-500/10 border-rose-500/20 text-rose-300'
-          }`}
-        >
-          {saveStatus.type === 'success' ? (
-            <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-          ) : (
-            <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
-          )}
-          <span>{saveStatus.message}</span>
-        </div>
-      )}
+      <SaveBar
+        dirty={form.dirty}
+        saving={saving}
+        onSave={handleSave}
+        onReset={form.reset}
+        status={saveStatus}
+      />
 
       {loading ? (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch animate-pulse">
@@ -386,7 +348,7 @@ export default function AutoRoleConfigPage() {
           {/* ================= SOL KOLON: OTOROL YAPILANDIRMASI ================= */}
           <div className="lg:col-span-7 flex flex-col">
             <div className="h-7 mb-2 px-1 flex items-center justify-between gap-2">
-              <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
+              <span className="text-[12px] font-semibold uppercase tracking-wider text-zinc-500">
                 Otorol Yapılandırması
               </span>
 
@@ -395,7 +357,7 @@ export default function AutoRoleConfigPage() {
                 <button
                   type="button"
                   onClick={() => setEditorSubTab('content')}
-                  className={`px-2.5 py-1 rounded-md text-[11px] font-medium transition-colors cursor-pointer ${
+                  className={`px-2.5 py-1 rounded-md text-[12px] font-medium transition-colors cursor-pointer ${
                     editorSubTab === 'content'
                       ? 'bg-white/10 text-white'
                       : 'text-zinc-400 hover:text-zinc-200'
@@ -406,7 +368,7 @@ export default function AutoRoleConfigPage() {
                 <button
                   type="button"
                   onClick={() => setEditorSubTab('extras')}
-                  className={`px-2.5 py-1 rounded-md text-[11px] font-medium transition-colors cursor-pointer flex items-center gap-1.5 ${
+                  className={`px-2.5 py-1 rounded-md text-[12px] font-medium transition-colors cursor-pointer flex items-center gap-1.5 ${
                     editorSubTab === 'extras'
                       ? 'bg-white/10 text-white'
                       : 'text-zinc-400 hover:text-zinc-200'
@@ -425,10 +387,10 @@ export default function AutoRoleConfigPage() {
                 {/* Üst Şerit: Rol + Kanal + Format */}
                 <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
                   <div className="sm:col-span-4">
-                    <label className="block text-[11px] font-medium text-zinc-400 mb-1">
+                    <label htmlFor="autorole-alan-1" className="block text-[12px] font-medium text-zinc-400 mb-1">
                       Verilecek Rol
                     </label>
-                    <select
+                    <select id="autorole-alan-1"
                       value={settings.roleId}
                       onChange={(e) => setSettings({ ...settings, roleId: e.target.value })}
                       className="w-full h-[34px] px-3 rounded-xl bg-[#161618] border border-white/[0.08] focus:border-white/25 text-xs text-white outline-none transition-colors"
@@ -443,10 +405,10 @@ export default function AutoRoleConfigPage() {
                   </div>
 
                   <div className="sm:col-span-4">
-                    <label className="block text-[11px] font-medium text-zinc-400 mb-1">
+                    <label htmlFor="autorole-alan-2" className="block text-[12px] font-medium text-zinc-400 mb-1">
                       Hedef Kanal
                     </label>
-                    <select
+                    <select id="autorole-alan-2"
                       value={settings.channelId}
                       onChange={(e) => setSettings({ ...settings, channelId: e.target.value })}
                       disabled={!settings.sendMessage}
@@ -464,7 +426,7 @@ export default function AutoRoleConfigPage() {
                   </div>
 
                   <div className="sm:col-span-4">
-                    <label className="block text-[11px] font-medium text-zinc-400 mb-1">
+                    <label className="block text-[12px] font-medium text-zinc-400 mb-1">
                       Mesaj Formatı
                     </label>
                     <div
@@ -475,7 +437,7 @@ export default function AutoRoleConfigPage() {
                       <button
                         type="button"
                         onClick={() => setSettings({ ...settings, messageType: 'NORMAL' })}
-                        className={`rounded-lg text-[11px] font-medium transition-colors cursor-pointer ${
+                        className={`rounded-lg text-[12px] font-medium transition-colors cursor-pointer ${
                           settings.messageType === 'NORMAL'
                             ? 'bg-white/10 text-white'
                             : 'text-zinc-400 hover:text-zinc-200'
@@ -486,7 +448,7 @@ export default function AutoRoleConfigPage() {
                       <button
                         type="button"
                         onClick={() => setSettings({ ...settings, messageType: 'EMBED' })}
-                        className={`rounded-lg text-[11px] font-medium transition-colors cursor-pointer ${
+                        className={`rounded-lg text-[12px] font-medium transition-colors cursor-pointer ${
                           settings.messageType === 'EMBED'
                             ? 'bg-white/10 text-white'
                             : 'text-zinc-400 hover:text-zinc-200'
@@ -497,7 +459,7 @@ export default function AutoRoleConfigPage() {
                       <button
                         type="button"
                         onClick={() => setSettings({ ...settings, messageType: 'CONTAINER' })}
-                        className={`rounded-lg text-[11px] font-medium transition-colors cursor-pointer ${
+                        className={`rounded-lg text-[12px] font-medium transition-colors cursor-pointer ${
                           settings.messageType === 'CONTAINER'
                             ? 'bg-white/10 text-white'
                             : 'text-zinc-400 hover:text-zinc-200'
@@ -517,16 +479,16 @@ export default function AutoRoleConfigPage() {
                         <p className="text-xs font-medium text-zinc-200">
                           Karşılama mesajı kapalı.
                         </p>
-                        <p className="text-[11px] text-zinc-500">
+                        <p className="text-[12px] text-zinc-500">
                           Sunucuya katılan yeni üyelere seçili rol sessizce atanacaktır. Mesaj göndermek için üstten <strong className="text-zinc-300">Karşılama Mesajı</strong> anahtarını açın.
                         </p>
                       </div>
                     ) : settings.messageType === 'NORMAL' ? (
                       <div className="space-y-1.5">
-                        <label className="block text-[11px] font-medium text-zinc-400">
+                        <label htmlFor="autorole-alan-3" className="block text-[12px] font-medium text-zinc-400">
                           Normal Mesaj İçeriği
                         </label>
-                        <textarea
+                        <textarea id="autorole-alan-3"
                           rows={6}
                           value={settings.normalContent}
                           onChange={(e) => setSettings({ ...settings, normalContent: e.target.value })}
@@ -538,10 +500,10 @@ export default function AutoRoleConfigPage() {
                       <div className="space-y-3">
                         <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
                           <div className="sm:col-span-8">
-                            <label className="block text-[11px] font-medium text-zinc-400 mb-1">
+                            <label htmlFor="autorole-alan-4" className="block text-[12px] font-medium text-zinc-400 mb-1">
                               Embed Başlığı
                             </label>
-                            <input
+                            <input id="autorole-alan-4"
                               type="text"
                               value={settings.embedTitle}
                               onChange={(e) => setSettings({ ...settings, embedTitle: e.target.value })}
@@ -551,17 +513,17 @@ export default function AutoRoleConfigPage() {
                           </div>
 
                           <div className="sm:col-span-4">
-                            <label className="block text-[11px] font-medium text-zinc-400 mb-1">
+                            <label className="block text-[12px] font-medium text-zinc-400 mb-1">
                               Renk
                             </label>
                             <div className="flex items-center gap-1.5">
-                              <input
+                              <input aria-label="Renk seç"
                                 type="color"
                                 value={settings.embedColor || '#5865F2'}
                                 onChange={(e) => setSettings({ ...settings, embedColor: e.target.value })}
                                 className="w-8 h-8 rounded-lg bg-transparent border-none cursor-pointer shrink-0"
                               />
-                              <input
+                              <input aria-label="Renk kodu (Hex)"
                                 type="text"
                                 value={settings.embedColor}
                                 onChange={(e) => setSettings({ ...settings, embedColor: e.target.value })}
@@ -572,10 +534,10 @@ export default function AutoRoleConfigPage() {
                         </div>
 
                         <div>
-                          <label className="block text-[11px] font-medium text-zinc-400 mb-1">
+                          <label htmlFor="autorole-alan-5" className="block text-[12px] font-medium text-zinc-400 mb-1">
                             Embed Açıklaması
                           </label>
-                          <textarea
+                          <textarea id="autorole-alan-5"
                             rows={5}
                             value={settings.embedDescription}
                             onChange={(e) => setSettings({ ...settings, embedDescription: e.target.value })}
@@ -585,10 +547,10 @@ export default function AutoRoleConfigPage() {
                         </div>
 
                         <div>
-                          <label className="block text-[11px] font-medium text-zinc-400 mb-1">
+                          <label htmlFor="autorole-alan-6" className="block text-[12px] font-medium text-zinc-400 mb-1">
                             Alt Bilgi (Footer)
                           </label>
-                          <input
+                          <input id="autorole-alan-6"
                             type="text"
                             value={settings.embedFooter}
                             onChange={(e) => setSettings({ ...settings, embedFooter: e.target.value })}
@@ -601,10 +563,10 @@ export default function AutoRoleConfigPage() {
                       <div className="space-y-3">
                         <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
                           <div className="sm:col-span-7">
-                            <label className="block text-[11px] font-medium text-zinc-400 mb-1">
+                            <label htmlFor="autorole-alan-7" className="block text-[12px] font-medium text-zinc-400 mb-1">
                               Container Başlığı
                             </label>
-                            <input
+                            <input id="autorole-alan-7"
                               type="text"
                               value={settings.containerTitle}
                               onChange={(e) => setSettings({ ...settings, containerTitle: e.target.value })}
@@ -614,21 +576,21 @@ export default function AutoRoleConfigPage() {
                           </div>
 
                           <div className="sm:col-span-5">
-                            <label className="block text-[11px] font-medium text-zinc-400 mb-1">
+                            <label className="block text-[12px] font-medium text-zinc-400 mb-1">
                               Vurgu Rengi
                             </label>
                             <div className="flex items-center gap-1.5">
-                              <input
+                              <input aria-label="Renk seç"
                                 type="color"
                                 value={settings.embedColor || '#5865F2'}
                                 onChange={(e) => setSettings({ ...settings, embedColor: e.target.value })}
                                 className="w-7 h-8 rounded-lg bg-transparent border-none cursor-pointer shrink-0"
                               />
-                              <input
+                              <input aria-label="Renk kodu (Hex)"
                                 type="text"
                                 value={settings.embedColor}
                                 onChange={(e) => setSettings({ ...settings, embedColor: e.target.value })}
-                                className="w-20 px-2 py-2 rounded-xl bg-[#161618] border border-white/[0.08] text-[11px] text-white font-mono uppercase outline-none"
+                                className="w-20 px-2 py-2 rounded-xl bg-[#161618] border border-white/[0.08] text-[12px] text-white font-mono uppercase outline-none"
                               />
                               <div className="flex items-center gap-1">
                                 {PRESET_COLORS.slice(0, 4).map((c) => (
@@ -652,25 +614,25 @@ export default function AutoRoleConfigPage() {
 
                         <div>
                           <div className="flex items-center justify-between mb-1">
-                            <label className="text-[11px] font-medium text-zinc-400">Ana Metin (Gövde)</label>
+                            <label className="text-[12px] font-medium text-zinc-400">Ana Metin (Gövde)</label>
                             <div className="flex items-center gap-1.5">
                               <button
                                 type="button"
                                 onClick={handleInsertSeparator}
-                                className="px-2 py-0.5 rounded-md bg-[#18181b] hover:bg-[#222226] border border-white/[0.08] text-zinc-300 text-[10px] font-medium transition-colors cursor-pointer"
+                                className="px-2 py-0.5 rounded-md bg-[#18181b] hover:bg-[#222226] border border-white/[0.08] text-zinc-300 text-[11px] font-medium transition-colors cursor-pointer"
                               >
                                 + Ayırıcı (---)
                               </button>
                               <button
                                 type="button"
                                 onClick={handleToggleSpoiler}
-                                className="px-2 py-0.5 rounded-md bg-[#18181b] hover:bg-[#222226] border border-white/[0.08] text-zinc-300 text-[10px] font-medium transition-colors cursor-pointer"
+                                className="px-2 py-0.5 rounded-md bg-[#18181b] hover:bg-[#222226] border border-white/[0.08] text-zinc-300 text-[11px] font-medium transition-colors cursor-pointer"
                               >
                                 ||Spoiler||
                               </button>
                             </div>
                           </div>
-                          <textarea
+                          <textarea aria-label="Discord.js Components V2 Container kutusu..."
                             ref={containerTextareaRef}
                             rows={4}
                             value={settings.containerText}
@@ -682,10 +644,10 @@ export default function AutoRoleConfigPage() {
 
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                           <div>
-                            <label className="block text-[11px] font-medium text-zinc-400 mb-1">
+                            <label htmlFor="autorole-alan-8" className="block text-[12px] font-medium text-zinc-400 mb-1">
                               Alt Bilgi (Sub-Text)
                             </label>
-                            <input
+                            <input id="autorole-alan-8"
                               type="text"
                               value={settings.containerSubText}
                               onChange={(e) => setSettings({ ...settings, containerSubText: e.target.value })}
@@ -695,10 +657,10 @@ export default function AutoRoleConfigPage() {
                           </div>
 
                           <div>
-                            <label className="block text-[11px] font-medium text-zinc-400 mb-1">
+                            <label htmlFor="autorole-alan-9" className="block text-[12px] font-medium text-zinc-400 mb-1">
                               Kutu Dışı Mesaj (Opsiyonel)
                             </label>
-                            <input
+                            <input id="autorole-alan-9"
                               type="text"
                               value={settings.outsideText}
                               onChange={(e) => setSettings({ ...settings, outsideText: e.target.value })}
@@ -717,7 +679,7 @@ export default function AutoRoleConfigPage() {
                   <div className="pt-3 border-t border-white/[0.06] space-y-4">
                     {/* Dinamik Etiketler */}
                     <div className="space-y-2">
-                      <span className="text-[11px] font-medium text-zinc-400 block">
+                      <span className="text-[12px] font-medium text-zinc-400 block">
                         Dinamik Etiketler (Tıklayarak kopyalayın)
                       </span>
                       <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
@@ -730,8 +692,8 @@ export default function AutoRoleConfigPage() {
                             className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-[#161618] hover:bg-[#1c1c1f] border border-white/[0.06] text-left transition-colors cursor-pointer group"
                           >
                             <div className="min-w-0">
-                              <div className="text-[11px] font-mono text-zinc-200 truncate">{p.tag}</div>
-                              <div className="text-[10px] text-zinc-500 truncate">{p.label}</div>
+                              <div className="text-[12px] font-mono text-zinc-200 truncate">{p.tag}</div>
+                              <div className="text-[11px] text-zinc-500 truncate">{p.label}</div>
                             </div>
                             {copiedTag === p.tag ? (
                               <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
@@ -746,7 +708,7 @@ export default function AutoRoleConfigPage() {
                     {/* Aksiyon Butonu (Yalnızca V2 Container formatında) */}
                     <div className="pt-3 border-t border-white/[0.06] space-y-3">
                       {settings.messageType !== 'CONTAINER' ? (
-                        <div className="p-3.5 rounded-xl bg-[#161618] border border-white/[0.06] text-[11px] text-zinc-400">
+                        <div className="p-3.5 rounded-xl bg-[#161618] border border-white/[0.06] text-[12px] text-zinc-400">
                           Aksiyon / Link butonu eklemek için format olarak <strong className="text-zinc-200">V2 (Container)</strong> seçmelisiniz.
                         </div>
                       ) : (
@@ -756,29 +718,15 @@ export default function AutoRoleConfigPage() {
                               <MousePointerClick className="w-4 h-4 text-zinc-400" />
                               <span className="text-xs font-medium text-zinc-200">Aksiyon / Link Butonu</span>
                             </div>
-                            <button
-                              type="button"
-                              role="switch"
-                              aria-checked={settings.hasButton}
-                              onClick={() => setSettings((prev) => ({ ...prev, hasButton: !prev.hasButton }))}
-                              className={`relative inline-flex h-5 w-9 p-0.5 shrink-0 cursor-pointer rounded-full transition-colors duration-200 focus:outline-none ${
-                                settings.hasButton ? 'bg-white' : 'bg-zinc-700'
-                              }`}
-                            >
-                              <span
-                                className={`pointer-events-none inline-block h-4 w-4 transform rounded-full shadow transition duration-200 ${
-                                  settings.hasButton ? 'translate-x-4 bg-zinc-950' : 'translate-x-0 bg-white'
-                                }`}
-                              />
-                            </button>
+                            <ToggleSwitch label="Aksiyon / Link Butonu" enabled={settings.hasButton} onClick={() => setSettings((prev) => ({ ...prev, hasButton: !prev.hasButton }))} />
                           </div>
 
                           {settings.hasButton && (
                             <div className="space-y-2.5 animate-fadeIn">
                               <div className="grid grid-cols-2 gap-2.5">
                                 <div>
-                                  <label className="block text-[11px] font-medium text-zinc-400 mb-1">Buton Türü</label>
-                                  <select
+                                  <label htmlFor="autorole-alan-10" className="block text-[12px] font-medium text-zinc-400 mb-1">Buton Türü</label>
+                                  <select id="autorole-alan-10"
                                     value={settings.buttonType}
                                     onChange={(e) => setSettings({ ...settings, buttonType: e.target.value })}
                                     className="w-full px-3 py-2 rounded-xl bg-[#161618] border border-white/[0.08] text-xs text-white outline-none"
@@ -790,8 +738,8 @@ export default function AutoRoleConfigPage() {
 
                                 {settings.buttonType === 'ACTION' ? (
                                   <div>
-                                    <label className="block text-[11px] font-medium text-zinc-400 mb-1">Buton Rengi</label>
-                                    <select
+                                    <label htmlFor="autorole-alan-11" className="block text-[12px] font-medium text-zinc-400 mb-1">Buton Rengi</label>
+                                    <select id="autorole-alan-11"
                                       value={settings.buttonStyle}
                                       onChange={(e) => setSettings({ ...settings, buttonStyle: e.target.value })}
                                       className="w-full px-3 py-2 rounded-xl bg-[#161618] border border-white/[0.08] text-xs text-white outline-none"
@@ -804,8 +752,8 @@ export default function AutoRoleConfigPage() {
                                   </div>
                                 ) : (
                                   <div>
-                                    <label className="block text-[11px] font-medium text-zinc-400 mb-1">Buton Emojisi</label>
-                                    <input
+                                    <label htmlFor="autorole-alan-12" className="block text-[12px] font-medium text-zinc-400 mb-1">Buton Emojisi</label>
+                                    <input id="autorole-alan-12"
                                       type="text"
                                       value={settings.buttonEmoji}
                                       onChange={(e) => setSettings({ ...settings, buttonEmoji: e.target.value })}
@@ -818,8 +766,8 @@ export default function AutoRoleConfigPage() {
 
                               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                                 <div>
-                                  <label className="block text-[11px] font-medium text-zinc-400 mb-1">Buton Metni</label>
-                                  <input
+                                  <label htmlFor="autorole-alan-13" className="block text-[12px] font-medium text-zinc-400 mb-1">Buton Metni</label>
+                                  <input id="autorole-alan-13"
                                     type="text"
                                     value={settings.buttonText}
                                     onChange={(e) => setSettings({ ...settings, buttonText: e.target.value })}
@@ -830,8 +778,8 @@ export default function AutoRoleConfigPage() {
 
                                 {settings.buttonType === 'LINK' ? (
                                   <div>
-                                    <label className="block text-[11px] font-medium text-zinc-400 mb-1">Buton Linki (URL)</label>
-                                    <input
+                                    <label htmlFor="autorole-alan-14" className="block text-[12px] font-medium text-zinc-400 mb-1">Buton Linki (URL)</label>
+                                    <input id="autorole-alan-14"
                                       type="text"
                                       value={settings.buttonUrl}
                                       onChange={(e) => setSettings({ ...settings, buttonUrl: e.target.value })}
@@ -841,8 +789,8 @@ export default function AutoRoleConfigPage() {
                                   </div>
                                 ) : (
                                   <div>
-                                    <label className="block text-[11px] font-medium text-zinc-400 mb-1">Buton Emojisi</label>
-                                    <input
+                                    <label htmlFor="autorole-alan-15" className="block text-[12px] font-medium text-zinc-400 mb-1">Buton Emojisi</label>
+                                    <input id="autorole-alan-15"
                                       type="text"
                                       value={settings.buttonEmoji}
                                       onChange={(e) => setSettings({ ...settings, buttonEmoji: e.target.value })}
@@ -861,7 +809,7 @@ export default function AutoRoleConfigPage() {
                 )}
               </div>
 
-              <div className="pt-2 border-t border-white/[0.06] text-[11px] text-zinc-500 flex items-center justify-between">
+              <div className="pt-2 border-t border-white/[0.06] text-[12px] text-zinc-500 flex items-center justify-between">
                 <span>Botun en yüksek rolü verilecek rolün üstünde olmalıdır.</span>
               </div>
             </div>
@@ -870,10 +818,10 @@ export default function AutoRoleConfigPage() {
           {/* ================= SAĞ KOLON: CANLI ÖNİZLEME ================= */}
           <div className="lg:col-span-5 lg:sticky lg:top-5">
             <div className="h-7 mb-2 px-1 flex items-center justify-between">
-              <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
+              <span className="text-[12px] font-semibold uppercase tracking-wider text-zinc-500">
                 Canlı Önizleme
               </span>
-              <span className="px-2 py-0.5 rounded-full bg-white/[0.06] border border-white/[0.08] text-zinc-300 text-[11px]">
+              <span className="px-2 py-0.5 rounded-full bg-white/[0.06] border border-white/[0.08] text-zinc-300 text-[12px]">
                 #{selectedChannel ? selectedChannel.name : 'sohbet'}
               </span>
             </div>
@@ -887,7 +835,7 @@ export default function AutoRoleConfigPage() {
                       <UserCheck className="w-4 h-4" />
                     </div>
                     <div className="text-xs font-semibold text-white">Sessiz Rol Atama Modu</div>
-                    <p className="text-[11px] text-zinc-400 max-w-xs mx-auto">
+                    <p className="text-[12px] text-zinc-400 max-w-xs mx-auto">
                       Katılan üyelere <strong className="text-zinc-200">{selectedRole ? `@${selectedRole.name}` : '@Üye'}</strong> rolü kanala mesaj atılmadan verilir.
                     </p>
                   </div>
@@ -900,10 +848,10 @@ export default function AutoRoleConfigPage() {
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center gap-1.5 flex-wrap">
                         <span className="font-semibold text-xs text-white">Midnight Bot</span>
-                        <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-[#5865F2] text-white tracking-wide">
+                        <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-[#5865F2] text-white tracking-wide">
                           BOT
                         </span>
-                        <span className="text-[10px] text-zinc-500">Bugün 20:40</span>
+                        <span className="text-[11px] text-zinc-500">Bugün 20:40</span>
                       </div>
 
                       <div className="mt-1.5">
@@ -927,7 +875,7 @@ export default function AutoRoleConfigPage() {
                                     {parsePreviewText(settings.embedTitle)}
                                   </h4>
                                 )}
-                                <div className="text-[11px] text-zinc-300 leading-relaxed break-words whitespace-pre-wrap">
+                                <div className="text-[12px] text-zinc-300 leading-relaxed break-words whitespace-pre-wrap">
                                   {renderContainerMarkdown(settings.embedDescription)}
                                 </div>
                               </div>
@@ -959,7 +907,7 @@ export default function AutoRoleConfigPage() {
                             </div>
 
                             {settings.embedFooter && (
-                              <div className="mt-2.5 pt-2 border-t border-white/[0.06] flex items-center gap-1.5 text-[10px] text-zinc-500">
+                              <div className="mt-2.5 pt-2 border-t border-white/[0.06] flex items-center gap-1.5 text-[11px] text-zinc-500">
                                 {guild?.icon && (
                                   <img
                                     src={
@@ -999,12 +947,12 @@ export default function AutoRoleConfigPage() {
                                 </h4>
                               )}
 
-                              <div className="text-[11px] text-zinc-300 leading-relaxed break-words whitespace-pre-wrap">
+                              <div className="text-[12px] text-zinc-300 leading-relaxed break-words whitespace-pre-wrap">
                                 {renderContainerMarkdown(settings.containerText)}
                               </div>
 
                               {settings.containerSubText && (
-                                <div className="pt-1 border-t border-white/[0.06] text-[10px] text-zinc-400 italic">
+                                <div className="pt-1 border-t border-white/[0.06] text-[11px] text-zinc-400 italic">
                                   {parsePreviewText(settings.containerSubText)}
                                 </div>
                               )}
@@ -1014,7 +962,7 @@ export default function AutoRoleConfigPage() {
                               <div>
                                 <button
                                   type="button"
-                                  className={`px-3.5 py-1.5 rounded-lg text-[11px] font-semibold text-white flex items-center gap-1.5 ${
+                                  className={`px-3.5 py-1.5 rounded-lg text-[12px] font-semibold text-white flex items-center gap-1.5 ${
                                     settings.buttonType === 'LINK'
                                       ? 'bg-zinc-700'
                                       : settings.buttonStyle === 'SUCCESS'
@@ -1043,7 +991,7 @@ export default function AutoRoleConfigPage() {
               </div>
 
               {/* Alt Özet Çubuğu */}
-              <div className="pt-2.5 border-t border-white/[0.06] text-[11px] text-zinc-500 flex items-center justify-between gap-2">
+              <div className="pt-2.5 border-t border-white/[0.06] text-[12px] text-zinc-500 flex items-center justify-between gap-2">
                 <span className="truncate">
                   Rol:{' '}
                   <strong className="text-zinc-200 font-medium">

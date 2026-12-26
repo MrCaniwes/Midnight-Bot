@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { requireGuildManager, safeErrorResponse } from '@/lib/guildAuth';
+import { persistResponse, loadFailedResponse } from '@/lib/persist';
 import prisma from '@/lib/prisma';
 
 const BOT_API_URL = process.env.BOT_API_URL || 'http://bot:4000';
@@ -152,13 +153,18 @@ export async function GET(request, { params }) {
   // 2. Prisma / Fallback Store
   try {
     let settings = null;
+    let dbFailed = false;
     try {
       settings = await prisma.economySettings.findUnique({ where: { id: guildId } });
-    } catch (e) {}
+    } catch (e) {
+      dbFailed = true;
+    }
 
     if (!settings && fallbackStore.has(guildId)) {
       settings = fallbackStore.get(guildId);
     }
+
+    if (!settings && dbFailed) return loadFailedResponse();
 
     if (!settings) {
       settings = defaultSettings(guildId);
@@ -168,7 +174,7 @@ export async function GET(request, { params }) {
 
     return NextResponse.json({ settings, leaderboard: [] });
   } catch (err) {
-    return NextResponse.json({ settings: defaultSettings(guildId), leaderboard: [] });
+    return safeErrorResponse('Web API GET', err, 'Ayarlar getirilemedi.', 500);
   }
 }
 
@@ -204,17 +210,17 @@ export async function POST(request, { params }) {
     };
 
     // 1. Prisma Kaydet
+    let dbSaved = false;
     try {
       await prisma.economySettings.upsert({
         where: { id: guildId },
         update: settings,
         create: settings,
       });
+      dbSaved = true;
     } catch (prismaErr) {
-      console.warn('[Web API] Prisma Economy kaydı başarısız, belleğe yazılıyor:', prismaErr.message);
+      console.warn('[Web API] Prisma Economy kaydı başarısız:', prismaErr.message);
     }
-
-    fallbackStore.set(guildId, settings);
 
     // 2. Bot API Bildir
     let botNotified = false;
@@ -229,11 +235,8 @@ export async function POST(request, { params }) {
       console.warn('[Web API] Bot API economy senkronizasyon hatası:', e.message);
     }
 
-    return NextResponse.json({
-      success: true,
-      botNotified,
-      settings,
-    });
+    if (botNotified || dbSaved) fallbackStore.set(guildId, settings);
+    return persistResponse({ bot: botNotified, db: dbSaved }, { settings });
   } catch (err) {
     return safeErrorResponse('Web API Economy POST', err, 'Ekonomi ayarları kaydedilemedi.', 500);
   }

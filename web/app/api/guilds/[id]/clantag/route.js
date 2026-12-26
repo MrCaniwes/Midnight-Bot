@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { requireGuildManager, safeErrorResponse } from '@/lib/guildAuth';
+import { persistResponse, loadFailedResponse } from '@/lib/persist';
 import prisma from '@/lib/prisma';
 
 const BOT_API_URL = process.env.BOT_API_URL || 'http://bot:4000';
@@ -44,13 +45,18 @@ export async function GET(request, { params }) {
   // 2. Prisma / Fallback Store
   try {
     let settings = null;
+    let dbFailed = false;
     try {
       settings = await prisma.clanTagSettings.findUnique({ where: { id: guildId } });
-    } catch (e) {}
+    } catch (e) {
+      dbFailed = true;
+    }
 
     if (!settings && fallbackStore.has(guildId)) {
       settings = fallbackStore.get(guildId);
     }
+
+    if (!settings && dbFailed) return loadFailedResponse();
 
     if (!settings) {
       settings = defaultSettings(guildId);
@@ -58,7 +64,7 @@ export async function GET(request, { params }) {
 
     return NextResponse.json({ settings });
   } catch (err) {
-    return NextResponse.json({ settings: defaultSettings(guildId) });
+    return safeErrorResponse('Web API GET', err, 'Ayarlar getirilemedi.', 500);
   }
 }
 
@@ -86,10 +92,9 @@ export async function POST(request, { params }) {
       removeMessageDesc: body.removeMessageDesc || '<kullanıcı> sunucu etiketini profilinden çıkardığı için yetkileri alındı.',
     };
 
-    fallbackStore.set(guildId, settings);
-
     // 1. Bot API'ye kaydet
     let botSaved = false;
+    let dbSaved = false;
     try {
       const botRes = await fetch(`${BOT_API_URL}/api/clantag`, {
         method: 'POST',
@@ -110,11 +115,13 @@ export async function POST(request, { params }) {
         update: settings,
         create: settings,
       });
+      dbSaved = true;
     } catch (prismaErr) {
       console.warn('[Web API] Prisma upsert uyarısı (clantag):', prismaErr.message);
     }
 
-    return NextResponse.json({ success: true, settings });
+    if (botSaved || dbSaved) fallbackStore.set(guildId, settings);
+    return persistResponse({ bot: botSaved, db: dbSaved }, { settings });
   } catch (err) {
     return safeErrorResponse('Web API ClanTag POST', err, 'Ayarlar kaydedilemedi.', 500);
   }

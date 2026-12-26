@@ -22,9 +22,10 @@ import {
   Zap,
   Coins,
 } from 'lucide-react';
+import { usePanel } from '@/components/dashboard/PanelProvider';
 
 const LABEL_CLASS =
-  'block text-[11px] font-semibold uppercase tracking-wider text-zinc-500 mb-1.5';
+  'block text-[12px] font-semibold uppercase tracking-wider text-zinc-500 mb-1.5';
 
 const INPUT_CLASS =
   'w-full px-3 py-2 rounded-lg bg-[#161618] border border-white/[0.06] focus:border-white/20 text-xs text-zinc-100 placeholder-zinc-500 outline-none transition-colors';
@@ -40,6 +41,7 @@ const DURATION_PRESETS = [
 ];
 
 export default function GiveawaysDashboardPage() {
+  const { confirm, failLoad } = usePanel();
   const params = useParams();
   const guildId = params?.id;
 
@@ -93,6 +95,8 @@ export default function GiveawaysDashboardPage() {
       if (gwRes.ok) {
         const g = await gwRes.json();
         setGiveaways(Array.isArray(g.giveaways) ? g.giveaways : []);
+      } else {
+        failLoad();
       }
     } catch (err) {
       console.error('Çekiliş verisi yüklenemedi:', err);
@@ -175,7 +179,7 @@ export default function GiveawaysDashboardPage() {
   };
 
   const handleDelete = async (id) => {
-    if (!confirm('Bu çekiliş kaydını silmek istediğinize emin misiniz?')) return;
+    if (!(await confirm({ title: 'Çekiliş kaydı silinsin mi?', text: 'Bu işlem geri alınamaz.', confirmLabel: 'Çekilişi sil', danger: true }))) return;
     setBusyId(id);
     try {
       const res = await fetch(`/api/guilds/${guildId}/giveaways?id=${id}`, {
@@ -303,7 +307,7 @@ export default function GiveawaysDashboardPage() {
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <div className="bg-[#111113] border border-white/[0.08] rounded-xl p-4 flex items-center justify-between">
           <div>
-            <div className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
+            <div className="text-[12px] font-semibold uppercase tracking-wider text-zinc-500">
               Aktif Çekilişler
             </div>
             <div className="text-2xl font-semibold font-mono text-white mt-1">
@@ -317,7 +321,7 @@ export default function GiveawaysDashboardPage() {
 
         <div className="bg-[#111113] border border-white/[0.08] rounded-xl p-4 flex items-center justify-between">
           <div>
-            <div className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
+            <div className="text-[12px] font-semibold uppercase tracking-wider text-zinc-500">
               Toplam Katılımcı
             </div>
             <div className="text-2xl font-semibold font-mono text-white mt-1">
@@ -331,7 +335,7 @@ export default function GiveawaysDashboardPage() {
 
         <div className="bg-[#111113] border border-white/[0.08] rounded-xl p-4 flex items-center justify-between">
           <div>
-            <div className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
+            <div className="text-[12px] font-semibold uppercase tracking-wider text-zinc-500">
               Sonuçlanan
             </div>
             <div className="text-2xl font-semibold font-mono text-white mt-1">
@@ -352,7 +356,7 @@ export default function GiveawaysDashboardPage() {
               <Gift className="w-3.5 h-3.5 text-zinc-400" />
               <span>Sunucu Çekilişleri</span>
             </h2>
-            <p className="text-[11px] text-zinc-500 mt-0.5">
+            <p className="text-[12px] text-zinc-500 mt-0.5">
               Discord üzerinden <code className="font-mono text-zinc-300">/cekilis</code> komutuyla da yönetebilirsiniz.
             </p>
           </div>
@@ -370,7 +374,7 @@ export default function GiveawaysDashboardPage() {
             <p className="text-xs font-medium text-zinc-300">
               Henüz çekiliş kaydı bulunmuyor.
             </p>
-            <p className="text-[11px] text-zinc-500 max-w-md mx-auto">
+            <p className="text-[12px] text-zinc-500 max-w-md mx-auto">
               Rol, minimum seviye veya ekonomi coin katılım şartlı çekilişler başlatabilirsiniz.
             </p>
             <button
@@ -407,7 +411,7 @@ export default function GiveawaysDashboardPage() {
                       <div className="min-w-0">
                         <div className="flex items-center gap-2">
                           <span
-                            className={`px-2 py-0.5 rounded-md text-[10px] font-medium border ${
+                            className={`px-2 py-0.5 rounded-md text-[11px] font-medium border ${
                               isActive
                                 ? 'bg-emerald-500/10 text-emerald-300 border-emerald-500/20'
                                 : 'bg-[#111113] text-zinc-400 border-white/[0.06]'
@@ -415,7 +419,7 @@ export default function GiveawaysDashboardPage() {
                           >
                             {isActive ? 'Aktif' : 'Sona Erdi'}
                           </span>
-                          <span className="text-[10px] font-mono text-zinc-500 truncate">
+                          <span className="text-[11px] font-mono text-zinc-500 truncate">
                             {getChannelName(gw.channelId)}
                           </span>
                         </div>
@@ -436,7 +440,7 @@ export default function GiveawaysDashboardPage() {
                     </div>
 
                     {gw.description && (
-                      <p className="text-[11px] text-zinc-400 line-clamp-2">
+                      <p className="text-[12px] text-zinc-400 line-clamp-2">
                         {gw.description}
                       </p>
                     )}
@@ -445,7 +449,7 @@ export default function GiveawaysDashboardPage() {
                     {(gw.requiredRoleId ||
                       Number(gw.minLevel) > 0 ||
                       Number(gw.entryCost) > 0) && (
-                      <div className="flex flex-wrap gap-1.5 text-[10px]">
+                      <div className="flex flex-wrap gap-1.5 text-[11px]">
                         {gw.requiredRoleId && (
                           <span className="px-2 py-0.5 rounded-md bg-[#111113] border border-white/[0.06] text-zinc-300 flex items-center gap-1">
                             <Shield className="w-3 h-3 text-zinc-400" />
@@ -468,30 +472,30 @@ export default function GiveawaysDashboardPage() {
                     )}
                   </div>
 
-                  <div className="space-y-2.5 pt-2.5 border-t border-white/[0.06] text-[11px]">
+                  <div className="space-y-2.5 pt-2.5 border-t border-white/[0.06] text-[12px]">
                     <div className="grid grid-cols-3 gap-2 text-center">
                       <div className="p-1.5 rounded-lg bg-[#111113] border border-white/[0.06]">
-                        <div className="text-[10px] text-zinc-500">Katılım</div>
+                        <div className="text-[11px] text-zinc-500">Katılım</div>
                         <div className="font-mono font-semibold text-zinc-200">
                           {entryCount}
                         </div>
                       </div>
                       <div className="p-1.5 rounded-lg bg-[#111113] border border-white/[0.06]">
-                        <div className="text-[10px] text-zinc-500">Kazanan</div>
+                        <div className="text-[11px] text-zinc-500">Kazanan</div>
                         <div className="font-mono font-semibold text-zinc-200">
                           {gw.winnerCount || 1}
                         </div>
                       </div>
                       <div className="p-1.5 rounded-lg bg-[#111113] border border-white/[0.06]">
-                        <div className="text-[10px] text-zinc-500">Bitiş</div>
-                        <div className="font-mono text-[10px] text-zinc-300 truncate">
+                        <div className="text-[11px] text-zinc-500">Bitiş</div>
+                        <div className="font-mono text-[11px] text-zinc-300 truncate">
                           {endText}
                         </div>
                       </div>
                     </div>
 
                     {!isActive && winners.length > 0 && (
-                      <div className="px-2.5 py-1.5 rounded-lg bg-[#111113] border border-white/[0.06] text-[11px] text-emerald-300 font-mono truncate">
+                      <div className="px-2.5 py-1.5 rounded-lg bg-[#111113] border border-white/[0.06] text-[12px] text-emerald-300 font-mono truncate">
                         Kazananlar: {winners.join(', ')}
                       </div>
                     )}
@@ -531,7 +535,7 @@ export default function GiveawaysDashboardPage() {
       {mounted &&
         modalOpen &&
         createPortal(
-          <div className="fixed inset-0 z-[9999] overflow-y-auto bg-black/75 backdrop-blur-sm">
+          <div role="dialog" aria-modal="true" aria-label="Yeni Çekiliş Başlat" className="fixed inset-0 z-[9999] overflow-y-auto bg-black/75 backdrop-blur-sm">
             <div className="min-h-full flex items-center justify-center p-4 text-left">
               <div className="w-full max-w-lg rounded-2xl bg-[#111113] border border-white/[0.08] shadow-2xl overflow-hidden animate-fadeIn">
                 <div className="flex items-center justify-between px-5 py-3.5 border-b border-white/[0.06]">
@@ -550,8 +554,8 @@ export default function GiveawaysDashboardPage() {
 
                 <form onSubmit={handleCreate} className="p-5 space-y-3.5">
                   <div>
-                    <label className={LABEL_CLASS}>Ödül Başlığı *</label>
-                    <input
+                    <label htmlFor="giveaways-alan-1" className={LABEL_CLASS}>Ödül Başlığı *</label>
+                    <input id="giveaways-alan-1"
                       type="text"
                       required
                       value={form.prize}
@@ -564,10 +568,10 @@ export default function GiveawaysDashboardPage() {
                   </div>
 
                   <div>
-                    <label className={LABEL_CLASS}>
+                    <label htmlFor="giveaways-alan-2" className={LABEL_CLASS}>
                       Açıklama (Opsiyonel)
                     </label>
-                    <textarea
+                    <textarea id="giveaways-alan-2"
                       rows={2}
                       value={form.description}
                       onChange={(e) =>
@@ -580,8 +584,8 @@ export default function GiveawaysDashboardPage() {
 
                   <div className="grid grid-cols-2 gap-3">
                     <div>
-                      <label className={LABEL_CLASS}>Hedef Kanal *</label>
-                      <select
+                      <label htmlFor="giveaways-alan-3" className={LABEL_CLASS}>Hedef Kanal *</label>
+                      <select id="giveaways-alan-3"
                         required
                         value={form.channelId}
                         onChange={(e) =>
@@ -599,8 +603,8 @@ export default function GiveawaysDashboardPage() {
                     </div>
 
                     <div>
-                      <label className={LABEL_CLASS}>Kazanan Sayısı</label>
-                      <input
+                      <label htmlFor="giveaways-alan-4" className={LABEL_CLASS}>Kazanan Sayısı</label>
+                      <input id="giveaways-alan-4"
                         type="number"
                         min="1"
                         max="20"
@@ -617,8 +621,8 @@ export default function GiveawaysDashboardPage() {
                   </div>
 
                   <div>
-                    <label className={LABEL_CLASS}>Çekiliş Süresi *</label>
-                    <input
+                    <label htmlFor="giveaways-alan-5" className={LABEL_CLASS}>Çekiliş Süresi *</label>
+                    <input id="giveaways-alan-5"
                       type="text"
                       required
                       value={form.duration}
@@ -634,7 +638,7 @@ export default function GiveawaysDashboardPage() {
                           key={p.value}
                           type="button"
                           onClick={() => setForm({ ...form, duration: p.value })}
-                          className={`px-2 py-0.5 rounded-md text-[10px] font-mono border transition-colors cursor-pointer ${
+                          className={`px-2 py-0.5 rounded-md text-[11px] font-mono border transition-colors cursor-pointer ${
                             form.duration === p.value
                               ? 'bg-white text-zinc-950 border-white font-semibold'
                               : 'bg-[#161618] text-zinc-400 border-white/[0.06] hover:text-zinc-200'
@@ -647,14 +651,14 @@ export default function GiveawaysDashboardPage() {
                   </div>
 
                   <div className="pt-2 border-t border-white/[0.06] space-y-3">
-                    <div className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
+                    <div className="text-[12px] font-semibold uppercase tracking-wider text-zinc-500">
                       Katılım Şartları (Opsiyonel)
                     </div>
 
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                       <div>
-                        <label className={LABEL_CLASS}>Gerekli Rol</label>
-                        <select
+                        <label htmlFor="giveaways-alan-6" className={LABEL_CLASS}>Gerekli Rol</label>
+                        <select id="giveaways-alan-6"
                           value={form.requiredRoleId}
                           onChange={(e) =>
                             setForm({ ...form, requiredRoleId: e.target.value })
@@ -671,8 +675,8 @@ export default function GiveawaysDashboardPage() {
                       </div>
 
                       <div>
-                        <label className={LABEL_CLASS}>Min Seviye</label>
-                        <input
+                        <label htmlFor="giveaways-alan-7" className={LABEL_CLASS}>Min Seviye</label>
+                        <input id="giveaways-alan-7"
                           type="number"
                           min="0"
                           max="500"
@@ -688,8 +692,8 @@ export default function GiveawaysDashboardPage() {
                       </div>
 
                       <div>
-                        <label className={LABEL_CLASS}>Bilet Ücreti</label>
-                        <input
+                        <label htmlFor="giveaways-alan-8" className={LABEL_CLASS}>Bilet Ücreti</label>
+                        <input id="giveaways-alan-8"
                           type="number"
                           min="0"
                           value={form.entryCost}

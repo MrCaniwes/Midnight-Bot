@@ -4,21 +4,22 @@ import { notifyModuleStatus } from '@/lib/moduleStatus';
 import React, { useState, useEffect, useRef } from 'react';
 import { useParams } from 'next/navigation';
 import {
-  Save,
   CheckCircle2,
   Copy,
   Hash,
-  AlertCircle,
   Eye,
   Plus,
   ExternalLink,
   Link as LinkIcon,
   MousePointerClick,
-  RefreshCw,
   Image as ImageIcon,
   RotateCcw,
   Move,
 } from 'lucide-react';
+import ToggleSwitch from '@/components/dashboard/ToggleSwitch';
+import SaveBar from '@/components/dashboard/SaveBar';
+import { useSettingsForm } from '@/components/dashboard/useSettingsForm';
+import { usePanel } from '@/components/dashboard/PanelProvider';
 
 const CARD_WIDTH = 900;
 const CARD_HEIGHT = 400;
@@ -66,11 +67,11 @@ function PixelCoordControl({ label, value, max, onChange }) {
   return (
     <div>
       <div className="flex items-center justify-between mb-1">
-        <span className="text-[11px] font-medium text-zinc-400">{label}</span>
-        <span className="text-[11px] font-mono text-zinc-200">{value}px</span>
+        <span className="text-[12px] font-medium text-zinc-400">{label}</span>
+        <span className="text-[12px] font-mono text-zinc-200">{value}px</span>
       </div>
       <div className="flex items-center gap-2">
-        <input
+        <input aria-label={label}
           type="range"
           min={0}
           max={max}
@@ -78,13 +79,13 @@ function PixelCoordControl({ label, value, max, onChange }) {
           onChange={(e) => onChange(Math.max(0, Math.min(max, Math.round(Number(e.target.value) || 0))))}
           className="flex-1 accent-emerald-500 cursor-pointer"
         />
-        <input
+        <input aria-label={`${label} (px)`}
           type="number"
           min={0}
           max={max}
           value={value}
           onChange={(e) => onChange(Math.max(0, Math.min(max, Math.round(Number(e.target.value) || 0))))}
-          className="w-16 px-2 py-1 rounded-lg bg-[#161618] border border-white/[0.08] text-[11px] font-mono text-zinc-100 outline-none text-center"
+          className="w-16 px-2 py-1 rounded-lg bg-[#161618] border border-white/[0.08] text-[12px] font-mono text-zinc-100 outline-none text-center"
         />
       </div>
     </div>
@@ -120,43 +121,23 @@ const INPUT_CLASS =
 
 const LABEL_CLASS = 'block text-xs font-medium text-zinc-300 mb-1.5';
 
-function ToggleSwitch({ enabled, onClick }) {
-  return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={enabled}
-      onClick={onClick}
-      className={`relative inline-flex h-5 w-9 p-0.5 shrink-0 cursor-pointer rounded-full transition-colors duration-200 focus:outline-none ${
-        enabled ? 'bg-emerald-500' : 'bg-zinc-700'
-      }`}
-    >
-      <span
-        className={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow transition duration-200 ${
-          enabled ? 'translate-x-4' : 'translate-x-0'
-        }`}
-      />
-    </button>
-  );
-}
-
 function AccentColorControl({ label, value, onChange }) {
   return (
     <div>
       <label className={LABEL_CLASS}>{label}</label>
       <div className="flex items-center gap-2 flex-wrap">
         <div className="flex items-center gap-2 px-2.5 py-1.5 rounded-xl bg-[#161618] border border-white/[0.08]">
-          <input
+          <input aria-label="Renk seç"
             type="color"
             value={value || '#5865F2'}
             onChange={(e) => onChange(e.target.value)}
             className="w-5 h-5 rounded border-0 bg-transparent cursor-pointer"
           />
-          <input
+          <input aria-label="Renk kodu (Hex)"
             type="text"
             value={value || ''}
             onChange={(e) => onChange(e.target.value)}
-            className="w-16 bg-transparent text-[11px] font-mono text-zinc-200 uppercase focus:outline-none"
+            className="w-16 bg-transparent text-[12px] font-mono text-zinc-200 uppercase focus:outline-none"
           />
         </div>
         <div className="flex items-center gap-1">
@@ -187,6 +168,7 @@ export default function WelcomeConfigPage() {
   const [user, setUser] = useState(null);
   const [guildDetails, setGuildDetails] = useState(null);
   const [loading, setLoading] = useState(true);
+  const { failLoad } = usePanel();
 
   const [activeTab, setActiveTab] = useState('WELCOME'); // 'WELCOME' | 'LEAVE'
   const [editorSubTab, setEditorSubTab] = useState('content'); // 'content' | 'extras'
@@ -284,15 +266,20 @@ export default function WelcomeConfigPage() {
               leaveImageConfig: mergeImageConfig(wData.settings.leaveImageConfig, true),
             }));
           }
+        } else {
+          failLoad();
         }
       } catch (err) {
         console.error('Veri yükleme hatası:', err);
+        failLoad();
       } finally {
         setLoading(false);
       }
     }
     loadData();
   }, [guildId]);
+
+  const form = useSettingsForm(settings, setSettings, !loading);
 
   const handleSave = async (e) => {
     if (e) e.preventDefault();
@@ -307,7 +294,8 @@ export default function WelcomeConfigPage() {
       });
       const data = await res.json();
       if (res.ok && data.success) {
-        setSaveStatus({ type: 'success', message: 'Giriş & Çıkış ayarları başarıyla kaydedildi!' });
+        form.markSaved(settings);
+        setSaveStatus({ type: data.warning ? 'warning' : 'success', message: data.warning || 'Giriş ve çıkış ayarları kaydedildi.' });
         notifyModuleStatus('welcome', settings.welcomeEnabled || settings.leaveEnabled);
       } else {
         setSaveStatus({ type: 'error', message: data.error || 'Kayıt sırasında hata oluştu.' });
@@ -316,7 +304,6 @@ export default function WelcomeConfigPage() {
       setSaveStatus({ type: 'error', message: 'Bağlantı hatası: ' + err.message });
     } finally {
       setSaving(false);
-      setTimeout(() => setSaveStatus(null), 4000);
     }
   };
 
@@ -509,7 +496,7 @@ export default function WelcomeConfigPage() {
               return (
                 <span
                   key={pIdx}
-                  className="bg-[#5865F2]/20 text-[#8ea1e1] px-1 py-0.5 rounded font-mono text-[11px]"
+                  className="bg-[#5865F2]/20 text-[#8ea1e1] px-1 py-0.5 rounded font-mono text-[12px]"
                 >
                   {p}
                 </span>
@@ -519,7 +506,7 @@ export default function WelcomeConfigPage() {
               return (
                 <span
                   key={pIdx}
-                  className="bg-[#111113] hover:bg-zinc-700/80 px-1 py-0.5 rounded cursor-pointer transition-colors text-zinc-400 hover:text-zinc-200 text-[11px]"
+                  className="bg-[#111113] hover:bg-zinc-700/80 px-1 py-0.5 rounded cursor-pointer transition-colors text-zinc-400 hover:text-zinc-200 text-[12px]"
                 >
                   {p.slice(2, -2)}
                 </span>
@@ -579,41 +566,22 @@ export default function WelcomeConfigPage() {
             <span className="text-xs font-medium text-zinc-200">
               {isWelcome ? 'Giriş Mesajı' : 'Çıkış Mesajı'}
             </span>
-            <ToggleSwitch
+            <ToggleSwitch label={isWelcome ? 'Giriş Mesajı' : 'Çıkış Mesajı'}
               enabled={isEnabled}
               onClick={() => updateCurrent('Enabled', !isEnabled)}
             />
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={handleSave}
-          disabled={saving || loading}
-          className="px-4 py-2 rounded-xl bg-white hover:bg-zinc-200 text-zinc-950 text-xs font-semibold flex items-center gap-2 transition-colors disabled:opacity-50"
-        >
-          {saving ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
-          <span>{saving ? 'Kaydediliyor...' : 'Değişiklikleri Kaydet'}</span>
-        </button>
       </div>
 
-      {/* Save Status Toast */}
-      {saveStatus && (
-        <div
-          className={`px-4 py-2.5 rounded-xl flex items-center gap-2.5 text-xs font-medium border animate-fadeIn ${
-            saveStatus.type === 'success'
-              ? 'bg-emerald-500/10 border-emerald-500/20 text-emerald-300'
-              : 'bg-rose-500/10 border-rose-500/20 text-rose-300'
-          }`}
-        >
-          {saveStatus.type === 'success' ? (
-            <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-          ) : (
-            <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
-          )}
-          <span>{saveStatus.message}</span>
-        </div>
-      )}
+      <SaveBar
+        dirty={form.dirty}
+        saving={saving}
+        onSave={handleSave}
+        onReset={form.reset}
+        status={saveStatus}
+      />
 
       {loading ? (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start animate-pulse">
@@ -625,7 +593,7 @@ export default function WelcomeConfigPage() {
           {/* LEFT COLUMN: Configuration Studio (7 Cols) */}
           <div className="lg:col-span-7 space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
+              <span className="text-[12px] font-semibold uppercase tracking-wider text-zinc-500">
                 {isWelcome ? 'GİRİŞ MESAJI YAPILANDIRMASI' : 'ÇIKIŞ MESAJI YAPILANDIRMASI'}
               </span>
 
@@ -656,8 +624,8 @@ export default function WelcomeConfigPage() {
                 <div className="space-y-4 animate-fadeIn">
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                     <div>
-                      <label className={LABEL_CLASS}>Hedef Metin Kanalı *</label>
-                      <select
+                      <label htmlFor="welcome-alan-1" className={LABEL_CLASS}>Hedef Metin Kanalı *</label>
+                      <select id="welcome-alan-1"
                         value={currentChannelId}
                         onChange={(e) => updateCurrent('ChannelId', e.target.value)}
                         className={INPUT_CLASS}
@@ -702,8 +670,8 @@ export default function WelcomeConfigPage() {
                   {/* NORMAL FORMAT */}
                   {currentMessageType === 'NORMAL' && (
                     <div>
-                      <label className={LABEL_CLASS}>Normal Mesaj İçeriği</label>
-                      <textarea
+                      <label htmlFor="welcome-alan-2" className={LABEL_CLASS}>Normal Mesaj İçeriği</label>
+                      <textarea id="welcome-alan-2"
                         rows={5}
                         value={currentNormalContent}
                         onChange={(e) => updateCurrent('NormalContent', e.target.value)}
@@ -718,8 +686,8 @@ export default function WelcomeConfigPage() {
                     <div className="space-y-3.5">
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                         <div>
-                          <label className={LABEL_CLASS}>Embed Başlığı</label>
-                          <input
+                          <label htmlFor="welcome-alan-3" className={LABEL_CLASS}>Embed Başlığı</label>
+                          <input id="welcome-alan-3"
                             type="text"
                             value={currentEmbedTitle}
                             onChange={(e) => updateCurrent('EmbedTitle', e.target.value)}
@@ -736,8 +704,8 @@ export default function WelcomeConfigPage() {
                       </div>
 
                       <div>
-                        <label className={LABEL_CLASS}>Embed Açıklaması</label>
-                        <textarea
+                        <label htmlFor="welcome-alan-4" className={LABEL_CLASS}>Embed Açıklaması</label>
+                        <textarea id="welcome-alan-4"
                           rows={4}
                           value={currentEmbedDescription}
                           onChange={(e) => updateCurrent('EmbedDescription', e.target.value)}
@@ -747,8 +715,8 @@ export default function WelcomeConfigPage() {
                       </div>
 
                       <div>
-                        <label className={LABEL_CLASS}>Alt Bilgi (Footer)</label>
-                        <input
+                        <label htmlFor="welcome-alan-5" className={LABEL_CLASS}>Alt Bilgi (Footer)</label>
+                        <input id="welcome-alan-5"
                           type="text"
                           value={currentEmbedFooter}
                           onChange={(e) => updateCurrent('EmbedFooter', e.target.value)}
@@ -764,8 +732,8 @@ export default function WelcomeConfigPage() {
                     <div className="space-y-3.5">
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                         <div>
-                          <label className={LABEL_CLASS}>Container Başlığı</label>
-                          <input
+                          <label htmlFor="welcome-alan-6" className={LABEL_CLASS}>Container Başlığı</label>
+                          <input id="welcome-alan-6"
                             type="text"
                             value={currentContainerTitle}
                             onChange={(e) => updateCurrent('ContainerTitle', e.target.value)}
@@ -790,7 +758,7 @@ export default function WelcomeConfigPage() {
                             <button
                               type="button"
                               onClick={handleInsertSeparator}
-                              className="flex items-center gap-1 px-2 py-1 rounded-lg bg-[#161618] hover:bg-[#1f1f23] border border-white/[0.08] text-zinc-300 text-[11px] font-medium transition-colors"
+                              className="flex items-center gap-1 px-2 py-1 rounded-lg bg-[#161618] hover:bg-[#1f1f23] border border-white/[0.08] text-zinc-300 text-[12px] font-medium transition-colors"
                             >
                               <Plus className="w-3 h-3" />
                               <span>Ayırıcı (---)</span>
@@ -799,7 +767,7 @@ export default function WelcomeConfigPage() {
                             <button
                               type="button"
                               onClick={handleToggleSpoiler}
-                              className="flex items-center gap-1 px-2 py-1 rounded-lg bg-[#161618] hover:bg-[#1f1f23] border border-white/[0.08] text-zinc-300 text-[11px] font-medium transition-colors"
+                              className="flex items-center gap-1 px-2 py-1 rounded-lg bg-[#161618] hover:bg-[#1f1f23] border border-white/[0.08] text-zinc-300 text-[12px] font-medium transition-colors"
                             >
                               <Eye className="w-3 h-3" />
                               <span>Spoiler</span>
@@ -807,7 +775,7 @@ export default function WelcomeConfigPage() {
                           </div>
                         </div>
 
-                        <textarea
+                        <textarea aria-label="Discord.js Components V2 mimarisiyle hazırlanan ContainerBuilder kutusu..."
                           ref={containerTextareaRef}
                           rows={5}
                           value={currentContainerText}
@@ -818,8 +786,8 @@ export default function WelcomeConfigPage() {
                       </div>
 
                       <div>
-                        <label className={LABEL_CLASS}>Alt Metin (Sub-TextDisplay)</label>
-                        <input
+                        <label htmlFor="welcome-alan-7" className={LABEL_CLASS}>Alt Metin (Sub-TextDisplay)</label>
+                        <input id="welcome-alan-7"
                           type="text"
                           value={currentContainerSubText}
                           onChange={(e) => updateCurrent('ContainerSubText', e.target.value)}
@@ -834,7 +802,7 @@ export default function WelcomeConfigPage() {
                   {currentMessageType === 'IMAGE' && (
                     <div className="space-y-4">
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="flex flex-wrap items-center gap-1 bg-[#161618] p-1 rounded-xl border border-white/[0.08] text-[11px] font-medium">
+                        <div className="flex flex-wrap items-center gap-1 bg-[#161618] p-1 rounded-xl border border-white/[0.08] text-[12px] font-medium">
                           {[
                             { id: 'bg', label: 'Arka Plan' },
                             { id: 'avatar', label: 'Avatar (PP)' },
@@ -864,7 +832,7 @@ export default function WelcomeConfigPage() {
                               isWelcome ? DEFAULT_WELCOME_IMAGE_CONFIG : DEFAULT_LEAVE_IMAGE_CONFIG
                             )
                           }
-                          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#161618] hover:bg-[#1f1f23] border border-white/[0.08] text-[11px] text-zinc-300 transition-colors cursor-pointer"
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#161618] hover:bg-[#1f1f23] border border-white/[0.08] text-[12px] text-zinc-300 transition-colors cursor-pointer"
                         >
                           <RotateCcw className="w-3 h-3" />
                           <span>Varsayılana Sıfırla</span>
@@ -887,8 +855,8 @@ export default function WelcomeConfigPage() {
                           </div>
 
                           <div>
-                            <label className={LABEL_CLASS}>Özel Arka Plan Görsel URL (Opsiyonel)</label>
-                            <input
+                            <label htmlFor="welcome-alan-8" className={LABEL_CLASS}>Özel Arka Plan Görsel URL (Opsiyonel)</label>
+                            <input id="welcome-alan-8"
                               type="url"
                               value={currentImageConfig.bgImageUrl || ''}
                               onChange={(e) => updateImageConfig({ bgImageUrl: e.target.value })}
@@ -917,7 +885,7 @@ export default function WelcomeConfigPage() {
                             className="flex items-center justify-between p-2.5 rounded-lg bg-[#111113] border border-white/[0.06] cursor-pointer"
                           >
                             <span className="text-xs text-zinc-200">Dekoratif Kavisli Çizgiler</span>
-                            <ToggleSwitch
+                            <ToggleSwitch label="Dekoratif Kavisli Çizgiler"
                               enabled={Boolean(currentImageConfig.showArcs)}
                               onClick={(e) => {
                                 e.stopPropagation();
@@ -932,7 +900,7 @@ export default function WelcomeConfigPage() {
                         <div className="space-y-3.5 p-3.5 rounded-xl bg-[#161618] border border-white/[0.06]">
                           <div className="flex items-center justify-between">
                             <span className="text-xs font-medium text-zinc-200">Kullanıcı Avatarını Göster</span>
-                            <ToggleSwitch
+                            <ToggleSwitch label="Kullanıcı Avatarını Göster"
                               enabled={Boolean(currentImageConfig.avatar.enabled)}
                               onClick={() =>
                                 updateImageLayer('avatar', { enabled: !currentImageConfig.avatar.enabled })
@@ -983,7 +951,7 @@ export default function WelcomeConfigPage() {
                               className="flex items-center justify-between p-2.5 rounded-lg bg-[#111113] border border-white/[0.06] cursor-pointer"
                             >
                               <span className="text-xs text-zinc-200">Parlama Efekti (Glow)</span>
-                              <ToggleSwitch
+                              <ToggleSwitch label="Parlama Efekti (Glow)"
                                 enabled={Boolean(currentImageConfig.avatar.glow)}
                                 onClick={(e) => {
                                   e.stopPropagation();
@@ -999,7 +967,7 @@ export default function WelcomeConfigPage() {
                         <div className="space-y-3.5 p-3.5 rounded-xl bg-[#161618] border border-white/[0.06]">
                           <div className="flex items-center justify-between">
                             <span className="text-xs font-medium text-zinc-200">Kullanıcı Adını Göster</span>
-                            <ToggleSwitch
+                            <ToggleSwitch label="Kullanıcı Adını Göster"
                               enabled={Boolean(currentImageConfig.username.enabled)}
                               onClick={() =>
                                 updateImageLayer('username', { enabled: !currentImageConfig.username.enabled })
@@ -1031,7 +999,7 @@ export default function WelcomeConfigPage() {
                             />
                             <div>
                               <label className={LABEL_CLASS}>Hizalama</label>
-                              <div className="grid grid-cols-3 gap-1 bg-[#111113] p-1 rounded-xl border border-white/[0.08] text-[11px]">
+                              <div className="grid grid-cols-3 gap-1 bg-[#111113] p-1 rounded-xl border border-white/[0.08] text-[12px]">
                                 {[
                                   { id: 'start', label: 'Sol' },
                                   { id: 'middle', label: 'Orta' },
@@ -1066,7 +1034,7 @@ export default function WelcomeConfigPage() {
                         <div className="space-y-3.5 p-3.5 rounded-xl bg-[#161618] border border-white/[0.06]">
                           <div className="flex items-center justify-between">
                             <span className="text-xs font-medium text-zinc-200">Alt Yazıyı Göster</span>
-                            <ToggleSwitch
+                            <ToggleSwitch label="Alt Yazıyı Göster"
                               enabled={Boolean(currentImageConfig.subtitle.enabled)}
                               onClick={() =>
                                 updateImageLayer('subtitle', { enabled: !currentImageConfig.subtitle.enabled })
@@ -1075,15 +1043,15 @@ export default function WelcomeConfigPage() {
                           </div>
 
                           <div>
-                            <label className={LABEL_CLASS}>Alt Yazı Metni</label>
-                            <input
+                            <label htmlFor="welcome-alan-9" className={LABEL_CLASS}>Alt Yazı Metni</label>
+                            <input id="welcome-alan-9"
                               type="text"
                               value={currentImageConfig.subtitle.text}
                               onChange={(e) => updateImageLayer('subtitle', { text: e.target.value.slice(0, 120) })}
                               placeholder="<kullanıcıadı> sunucuya katıldı!"
                               className={INPUT_CLASS}
                             />
-                            <p className="text-[10px] text-zinc-500 mt-1">
+                            <p className="text-[11px] text-zinc-500 mt-1">
                               Değişkenler: <code className="text-zinc-300">&lt;kullanıcıadı&gt;</code>,{' '}
                               <code className="text-zinc-300">&lt;sunucuadı&gt;</code>,{' '}
                               <code className="text-zinc-300">&lt;üyesayısı&gt;</code>
@@ -1114,7 +1082,7 @@ export default function WelcomeConfigPage() {
                             />
                             <div>
                               <label className={LABEL_CLASS}>Hizalama</label>
-                              <div className="grid grid-cols-3 gap-1 bg-[#111113] p-1 rounded-xl border border-white/[0.08] text-[11px]">
+                              <div className="grid grid-cols-3 gap-1 bg-[#111113] p-1 rounded-xl border border-white/[0.08] text-[12px]">
                                 {[
                                   { id: 'start', label: 'Sol' },
                                   { id: 'middle', label: 'Orta' },
@@ -1149,7 +1117,7 @@ export default function WelcomeConfigPage() {
                         <div className="space-y-3.5 p-3.5 rounded-xl bg-[#161618] border border-white/[0.06]">
                           <div className="flex items-center justify-between">
                             <span className="text-xs font-medium text-zinc-200">Alt Bilgi Satırını Göster</span>
-                            <ToggleSwitch
+                            <ToggleSwitch label="Alt Bilgi Satırını Göster"
                               enabled={Boolean(currentImageConfig.serverInfo.enabled)}
                               onClick={() =>
                                 updateImageLayer('serverInfo', { enabled: !currentImageConfig.serverInfo.enabled })
@@ -1166,8 +1134,8 @@ export default function WelcomeConfigPage() {
                               }
                               className="flex items-center justify-between p-2.5 rounded-lg bg-[#111113] border border-white/[0.06] cursor-pointer"
                             >
-                              <span className="text-[11px] text-zinc-200">Sunucu Adı</span>
-                              <ToggleSwitch
+                              <span className="text-[12px] text-zinc-200">Sunucu Adı</span>
+                              <ToggleSwitch label="Sunucu Adı"
                                 enabled={Boolean(currentImageConfig.serverInfo.showServerName)}
                                 onClick={(e) => {
                                   e.stopPropagation();
@@ -1186,8 +1154,8 @@ export default function WelcomeConfigPage() {
                               }
                               className="flex items-center justify-between p-2.5 rounded-lg bg-[#111113] border border-white/[0.06] cursor-pointer"
                             >
-                              <span className="text-[11px] text-zinc-200">Üye Sayısı</span>
-                              <ToggleSwitch
+                              <span className="text-[12px] text-zinc-200">Üye Sayısı</span>
+                              <ToggleSwitch label="Üye Sayısı"
                                 enabled={Boolean(currentImageConfig.serverInfo.showMemberCount)}
                                 onClick={(e) => {
                                   e.stopPropagation();
@@ -1206,8 +1174,8 @@ export default function WelcomeConfigPage() {
                               }
                               className="flex items-center justify-between p-2.5 rounded-lg bg-[#111113] border border-white/[0.06] cursor-pointer"
                             >
-                              <span className="text-[11px] text-zinc-200">Kapsül Arka Plan</span>
-                              <ToggleSwitch
+                              <span className="text-[12px] text-zinc-200">Kapsül Arka Plan</span>
+                              <ToggleSwitch label="Kapsül Arka Plan"
                                 enabled={Boolean(currentImageConfig.serverInfo.showPill)}
                                 onClick={(e) => {
                                   e.stopPropagation();
@@ -1220,8 +1188,8 @@ export default function WelcomeConfigPage() {
                           </div>
 
                           <div>
-                            <label className={LABEL_CLASS}>Üye Sayısı Etiketi (Örn: Üye veya Kalan Üye)</label>
-                            <input
+                            <label htmlFor="welcome-alan-10" className={LABEL_CLASS}>Üye Sayısı Etiketi (Örn: Üye veya Kalan Üye)</label>
+                            <input id="welcome-alan-10"
                               type="text"
                               value={currentImageConfig.serverInfo.memberLabel}
                               onChange={(e) =>
@@ -1271,24 +1239,24 @@ export default function WelcomeConfigPage() {
               {editorSubTab === 'extras' && (
                 <div className="space-y-4 animate-fadeIn">
                   <div>
-                    <label className={LABEL_CLASS}>
+                    <label htmlFor="welcome-alan-11" className={LABEL_CLASS}>
                       Kutu Dışı Metin & Bildirim Pingi (İsteğe Bağlı)
                     </label>
-                    <input
+                    <input id="welcome-alan-11"
                       type="text"
                       value={currentOutsideText}
                       onChange={(e) => updateCurrent('OutsideText', e.target.value)}
                       placeholder="Örn: <kullanıcıetiket> sunucuya katıldı!"
                       className={INPUT_CLASS}
                     />
-                    <p className="text-[11px] text-zinc-500 mt-1">
+                    <p className="text-[12px] text-zinc-500 mt-1">
                       Kutu/Embed içi etiketler sesli bildirim atmaz; sesli bildirim için buraya{' '}
                       <code className="text-zinc-300 font-mono">&lt;kullanıcıetiket&gt;</code> ekleyebilirsiniz.
                     </p>
                   </div>
 
                   <div>
-                    <span className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500 block mb-1.5">
+                    <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500 block mb-1.5">
                       Kullanılabilir Değişkenler (Tıklayarak Kopyala)
                     </span>
                     <div className="flex flex-wrap gap-1.5">
@@ -1298,7 +1266,7 @@ export default function WelcomeConfigPage() {
                           type="button"
                           onClick={() => copyToClipboard(p.tag)}
                           title={p.label}
-                          className="flex items-center gap-1.5 px-2 py-1 rounded-lg bg-[#161618] hover:bg-[#1f1f23] border border-white/[0.06] hover:border-white/[0.14] text-zinc-300 hover:text-white text-[11px] font-mono transition-colors"
+                          className="flex items-center gap-1.5 px-2 py-1 rounded-lg bg-[#161618] hover:bg-[#1f1f23] border border-white/[0.06] hover:border-white/[0.14] text-zinc-300 hover:text-white text-[12px] font-mono transition-colors"
                         >
                           <span>{p.tag}</span>
                           {copiedTag === p.tag ? (
@@ -1323,11 +1291,11 @@ export default function WelcomeConfigPage() {
                           <div className="text-xs font-medium text-zinc-100">
                             Aksiyon Butonu (ActionRow)
                           </div>
-                          <p className="text-[11px] text-zinc-500 mt-0.5">
+                          <p className="text-[12px] text-zinc-500 mt-0.5">
                             Konteyner altına web bağlantısı veya etkileşim butonu ekleyin
                           </p>
                         </div>
-                        <ToggleSwitch
+                        <ToggleSwitch label="Aksiyon Butonu"
                           enabled={currentHasButton}
                           onClick={(e) => {
                             e.stopPropagation();
@@ -1370,10 +1338,10 @@ export default function WelcomeConfigPage() {
 
                           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                             <div>
-                              <label className="block text-[11px] font-medium text-zinc-400 mb-1">
+                              <label htmlFor="welcome-alan-12" className="block text-[12px] font-medium text-zinc-400 mb-1">
                                 Buton Başlığı
                               </label>
-                              <input
+                              <input id="welcome-alan-12"
                                 type="text"
                                 value={currentButtonText}
                                 onChange={(e) => updateCurrent('ButtonText', e.target.value)}
@@ -1384,10 +1352,10 @@ export default function WelcomeConfigPage() {
 
                             {currentButtonType === 'LINK' ? (
                               <div>
-                                <label className="block text-[11px] font-medium text-zinc-400 mb-1">
+                                <label htmlFor="welcome-alan-13" className="block text-[12px] font-medium text-zinc-400 mb-1">
                                   Buton Linki (URL)
                                 </label>
-                                <input
+                                <input id="welcome-alan-13"
                                   type="text"
                                   value={currentButtonUrl}
                                   onChange={(e) => updateCurrent('ButtonUrl', e.target.value)}
@@ -1397,10 +1365,10 @@ export default function WelcomeConfigPage() {
                               </div>
                             ) : (
                               <div>
-                                <label className="block text-[11px] font-medium text-zinc-400 mb-1">
+                                <label htmlFor="welcome-alan-14" className="block text-[12px] font-medium text-zinc-400 mb-1">
                                   Buton Emojisi
                                 </label>
-                                <input
+                                <input id="welcome-alan-14"
                                   type="text"
                                   value={currentButtonEmoji}
                                   onChange={(e) => updateCurrent('ButtonEmoji', e.target.value)}
@@ -1413,7 +1381,7 @@ export default function WelcomeConfigPage() {
 
                           {currentButtonType === 'ACTION' && (
                             <div>
-                              <label className="block text-[11px] font-medium text-zinc-400 mb-1.5">
+                              <label className="block text-[12px] font-medium text-zinc-400 mb-1.5">
                                 Buton Rengi / Stili
                               </label>
                               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
@@ -1457,10 +1425,10 @@ export default function WelcomeConfigPage() {
           {/* RIGHT COLUMN: Sticky Live Preview (5 Cols, compact height) */}
           <div className="lg:col-span-5 lg:sticky lg:top-5 space-y-2.5">
             <div className="flex items-center justify-between">
-              <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
+              <span className="text-[12px] font-semibold uppercase tracking-wider text-zinc-500">
                 CANLI ÖNİZLEME
               </span>
-              <span className="inline-flex items-center gap-1 text-[11px] font-mono text-zinc-400 bg-[#111113] border border-white/[0.08] px-2 py-0.5 rounded-md">
+              <span className="inline-flex items-center gap-1 text-[12px] font-mono text-zinc-400 bg-[#111113] border border-white/[0.08] px-2 py-0.5 rounded-md">
                 <Hash className="w-3 h-3 text-zinc-500" />
                 {selectedChannel ? selectedChannel.name : 'genel'}
               </span>
@@ -1476,10 +1444,10 @@ export default function WelcomeConfigPage() {
                   </div>
                   <div className="flex items-center gap-1.5">
                     <span className="text-xs font-semibold text-white">Midnight Bot</span>
-                    <span className="px-1.5 py-0.5 rounded bg-[#5865F2] text-white text-[9px] font-bold uppercase tracking-wider">
+                    <span className="px-1.5 py-0.5 rounded bg-[#5865F2] text-white text-[10px] font-bold uppercase tracking-wider">
                       BOT
                     </span>
-                    <span className="text-[10px] text-zinc-500 ml-1">Bugün 20:40</span>
+                    <span className="text-[11px] text-zinc-500 ml-1">Bugün 20:40</span>
                   </div>
                 </div>
 
@@ -1526,7 +1494,7 @@ export default function WelcomeConfigPage() {
                     </div>
 
                     {currentEmbedFooter && (
-                      <div className="pt-2 border-t border-white/[0.06] flex items-center gap-1.5 text-[10px] text-zinc-500">
+                      <div className="pt-2 border-t border-white/[0.06] flex items-center gap-1.5 text-[11px] text-zinc-500">
                         {guild?.icon && (
                           <img
                             src={
@@ -1557,7 +1525,7 @@ export default function WelcomeConfigPage() {
                       className="rounded-xl bg-[#1c1d22] border border-white/[0.08] border-l-4 p-3.5 space-y-2.5"
                       style={{ borderLeftColor: currentEmbedColor || '#5865F2' }}
                     >
-                      <div className="inline-flex items-center px-2 py-0.5 rounded text-[9px] font-semibold tracking-wider bg-white/[0.05] text-zinc-400 border border-white/[0.08] uppercase">
+                      <div className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-semibold tracking-wider bg-white/[0.05] text-zinc-400 border border-white/[0.08] uppercase">
                         COMPONENTS V2 • CONTAINERBUILDER
                       </div>
 
@@ -1572,7 +1540,7 @@ export default function WelcomeConfigPage() {
                       </div>
 
                       {currentContainerSubText && (
-                        <div className="pt-1 text-[10px] text-zinc-500 italic">
+                        <div className="pt-1 text-[11px] text-zinc-500 italic">
                           {parsePreviewText(currentContainerSubText)}
                         </div>
                       )}
@@ -1868,7 +1836,7 @@ export default function WelcomeConfigPage() {
                             </g>
                           </svg>
 
-                          <div className="flex items-center justify-between gap-2 text-[10px] text-zinc-400 bg-[#111113] border border-white/[0.06] rounded-lg px-2.5 py-1.5">
+                          <div className="flex items-center justify-between gap-2 text-[11px] text-zinc-400 bg-[#111113] border border-white/[0.06] rounded-lg px-2.5 py-1.5">
                             <span className="inline-flex items-center gap-1.5">
                               <Move className="w-3 h-3 text-emerald-400" />
                               <span>Öğeleri kart üzerinde sürükleyip piksel piksel taşıyabilirsin</span>
@@ -1909,7 +1877,7 @@ export default function WelcomeConfigPage() {
               </div>
 
               {/* Footer Status Strip */}
-              <div className="pt-2.5 border-t border-white/[0.06] text-[11px] text-zinc-400 flex items-center justify-between flex-wrap gap-2">
+              <div className="pt-2.5 border-t border-white/[0.06] text-[12px] text-zinc-400 flex items-center justify-between flex-wrap gap-2">
                 <span>
                   Mod:{' '}
                   <strong className="text-zinc-200 font-medium">
@@ -1917,7 +1885,7 @@ export default function WelcomeConfigPage() {
                   </strong>
                 </span>
                 <div className="flex items-center gap-2.5">
-                  <span className="font-mono text-[10px] text-zinc-400 bg-[#161618] px-2 py-0.5 rounded border border-white/[0.06]">
+                  <span className="font-mono text-[11px] text-zinc-400 bg-[#161618] px-2 py-0.5 rounded border border-white/[0.06]">
                     {currentMessageType}
                   </span>
                   <span

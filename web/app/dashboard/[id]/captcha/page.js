@@ -4,16 +4,17 @@ import React, { useState, useEffect } from 'react';
 import { useParams } from 'next/navigation';
 import {
   ShieldCheck,
-  Save,
   Send,
-  RefreshCw,
-  CheckCircle2,
-  AlertCircle,
   Loader2,
   Image as ImageIcon,
   Mail,
   Globe,
 } from 'lucide-react';
+import ToggleSwitch from '@/components/dashboard/ToggleSwitch';
+import SaveBar from '@/components/dashboard/SaveBar';
+import { useSettingsForm } from '@/components/dashboard/useSettingsForm';
+import { usePanel } from '@/components/dashboard/PanelProvider';
+import { notifyModuleStatus } from '@/lib/moduleStatus';
 
 const MODES = [
   {
@@ -41,6 +42,7 @@ export default function CaptchaSettingsPage() {
   const guildId = params?.id;
 
   const [loading, setLoading] = useState(true);
+  const { failLoad } = usePanel();
   const [saving, setSaving] = useState(false);
   const [sendingPanel, setSendingPanel] = useState(false);
   const [textChannels, setTextChannels] = useState([]);
@@ -68,27 +70,23 @@ export default function CaptchaSettingsPage() {
     if (!guildId) return;
     setLoading(true);
     fetch(`/api/guilds/${guildId}/captcha`, { cache: 'no-store' })
-      .then((r) => r.json())
+      .then(async (r) => {
+        const d = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(d.error);
+        return d;
+      })
       .then((d) => {
         if (d?.settings) setSettings((prev) => ({ ...prev, ...d.settings }));
         if (Array.isArray(d?.textChannels)) setTextChannels(d.textChannels);
         if (Array.isArray(d?.roles)) setRoles(d.roles);
       })
-      .catch(() => {
-        setStatusMsg({ type: 'error', text: 'Captcha ayarları yüklenemedi.' });
+      .catch((err) => {
+        failLoad(err.message);
       })
       .finally(() => setLoading(false));
   }, [guildId]);
 
-  const emitStatus = (enabled) => {
-    try {
-      window.dispatchEvent(
-        new CustomEvent('midnight-module-status', {
-          detail: { module: 'captcha', enabled: Boolean(enabled) },
-        })
-      );
-    } catch {}
-  };
+  const form = useSettingsForm(settings, setSettings, !loading);
 
   const handleSave = async (action = 'save-settings') => {
     if (action === 'send-panel') setSendingPanel(true);
@@ -107,8 +105,9 @@ export default function CaptchaSettingsPage() {
       }
       if (data.settings) {
         setSettings((prev) => ({ ...prev, ...data.settings }));
-        emitStatus(data.settings.enabled);
+        notifyModuleStatus('captcha', data.settings.enabled);
       }
+      form.markSaved(data.settings ? undefined : settings);
       setStatusMsg({
         type: 'success',
         text:
@@ -141,22 +140,8 @@ export default function CaptchaSettingsPage() {
             <ShieldCheck className="w-3.5 h-3.5 text-zinc-400" />
             <span>Captcha Doğrulama</span>
           </span>
-          <button
-            type="button"
-            role="switch"
-            aria-checked={settings.enabled}
-            onClick={() => setSettings((s) => ({ ...s, enabled: !s.enabled }))}
-            className={`relative inline-flex h-5 w-9 p-0.5 shrink-0 cursor-pointer rounded-full transition-colors duration-200 focus:outline-none ${
-              settings.enabled ? 'bg-white' : 'bg-zinc-700'
-            }`}
-          >
-            <span
-              className={`pointer-events-none inline-block h-4 w-4 transform rounded-full shadow transition duration-200 ${
-                settings.enabled ? 'translate-x-4 bg-zinc-950' : 'translate-x-0 bg-white'
-              }`}
-            />
-          </button>
-          <span className={`text-[11px] font-medium ${settings.enabled ? 'text-emerald-400' : 'text-zinc-500'}`}>
+          <ToggleSwitch label="Captcha Doğrulama" enabled={settings.enabled} onClick={() => setSettings((s) => ({ ...s, enabled: !s.enabled }))} />
+          <span className={`text-[12px] font-medium ${settings.enabled ? 'text-emerald-400' : 'text-zinc-500'}`}>
             {settings.enabled ? 'Aktif' : 'Kapalı'}
           </span>
         </div>
@@ -171,34 +156,16 @@ export default function CaptchaSettingsPage() {
             <Send className="w-3.5 h-3.5" />
             <span>{sendingPanel ? 'Gönderiliyor...' : 'Paneli Kanala Gönder'}</span>
           </button>
-          <button
-            type="button"
-            onClick={() => handleSave('save-settings')}
-            disabled={saving || sendingPanel}
-            className="bg-white hover:bg-zinc-200 text-zinc-950 text-xs font-semibold px-4 py-2 rounded-xl inline-flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
-          >
-            {saving ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
-            <span>{saving ? 'Kaydediliyor...' : 'Değişiklikleri Kaydet'}</span>
-          </button>
         </div>
       </div>
 
-      {statusMsg && (
-        <div
-          className={`px-4 py-2.5 rounded-xl flex items-center gap-2.5 text-xs font-medium border ${
-            statusMsg.type === 'success'
-              ? 'bg-emerald-500/10 border-emerald-500/20 text-emerald-300'
-              : 'bg-rose-500/10 border-rose-500/20 text-rose-300'
-          }`}
-        >
-          {statusMsg.type === 'success' ? (
-            <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-          ) : (
-            <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
-          )}
-          <span>{statusMsg.text}</span>
-        </div>
-      )}
+      <SaveBar
+        dirty={form.dirty}
+        saving={saving}
+        onSave={handleSave}
+        onReset={form.reset}
+        status={statusMsg}
+      />
 
       {/* 3 Mod Seçimi */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
@@ -220,7 +187,7 @@ export default function CaptchaSettingsPage() {
                 <Icon className={`w-4 h-4 ${active ? 'text-white' : 'text-zinc-500'}`} />
                 <span>{m.title}</span>
               </div>
-              <p className="text-[11px] text-zinc-500 leading-relaxed">{m.desc}</p>
+              <p className="text-[12px] text-zinc-500 leading-relaxed">{m.desc}</p>
             </button>
           );
         })}
@@ -234,8 +201,8 @@ export default function CaptchaSettingsPage() {
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="space-y-1.5">
-              <label className="text-xs font-medium text-zinc-300">Doğrulama Kanalı</label>
-              <select
+              <label htmlFor="captcha-alan-1" className="text-xs font-medium text-zinc-300">Doğrulama Kanalı</label>
+              <select id="captcha-alan-1"
                 value={settings.verifyChannelId}
                 onChange={(e) => setSettings((s) => ({ ...s, verifyChannelId: e.target.value }))}
                 className="w-full px-3 py-2.5 rounded-xl bg-[#161618] border border-white/[0.08] text-xs text-zinc-200 focus:outline-none"
@@ -250,8 +217,8 @@ export default function CaptchaSettingsPage() {
             </div>
 
             <div className="space-y-1.5">
-              <label className="text-xs font-medium text-zinc-300">Log Kanalı (Opsiyonel)</label>
-              <select
+              <label htmlFor="captcha-alan-2" className="text-xs font-medium text-zinc-300">Log Kanalı (Opsiyonel)</label>
+              <select id="captcha-alan-2"
                 value={settings.logChannelId}
                 onChange={(e) => setSettings((s) => ({ ...s, logChannelId: e.target.value }))}
                 className="w-full px-3 py-2.5 rounded-xl bg-[#161618] border border-white/[0.08] text-xs text-zinc-200 focus:outline-none"
@@ -266,8 +233,8 @@ export default function CaptchaSettingsPage() {
             </div>
 
             <div className="space-y-1.5">
-              <label className="text-xs font-medium text-zinc-300">Doğrulanınca Verilecek Rol</label>
-              <select
+              <label htmlFor="captcha-alan-3" className="text-xs font-medium text-zinc-300">Doğrulanınca Verilecek Rol</label>
+              <select id="captcha-alan-3"
                 value={settings.verifiedRoleId}
                 onChange={(e) => setSettings((s) => ({ ...s, verifiedRoleId: e.target.value }))}
                 className="w-full px-3 py-2.5 rounded-xl bg-[#161618] border border-white/[0.08] text-xs text-zinc-200 focus:outline-none"
@@ -282,8 +249,8 @@ export default function CaptchaSettingsPage() {
             </div>
 
             <div className="space-y-1.5">
-              <label className="text-xs font-medium text-zinc-300">Kayıtsız/Bekleme Rolü (Opsiyonel)</label>
-              <select
+              <label htmlFor="captcha-alan-4" className="text-xs font-medium text-zinc-300">Kayıtsız/Bekleme Rolü (Opsiyonel)</label>
+              <select id="captcha-alan-4"
                 value={settings.unverifiedRoleId}
                 onChange={(e) => setSettings((s) => ({ ...s, unverifiedRoleId: e.target.value }))}
                 className="w-full px-3 py-2.5 rounded-xl bg-[#161618] border border-white/[0.08] text-xs text-zinc-200 focus:outline-none"
@@ -300,8 +267,8 @@ export default function CaptchaSettingsPage() {
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2 border-t border-white/[0.06]">
             <div className="space-y-1">
-              <label className="text-[11px] text-zinc-400">Süre (sn)</label>
-              <input
+              <label htmlFor="captcha-alan-5" className="text-[12px] text-zinc-400">Süre (sn)</label>
+              <input id="captcha-alan-5"
                 type="number"
                 min={30}
                 max={600}
@@ -314,8 +281,8 @@ export default function CaptchaSettingsPage() {
             </div>
 
             <div className="space-y-1">
-              <label className="text-[11px] text-zinc-400">Deneme Hakkı</label>
-              <input
+              <label htmlFor="captcha-alan-6" className="text-[12px] text-zinc-400">Deneme Hakkı</label>
+              <input id="captcha-alan-6"
                 type="number"
                 min={1}
                 max={10}
@@ -328,8 +295,8 @@ export default function CaptchaSettingsPage() {
             </div>
 
             <div className="space-y-1">
-              <label className="text-[11px] text-zinc-400">Başarı Mesajı Silinme (sn)</label>
-              <input
+              <label htmlFor="captcha-alan-7" className="text-[12px] text-zinc-400">Başarı Mesajı Silinme (sn)</label>
+              <input id="captcha-alan-7"
                 type="number"
                 min={0}
                 max={300}
@@ -345,7 +312,7 @@ export default function CaptchaSettingsPage() {
           <label className="flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl bg-[#161618] border border-white/[0.06] cursor-pointer">
             <div>
               <div className="text-xs font-medium text-zinc-200">Başarısız Olursa Sunucudan At</div>
-              <div className="text-[11px] text-zinc-500">
+              <div className="text-[12px] text-zinc-500">
                 Süre biterse veya hak dolarsa üye sunucudan çıkarılır.
               </div>
             </div>
@@ -364,8 +331,8 @@ export default function CaptchaSettingsPage() {
 
           <div className="space-y-3">
             <div className="space-y-1.5">
-              <label className="text-xs font-medium text-zinc-300">Kart Başlığı</label>
-              <input
+              <label htmlFor="captcha-alan-8" className="text-xs font-medium text-zinc-300">Kart Başlığı</label>
+              <input id="captcha-alan-8"
                 type="text"
                 value={settings.panelTitle}
                 onChange={(e) => setSettings((s) => ({ ...s, panelTitle: e.target.value }))}
@@ -374,8 +341,8 @@ export default function CaptchaSettingsPage() {
             </div>
 
             <div className="space-y-1.5">
-              <label className="text-xs font-medium text-zinc-300">Açıklama</label>
-              <textarea
+              <label htmlFor="captcha-alan-9" className="text-xs font-medium text-zinc-300">Açıklama</label>
+              <textarea id="captcha-alan-9"
                 rows={3}
                 value={settings.panelDescription}
                 onChange={(e) => setSettings((s) => ({ ...s, panelDescription: e.target.value }))}
@@ -384,8 +351,8 @@ export default function CaptchaSettingsPage() {
             </div>
 
             <div className="space-y-1.5">
-              <label className="text-xs font-medium text-zinc-300">Buton Metni</label>
-              <input
+              <label htmlFor="captcha-alan-10" className="text-xs font-medium text-zinc-300">Buton Metni</label>
+              <input id="captcha-alan-10"
                 type="text"
                 value={settings.panelButtonLabel}
                 onChange={(e) => setSettings((s) => ({ ...s, panelButtonLabel: e.target.value }))}

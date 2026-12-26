@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { requireGuildManager, safeErrorResponse } from '@/lib/guildAuth';
+import { loadFailedResponse } from '@/lib/persist';
 
 const BOT_API_URL = process.env.BOT_API_URL || 'http://localhost:4000';
 
@@ -21,19 +22,7 @@ export async function GET(request, { params }) {
     console.warn('[Web API TempVoice GET] Bota ulaşılamadı:', err.message);
   }
 
-  return NextResponse.json({
-    settings: {
-      guildId,
-      enabled: false,
-      creatorChannelId: null,
-      categoryId: null,
-      defaultName: '{user} Odası',
-      defaultUserLimit: 0,
-      panelEnabled: true,
-    },
-    voiceChannels: [],
-    categories: [],
-  });
+  return loadFailedResponse();
 }
 
 export async function POST(request, { params }) {

@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { requireGuildManager, safeErrorResponse } from '@/lib/guildAuth';
+import { loadFailedResponse } from '@/lib/persist';
 import prisma from '@/lib/prisma';
 
 const BOT_API_URL = process.env.BOT_API_URL || 'http://bot:4000';
@@ -29,6 +30,7 @@ export async function GET(request, { params }) {
   // 2. Prisma veya fallbackStore
   try {
     let messages = null;
+    let dbFailed = false;
     try {
       if (prisma.customMessage) {
         messages = await prisma.customMessage.findMany({
@@ -36,12 +38,15 @@ export async function GET(request, { params }) {
           orderBy: { createdAt: 'desc' },
         });
       }
-    } catch (e) {}
+    } catch {
+      dbFailed = true;
+    }
 
     if (!messages && fallbackStore.has(guildId)) {
       messages = fallbackStore.get(guildId);
     }
 
+    if (dbFailed && !fallbackStore.has(guildId)) return loadFailedResponse();
     return NextResponse.json({ messages: messages || [] });
   } catch (err) {
     return safeErrorResponse('Web API Messages GET', err, 'Mesaj verisi getirilemedi.', 500);

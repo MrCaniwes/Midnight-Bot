@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { requireGuildManager, safeErrorResponse } from '@/lib/guildAuth';
+import { persistResponse, loadFailedResponse } from '@/lib/persist';
 import prisma from '@/lib/prisma';
 
 const BOT_API_URL = process.env.BOT_API_URL || 'http://bot:4000';
@@ -84,13 +85,18 @@ export async function GET(request, { params }) {
   // 2. Prisma / Fallback Store
   try {
     let settings = null;
+    let dbFailed = false;
     try {
       settings = await prisma.ticketSettings.findUnique({ where: { id: guildId } });
-    } catch (e) {}
+    } catch (e) {
+      dbFailed = true;
+    }
 
     if (!settings && fallbackStore.has(guildId)) {
       settings = fallbackStore.get(guildId);
     }
+
+    if (!settings && dbFailed) return loadFailedResponse();
 
     if (!settings) {
       settings = defaultSettings(guildId);
@@ -98,7 +104,7 @@ export async function GET(request, { params }) {
 
     return NextResponse.json({ settings });
   } catch (err) {
-    return NextResponse.json({ settings: defaultSettings(guildId) });
+    return safeErrorResponse('Web API GET', err, 'Ayarlar getirilemedi.', 500);
   }
 }
 
@@ -128,7 +134,8 @@ export async function POST(request, { params }) {
       categories: Array.isArray(body.categories) ? body.categories : defaultSettings(guildId).categories,
     };
 
-    fallbackStore.set(guildId, settings);
+    let botSaved = false;
+    let dbSaved = false;
 
     // Prisma'ya yaz
     try {
@@ -137,22 +144,25 @@ export async function POST(request, { params }) {
         create: { ...settings, categories: settings.categories },
         update: { ...settings, categories: settings.categories },
       });
+      dbSaved = true;
     } catch (dbErr) {
       console.warn('[Web API] Prisma ticketSettings kaydetme hatası:', dbErr.message);
     }
 
     // Bot API'ye bildir
     try {
-      await fetch(`${BOT_API_URL}/api/tickets`, {
+      const botRes = await fetch(`${BOT_API_URL}/api/tickets`, {
         method: 'POST',
         headers: { ...auth.headers, 'Content-Type': 'application/json' },
         body: JSON.stringify({ guildId, settings }),
       });
+      botSaved = botRes.ok;
     } catch (botErr) {
       console.warn('[Web API] Bota ayarlar iletilemedi:', botErr.message);
     }
 
-    return NextResponse.json({ success: true, settings });
+    if (botSaved || dbSaved) fallbackStore.set(guildId, settings);
+    return persistResponse({ bot: botSaved, db: dbSaved }, { settings });
   } catch (err) {
     return safeErrorResponse('Web API Tickets POST', err, 'Ticket ayarları kaydedilemedi.', 500);
   }

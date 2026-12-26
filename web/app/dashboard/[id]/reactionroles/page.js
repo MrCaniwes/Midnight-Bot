@@ -13,6 +13,7 @@ import {
   Loader2,
   Hash,
 } from 'lucide-react';
+import { usePanel } from '@/components/dashboard/PanelProvider';
 
 const QUICK_EMOJIS = ['🔥', '🎮', '🎨', '🎵', '💎', '⚡', '🛡️', '👑', '❤️', '🌙'];
 
@@ -31,6 +32,7 @@ const EMPTY_PANEL = {
 };
 
 export default function ReactionRolesPage() {
+  const { toast, confirm, failLoad } = usePanel();
   const params = useParams();
   const guildId = params?.id;
 
@@ -65,6 +67,8 @@ export default function ReactionRolesPage() {
         if (list.length > 0 && !form.id) {
           setForm(list[0]);
         }
+      } else {
+        failLoad();
       }
     } catch {
       setStatusMsg({ type: 'error', text: 'Emoji rol verileri yüklenemedi.' });
@@ -80,7 +84,7 @@ export default function ReactionRolesPage() {
   const emitStatus = (list) => {
     try {
       window.dispatchEvent(
-        new CustomEvent('midnight-module-status', {
+        new CustomEvent('midnight:module-status', {
           detail: { module: 'reactionroles', enabled: list.length > 0 },
         })
       );
@@ -155,7 +159,7 @@ export default function ReactionRolesPage() {
   };
 
   const handleDeletePanel = async (panelId) => {
-    if (!window.confirm('Bu emoji rol panelini silmek istiyor musunuz?')) return;
+    if (!(await confirm({ title: 'Emoji rol paneli silinsin mi?', text: 'Bu işlem geri alınamaz.', confirmLabel: 'Paneli sil', danger: true }))) return;
     try {
       const res = await fetch(
         `/api/guilds/${guildId}/reactionroles?panelId=${encodeURIComponent(panelId)}`,
@@ -169,8 +173,12 @@ export default function ReactionRolesPage() {
           setForm(next[0] || EMPTY_PANEL);
         }
         setStatusMsg({ type: 'success', text: 'Panel silindi.' });
+      } else {
+        toast('Panel silinemedi.');
       }
-    } catch {}
+    } catch {
+      toast('Panel silinemedi.');
+    }
   };
 
   if (loading) {
@@ -265,8 +273,8 @@ export default function ReactionRolesPage() {
         <div className="lg:col-span-7 bg-[#111113] border border-white/[0.08] rounded-2xl p-5 space-y-4">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="space-y-1.5">
-              <label className="text-xs font-medium text-zinc-300">Panel Adı</label>
-              <input
+              <label htmlFor="reactionroles-alan-1" className="text-xs font-medium text-zinc-300">Panel Adı</label>
+              <input id="reactionroles-alan-1"
                 type="text"
                 value={form.name}
                 onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
@@ -275,11 +283,11 @@ export default function ReactionRolesPage() {
             </div>
 
             <div className="space-y-1.5">
-              <label className="text-xs font-medium text-zinc-300 flex items-center gap-1">
+              <label htmlFor="reactionroles-alan-2" className="text-xs font-medium text-zinc-300 flex items-center gap-1">
                 <Hash className="w-3.5 h-3.5 text-zinc-500" />
                 <span>Hedef Metin Kanalı</span>
               </label>
-              <select
+              <select id="reactionroles-alan-2"
                 value={form.channelId}
                 onChange={(e) => setForm((f) => ({ ...f, channelId: e.target.value }))}
                 className="w-full px-3 py-2 rounded-xl bg-[#161618] border border-white/[0.08] text-xs text-zinc-200 focus:outline-none"
@@ -299,7 +307,7 @@ export default function ReactionRolesPage() {
             <label className="flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-[#161618] border border-white/[0.06] cursor-pointer">
               <div>
                 <div className="text-xs font-medium text-zinc-200">Tekil Seçim (Unique)</div>
-                <div className="text-[10px] text-zinc-500">Bu panelden aynı anda en fazla 1 rol</div>
+                <div className="text-[11px] text-zinc-500">Bu panelden aynı anda en fazla 1 rol</div>
               </div>
               <input
                 type="checkbox"
@@ -312,7 +320,7 @@ export default function ReactionRolesPage() {
             <label className="flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-[#161618] border border-white/[0.06] cursor-pointer">
               <div>
                 <div className="text-xs font-medium text-zinc-200">Mevcut Mesaja Bağla</div>
-                <div className="text-[10px] text-zinc-500">Yeni mesaj atmadan var olan mesaja tepki ekle</div>
+                <div className="text-[11px] text-zinc-500">Yeni mesaj atmadan var olan mesaja tepki ekle</div>
               </div>
               <input
                 type="checkbox"
@@ -325,8 +333,8 @@ export default function ReactionRolesPage() {
 
           {form.existingMessage ? (
             <div className="space-y-1.5">
-              <label className="text-xs font-medium text-zinc-300">Mevcut Mesaj ID</label>
-              <input
+              <label htmlFor="reactionroles-alan-3" className="text-xs font-medium text-zinc-300">Mevcut Mesaj ID</label>
+              <input id="reactionroles-alan-3"
                 type="text"
                 placeholder="Örn: 1234567890123456789"
                 value={form.messageId}
@@ -338,8 +346,8 @@ export default function ReactionRolesPage() {
             <div className="space-y-3">
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div className="sm:col-span-2 space-y-1.5">
-                  <label className="text-xs font-medium text-zinc-300">Mesaj Başlığı</label>
-                  <input
+                  <label htmlFor="reactionroles-alan-4" className="text-xs font-medium text-zinc-300">Mesaj Başlığı</label>
+                  <input id="reactionroles-alan-4"
                     type="text"
                     value={form.title}
                     onChange={(e) => setForm((f) => ({ ...f, title: e.target.value }))}
@@ -347,8 +355,8 @@ export default function ReactionRolesPage() {
                   />
                 </div>
                 <div className="space-y-1.5">
-                  <label className="text-xs font-medium text-zinc-300">Vurgu Rengi</label>
-                  <input
+                  <label htmlFor="reactionroles-alan-5" className="text-xs font-medium text-zinc-300">Vurgu Rengi</label>
+                  <input id="reactionroles-alan-5"
                     type="color"
                     value={form.accentColor}
                     onChange={(e) => setForm((f) => ({ ...f, accentColor: e.target.value }))}
@@ -358,8 +366,8 @@ export default function ReactionRolesPage() {
               </div>
 
               <div className="space-y-1.5">
-                <label className="text-xs font-medium text-zinc-300">Açıklama</label>
-                <textarea
+                <label htmlFor="reactionroles-alan-6" className="text-xs font-medium text-zinc-300">Açıklama</label>
+                <textarea id="reactionroles-alan-6"
                   rows={2}
                   value={form.description}
                   onChange={(e) => setForm((f) => ({ ...f, description: e.target.value }))}
@@ -390,14 +398,14 @@ export default function ReactionRolesPage() {
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
-              <input
+              <input aria-label={"Emoji (🔥 veya <:ad:id>)"}
                 type="text"
                 placeholder="Emoji (🔥 veya <:ad:id>)"
                 value={newEmoji}
                 onChange={(e) => setNewEmoji(e.target.value)}
                 className="sm:col-span-3 px-3 py-2 rounded-xl bg-[#161618] border border-white/[0.08] text-xs text-zinc-200 focus:outline-none"
               />
-              <select
+              <select aria-label="Verilecek rol"
                 value={newRoleId}
                 onChange={(e) => setNewRoleId(e.target.value)}
                 className="sm:col-span-4 px-3 py-2 rounded-xl bg-[#161618] border border-white/[0.08] text-xs text-zinc-200 focus:outline-none"
@@ -409,7 +417,7 @@ export default function ReactionRolesPage() {
                   </option>
                 ))}
               </select>
-              <input
+              <input aria-label="Açıklama (opsiyonel)"
                 type="text"
                 placeholder="Açıklama (opsiyonel)"
                 value={newLabel}
@@ -441,7 +449,7 @@ export default function ReactionRolesPage() {
                           @{roleObj?.name || item.roleId}
                         </span>
                         {item.label && (
-                          <span className="text-[11px] text-zinc-500 truncate">({item.label})</span>
+                          <span className="text-[12px] text-zinc-500 truncate">({item.label})</span>
                         )}
                       </div>
                       <button
@@ -462,10 +470,10 @@ export default function ReactionRolesPage() {
         {/* Sağ Canlı Önizleme */}
         <div className="lg:col-span-5 bg-[#111113] border border-white/[0.08] rounded-2xl p-5 space-y-3">
           <div className="flex items-center justify-between">
-            <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
+            <span className="text-[12px] font-semibold uppercase tracking-wider text-zinc-400">
               Canlı Discord Önizlemesi
             </span>
-            <span className="text-[11px] text-zinc-500">
+            <span className="text-[12px] text-zinc-500">
               {form.uniqueMode ? 'Tekil Seçim' : 'Çoklu Seçim'}
             </span>
           </div>
@@ -486,10 +494,10 @@ export default function ReactionRolesPage() {
                     <div key={i} className="flex items-center gap-1.5">
                       <span>{r.emoji}</span>
                       <span className="text-zinc-500">—</span>
-                      <span className="px-1.5 py-0.5 rounded bg-[#5865F2]/20 text-[#8ea1e1] font-mono text-[11px]">
+                      <span className="px-1.5 py-0.5 rounded bg-[#5865F2]/20 text-[#8ea1e1] font-mono text-[12px]">
                         @{rObj?.name || 'Rol'}
                       </span>
-                      {r.label && <span className="text-zinc-400 text-[11px]">({r.label})</span>}
+                      {r.label && <span className="text-zinc-400 text-[12px]">({r.label})</span>}
                     </div>
                   );
                 })}
@@ -505,7 +513,7 @@ export default function ReactionRolesPage() {
                     className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg bg-[#2b2d31] border border-white/[0.08] text-xs text-zinc-200"
                   >
                     <span>{r.emoji}</span>
-                    <span className="font-mono text-[11px] text-zinc-400">1</span>
+                    <span className="font-mono text-[12px] text-zinc-400">1</span>
                   </span>
                 ))}
               </div>

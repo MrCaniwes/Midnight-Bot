@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
 import { requireGuildManager, safeErrorResponse } from '@/lib/guildAuth';
+import { persistResponse, loadFailedResponse } from '@/lib/persist';
 
 const BOT_API_URL = process.env.BOT_API_URL || 'http://bot:4000';
 const fallbackStore =
@@ -29,17 +30,21 @@ export async function GET(request, { params }) {
 
   try {
     let giveaways = [];
+    let dbFailed = false;
     try {
       giveaways = await prisma.giveaway.findMany({
         where: { guildId },
         orderBy: { createdAt: 'desc' },
       });
-    } catch {}
+    } catch {
+      dbFailed = true;
+    }
 
     if (giveaways.length === 0 && fallbackStore.has(guildId)) {
       giveaways = fallbackStore.get(guildId) || [];
     }
 
+    if (dbFailed && !fallbackStore.has(guildId)) return loadFailedResponse();
     return NextResponse.json({ giveaways });
   } catch {
     return NextResponse.json({ giveaways: fallbackStore.get(guildId) || [] });
@@ -91,14 +96,21 @@ export async function DELETE(request, { params }) {
   }
 
   try {
-    await prisma.giveaway.deleteMany({ where: { id, guildId } }).catch(() => {});
+    let botDeleted = false;
+    const dbDeleted = await prisma.giveaway
+      .deleteMany({ where: { id, guildId } })
+      .then(() => true)
+      .catch(() => false);
 
     try {
-      await fetch(`${BOT_API_URL}/api/giveaways?guildId=${encodeURIComponent(guildId)}&id=${encodeURIComponent(id)}`, {
+      const botRes = await fetch(`${BOT_API_URL}/api/giveaways?guildId=${encodeURIComponent(guildId)}&id=${encodeURIComponent(id)}`, {
         method: 'DELETE',
         headers: auth.headers,
       });
+      botDeleted = botRes.ok;
     } catch {}
+
+    if (!botDeleted && !dbDeleted) return persistResponse({ bot: false, db: false });
 
     const list = fallbackStore.get(guildId) || [];
     fallbackStore.set(
@@ -106,7 +118,7 @@ export async function DELETE(request, { params }) {
       list.filter((g) => g.id !== id)
     );
 
-    return NextResponse.json({ success: true });
+    return persistResponse({ bot: botDeleted, db: dbDeleted });
   } catch (err) {
     return safeErrorResponse('Web API Giveaways DELETE', err, 'Çekiliş silinemedi.', 500);
   }

@@ -45,7 +45,7 @@ function AreaChart({ series, dataKey, color, unitLabel, gradientId }) {
 
   return (
     <div className="relative">
-      <div className="flex items-center justify-between text-[11px] text-zinc-400 mb-2 min-h-[18px]">
+      <div className="flex items-center justify-between text-[12px] text-zinc-400 mb-2 min-h-[18px]">
         {hovered ? (
           <div className="flex items-center gap-2">
             <span className="font-mono text-zinc-300">{hovered.item.date}</span>
@@ -56,7 +56,7 @@ function AreaChart({ series, dataKey, color, unitLabel, gradientId }) {
         ) : (
           <span className="text-zinc-500">Detay için grafik üzerinde gezinin</span>
         )}
-        <span className="font-mono text-[10px] text-zinc-500">
+        <span className="font-mono text-[11px] text-zinc-500">
           Zirve: {maxVal.toLocaleString('tr-TR')}
         </span>
       </div>
@@ -168,7 +168,7 @@ function GrowthBarChart({ series }) {
 
   return (
     <div className="space-y-2">
-      <div className="flex items-center justify-between text-[11px] text-zinc-400 min-h-[18px]">
+      <div className="flex items-center justify-between text-[12px] text-zinc-400 min-h-[18px]">
         {hovered ? (
           <div className="flex items-center gap-3">
             <span className="font-mono text-zinc-300">{hovered.date}</span>
@@ -178,7 +178,7 @@ function GrowthBarChart({ series }) {
         ) : (
           <span className="text-zinc-500">Günlük katılan (yeşil) ve ayrılan (kırmızı) üyeler</span>
         )}
-        <span className="font-mono text-[10px] text-zinc-500">Zirve: {maxVal}</span>
+        <span className="font-mono text-[11px] text-zinc-500">Zirve: {maxVal}</span>
       </div>
 
       <div
@@ -211,7 +211,7 @@ function GrowthBarChart({ series }) {
               </div>
               {showLabel && (
                 <span
-                  className={`absolute -bottom-5 text-[9px] font-mono ${
+                  className={`absolute -bottom-5 text-[10px] font-mono ${
                     isHovered ? 'text-zinc-200' : 'text-zinc-500'
                   }`}
                 >
@@ -258,7 +258,7 @@ export default function AnalyticsCharts({ guildId }) {
   return (
     <div className="space-y-2">
       <div className="h-6 px-1 flex flex-wrap items-center justify-between gap-2">
-        <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500 flex items-center gap-1.5">
+        <span className="text-[12px] font-semibold uppercase tracking-wider text-zinc-500 flex items-center gap-1.5">
           <Activity className="w-3.5 h-3.5" />
           <span>Aktivite & Büyüme Analitiği</span>
         </span>
@@ -268,7 +268,7 @@ export default function AnalyticsCharts({ guildId }) {
               key={r.days}
               type="button"
               onClick={() => setDays(r.days)}
-              className={`px-2.5 py-0.5 rounded-md text-[11px] font-medium transition-colors cursor-pointer ${
+              className={`px-2.5 py-0.5 rounded-md text-[12px] font-medium transition-colors cursor-pointer ${
                 days === r.days
                   ? 'bg-white text-zinc-950 font-semibold'
                   : 'text-zinc-400 hover:text-zinc-200'
@@ -284,7 +284,7 @@ export default function AnalyticsCharts({ guildId }) {
         {/* KPI Özet Şeridi */}
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
           <div className="p-3 rounded-xl bg-[#161618] border border-white/[0.06]">
-            <div className="text-[11px] text-zinc-500 flex items-center gap-1.5">
+            <div className="text-[12px] text-zinc-500 flex items-center gap-1.5">
               <MessageSquare className="w-3.5 h-3.5 text-zinc-400" />
               <span>Dönem Mesajı</span>
             </div>
@@ -294,7 +294,7 @@ export default function AnalyticsCharts({ guildId }) {
           </div>
 
           <div className="p-3 rounded-xl bg-[#161618] border border-white/[0.06]">
-            <div className="text-[11px] text-zinc-500 flex items-center gap-1.5">
+            <div className="text-[12px] text-zinc-500 flex items-center gap-1.5">
               <Volume2 className="w-3.5 h-3.5 text-zinc-400" />
               <span>Dönem Ses Süresi</span>
             </div>
@@ -304,7 +304,7 @@ export default function AnalyticsCharts({ guildId }) {
           </div>
 
           <div className="p-3 rounded-xl bg-[#161618] border border-white/[0.06]">
-            <div className="text-[11px] text-zinc-500 flex items-center gap-1.5">
+            <div className="text-[12px] text-zinc-500 flex items-center gap-1.5">
               <UserPlus className="w-3.5 h-3.5 text-emerald-400" />
               <span>Katılan / Ayrılan</span>
             </div>
@@ -316,7 +316,7 @@ export default function AnalyticsCharts({ guildId }) {
           </div>
 
           <div className="p-3 rounded-xl bg-[#161618] border border-white/[0.06]">
-            <div className="text-[11px] text-zinc-500 flex items-center gap-1.5">
+            <div className="text-[12px] text-zinc-500 flex items-center gap-1.5">
               <TrendingUp className="w-3.5 h-3.5 text-zinc-400" />
               <span>Net Büyüme</span>
             </div>
@@ -350,7 +350,7 @@ export default function AnalyticsCharts({ guildId }) {
                   <button
                     type="button"
                     onClick={() => setActivityTab('messages')}
-                    className={`px-2 py-0.5 rounded text-[10px] font-medium cursor-pointer transition-colors ${
+                    className={`px-2 py-0.5 rounded text-[11px] font-medium cursor-pointer transition-colors ${
                       activityTab === 'messages'
                         ? 'bg-white text-zinc-950 font-semibold'
                         : 'text-zinc-400 hover:text-zinc-200'
@@ -361,7 +361,7 @@ export default function AnalyticsCharts({ guildId }) {
                   <button
                     type="button"
                     onClick={() => setActivityTab('voiceMinutes')}
-                    className={`px-2 py-0.5 rounded text-[10px] font-medium cursor-pointer transition-colors ${
+                    className={`px-2 py-0.5 rounded text-[11px] font-medium cursor-pointer transition-colors ${
                       activityTab === 'voiceMinutes'
                         ? 'bg-white text-zinc-950 font-semibold'
                         : 'text-zinc-400 hover:text-zinc-200'
@@ -385,7 +385,7 @@ export default function AnalyticsCharts({ guildId }) {
             <div className="p-4 rounded-xl bg-[#161618] border border-white/[0.06] space-y-3">
               <div className="flex items-center justify-between gap-2">
                 <div className="text-xs font-semibold text-white">Üye Giriş & Çıkış</div>
-                <div className="flex items-center gap-2 text-[10px] text-zinc-400">
+                <div className="flex items-center gap-2 text-[11px] text-zinc-400">
                   <span className="inline-flex items-center gap-1">
                     <span className="w-2 h-2 rounded-full bg-emerald-400" /> Katılan
                   </span>

@@ -16,6 +16,8 @@ import {
   MessageSquare,
   Terminal,
 } from 'lucide-react';
+import ToggleSwitch from '@/components/dashboard/ToggleSwitch';
+import { usePanel } from '@/components/dashboard/PanelProvider';
 
 const MEDIA_TYPES = [
   {
@@ -43,27 +45,8 @@ const INPUT_CLASS =
 
 const LABEL_CLASS = 'block text-xs font-medium text-zinc-300 mb-1.5';
 
-function ToggleSwitch({ enabled, onClick }) {
-  return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={enabled}
-      onClick={onClick}
-      className={`relative inline-flex h-5 w-9 p-0.5 shrink-0 cursor-pointer rounded-full transition-colors duration-200 focus:outline-none ${
-        enabled ? 'bg-emerald-500' : 'bg-zinc-700'
-      }`}
-    >
-      <span
-        className={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow transition duration-200 ${
-          enabled ? 'translate-x-4' : 'translate-x-0'
-        }`}
-      />
-    </button>
-  );
-}
-
 export default function MediaChannelsDashboardPage() {
+  const { toast, confirm, failLoad } = usePanel();
   const params = useParams();
   const guildId = params?.id;
 
@@ -110,6 +93,8 @@ export default function MediaChannelsDashboardPage() {
             }
           }
           if (Array.isArray(data.roles)) setRoles(data.roles);
+        } else {
+          failLoad();
         }
       } catch (err) {
         console.error('Medya kanalları verisi yüklenirken hata:', err);
@@ -154,7 +139,7 @@ export default function MediaChannelsDashboardPage() {
   };
 
   const handleDeleteChannel = async (channelId) => {
-    if (!confirm('Bu kanaldaki medya kısıtlamasını kaldırmak istediğinizden emin misiniz?')) return;
+    if (!(await confirm({ title: 'Medya kısıtlaması kaldırılsın mı?', text: 'Üyeler bu kanala tekrar yalnızca metin de gönderebilir.', confirmLabel: 'Kaldır', danger: true }))) return;
     try {
       const res = await fetch(`/api/guilds/${guildId}/media?channelId=${channelId}`, {
         method: 'DELETE',
@@ -162,9 +147,11 @@ export default function MediaChannelsDashboardPage() {
       if (res.ok) {
         setMediaChannels((prev) => prev.filter((c) => c.channelId !== channelId));
         setSaveStatus({ type: 'success', text: 'Kanal medya kısıtlaması kaldırıldı.' });
+      } else {
+        toast('Medya kısıtlaması kaldırılamadı.');
       }
     } catch (err) {
-      alert('Silinemedi: ' + err.message);
+      toast('Silinemedi: ' + err.message);
     }
   };
 
@@ -234,7 +221,7 @@ export default function MediaChannelsDashboardPage() {
           {/* LEFT COLUMN: Configuration Studio (7 Cols) */}
           <div className="lg:col-span-7 space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
+              <span className="text-[12px] font-semibold uppercase tracking-wider text-zinc-500">
                 MEDYA KANALI YAPILANDIRMASI
               </span>
 
@@ -263,8 +250,8 @@ export default function MediaChannelsDashboardPage() {
               {sectionTab === 'config' ? (
                 <div className="space-y-4 animate-fadeIn">
                   <div>
-                    <label className={LABEL_CLASS}>Hedef Metin Kanalı *</label>
-                    <select
+                    <label htmlFor="media-alan-1" className={LABEL_CLASS}>Hedef Metin Kanalı *</label>
+                    <select id="media-alan-1"
                       value={form.channelId}
                       onChange={(e) => setForm({ ...form, channelId: e.target.value })}
                       className={INPUT_CLASS}
@@ -276,7 +263,7 @@ export default function MediaChannelsDashboardPage() {
                         </option>
                       ))}
                     </select>
-                    <p className="text-[11px] text-zinc-500 mt-1">
+                    <p className="text-[12px] text-zinc-500 mt-1">
                       Kural bu kanala yazılan mesajlara uygulanır (Yöneticiler hariç).
                     </p>
                   </div>
@@ -304,7 +291,7 @@ export default function MediaChannelsDashboardPage() {
                                 {type.label}
                               </span>
                             </div>
-                            <p className="text-[11px] text-zinc-500 leading-snug">{type.desc}</p>
+                            <p className="text-[12px] text-zinc-500 leading-snug">{type.desc}</p>
                           </button>
                         );
                       })}
@@ -322,9 +309,9 @@ export default function MediaChannelsDashboardPage() {
                         <span className="text-xs font-medium text-zinc-100 block">
                           Medya Linklerine İzin Ver
                         </span>
-                        <span className="text-[11px] text-zinc-500">YouTube, TikTok, Tenor GIF vb.</span>
+                        <span className="text-[12px] text-zinc-500">YouTube, TikTok, Tenor GIF vb.</span>
                       </div>
-                      <ToggleSwitch
+                      <ToggleSwitch label="Medya Linklerine İzin Ver"
                         enabled={form.allowLinks}
                         onClick={(e) => {
                           e.stopPropagation();
@@ -341,9 +328,9 @@ export default function MediaChannelsDashboardPage() {
                         <span className="text-xs font-medium text-zinc-100 block">
                           Otomatik Yorum Başlığı
                         </span>
-                        <span className="text-[11px] text-zinc-500">Medya altına Thread açar</span>
+                        <span className="text-[12px] text-zinc-500">Medya altına Thread açar</span>
                       </div>
-                      <ToggleSwitch
+                      <ToggleSwitch label="Otomatik Yorum Başlığı"
                         enabled={form.autoThread}
                         onClick={(e) => {
                           e.stopPropagation();
@@ -355,15 +342,15 @@ export default function MediaChannelsDashboardPage() {
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                     <div>
-                      <label className={LABEL_CLASS}>Otomatik Tepkiler (Reactions)</label>
-                      <input
+                      <label htmlFor="media-alan-2" className={LABEL_CLASS}>Otomatik Tepkiler (Reactions)</label>
+                      <input id="media-alan-2"
                         type="text"
                         value={form.autoReactions}
                         onChange={(e) => setForm({ ...form, autoReactions: e.target.value })}
                         placeholder="Örn: 👍,❤️,🔥"
                         className={INPUT_CLASS}
                       />
-                      <p className="text-[11px] text-zinc-500 mt-1">
+                      <p className="text-[12px] text-zinc-500 mt-1">
                         Geçerli medyaya botun ekleyeceği emojiler (virgülle).
                       </p>
                     </div>
@@ -377,7 +364,7 @@ export default function MediaChannelsDashboardPage() {
                             : `${form.deleteWarningSeconds} Sn`}
                         </span>
                       </div>
-                      <input
+                      <input aria-label="Uyarının silinme süresi (saniye)"
                         type="range"
                         min="0"
                         max="20"
@@ -392,7 +379,7 @@ export default function MediaChannelsDashboardPage() {
 
                   <div className="p-3.5 rounded-xl bg-[#161618] border border-white/[0.06] flex items-start gap-2.5 text-xs">
                     <Terminal className="w-4 h-4 text-zinc-400 shrink-0 mt-0.5" />
-                    <div className="text-[11px] text-zinc-500 leading-relaxed">
+                    <div className="text-[12px] text-zinc-500 leading-relaxed">
                       Discord üzerinden{' '}
                       <code className="text-zinc-300 bg-[#111113] border border-white/[0.06] px-1.5 py-0.5 rounded font-mono">
                         /medya-kanali ekle
@@ -427,11 +414,11 @@ export default function MediaChannelsDashboardPage() {
                                 <span className="text-xs font-semibold text-white truncate">
                                   #{ch?.name || item.channelId}
                                 </span>
-                                <span className="px-2 py-0.5 rounded-md text-[10px] font-medium bg-[#242429] text-zinc-300 border border-white/[0.06]">
+                                <span className="px-2 py-0.5 rounded-md text-[11px] font-medium bg-[#242429] text-zinc-300 border border-white/[0.06]">
                                   {typeObj.label}
                                 </span>
                               </div>
-                              <div className="flex items-center gap-3 text-[11px] text-zinc-500 mt-1">
+                              <div className="flex items-center gap-3 text-[12px] text-zinc-500 mt-1">
                                 <span>Linkler: {item.allowLinks ? 'Açık' : 'Kapalı'}</span>
                                 <span>Thread: {item.autoThread ? 'Açık' : 'Kapalı'}</span>
                                 <span>Tepki: {item.autoReactions || 'Yok'}</span>
@@ -468,10 +455,10 @@ export default function MediaChannelsDashboardPage() {
           {/* RIGHT COLUMN: Sticky Live Preview (5 Cols, compact height) */}
           <div className="lg:col-span-5 lg:sticky lg:top-5 space-y-2.5">
             <div className="flex items-center justify-between">
-              <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
+              <span className="text-[12px] font-semibold uppercase tracking-wider text-zinc-500">
                 CANLI ÖNİZLEME
               </span>
-              <span className="inline-flex items-center gap-1 text-[11px] font-mono text-zinc-400 bg-[#111113] border border-white/[0.08] px-2 py-0.5 rounded-md">
+              <span className="inline-flex items-center gap-1 text-[12px] font-mono text-zinc-400 bg-[#111113] border border-white/[0.08] px-2 py-0.5 rounded-md">
                 <Hash className="w-3 h-3 text-zinc-500" />
                 {selectedChannel ? selectedChannel.name : 'galeri-medya'}
               </span>
@@ -516,7 +503,7 @@ export default function MediaChannelsDashboardPage() {
                     <div className="flex-1 min-w-0 space-y-2">
                       <div className="flex items-center gap-2">
                         <span className="font-semibold text-xs text-white">Ahmet</span>
-                        <span className="text-[10px] text-zinc-500">Bugün 20:30</span>
+                        <span className="text-[11px] text-zinc-500">Bugün 20:30</span>
                       </div>
 
                       <div className="rounded-xl bg-[#1c1d22] border border-white/[0.08] h-28 flex items-center justify-center text-zinc-400 text-xs font-medium gap-2">
@@ -536,7 +523,7 @@ export default function MediaChannelsDashboardPage() {
                                 className="px-2 py-0.5 rounded-md bg-[#1c1d22] border border-white/[0.08] text-xs text-zinc-200 flex items-center gap-1"
                               >
                                 <span>{emoji}</span>
-                                <span className="text-[10px] text-zinc-400 font-mono">1</span>
+                                <span className="text-[11px] text-zinc-400 font-mono">1</span>
                               </span>
                             ))}
                         </div>
@@ -545,10 +532,10 @@ export default function MediaChannelsDashboardPage() {
                       {form.autoThread && (
                         <div className="p-2 rounded-lg bg-[#1c1d22] border border-white/[0.06] flex items-center gap-2 text-xs">
                           <MessageSquare className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
-                          <span className="font-medium text-zinc-200 text-[11px]">
+                          <span className="font-medium text-zinc-200 text-[12px]">
                             💬・Ahmet Paylaşımı
                           </span>
-                          <span className="text-[10px] text-zinc-500 ml-auto">Alt Başlık</span>
+                          <span className="text-[11px] text-zinc-500 ml-auto">Alt Başlık</span>
                         </div>
                       )}
                     </div>
@@ -564,7 +551,7 @@ export default function MediaChannelsDashboardPage() {
                         <p className="text-zinc-400 line-through">
                           selam arkadaşlar bu akşam oyun var mı?
                         </p>
-                        <span className="text-[10px] text-rose-400 font-medium">
+                        <span className="text-[11px] text-rose-400 font-medium">
                           [Bot tarafından silindi]
                         </span>
                       </div>
@@ -576,7 +563,7 @@ export default function MediaChannelsDashboardPage() {
                       </div>
                       <div className="text-xs space-y-1">
                         <span className="font-semibold text-white">Midnight Bot</span>
-                        <p className="text-rose-200 text-[11px] leading-relaxed">
+                        <p className="text-rose-200 text-[12px] leading-relaxed">
                           @Mehmet, bu kanalda sohbet yasaktır! Lütfen yalnızca{' '}
                           <strong className="text-white">
                             {form.allowedType === 'IMAGE_ONLY'
@@ -587,7 +574,7 @@ export default function MediaChannelsDashboardPage() {
                           </strong>{' '}
                           paylaşın.
                         </p>
-                        <span className="text-[10px] text-zinc-500 block">
+                        <span className="text-[11px] text-zinc-500 block">
                           (Bu uyarı {form.deleteWarningSeconds} saniye sonra otomatik silinir)
                         </span>
                       </div>
@@ -597,7 +584,7 @@ export default function MediaChannelsDashboardPage() {
               </div>
 
               {/* Footer Status Strip */}
-              <div className="pt-2.5 border-t border-white/[0.06] text-[11px] text-zinc-400 flex items-center justify-between flex-wrap gap-2">
+              <div className="pt-2.5 border-t border-white/[0.06] text-[12px] text-zinc-400 flex items-center justify-between flex-wrap gap-2">
                 <span>
                   İzin:{' '}
                   <strong className="text-zinc-200 font-medium">
@@ -605,10 +592,10 @@ export default function MediaChannelsDashboardPage() {
                   </strong>
                 </span>
                 <div className="flex items-center gap-2.5">
-                  <span className="font-mono text-[10px] text-zinc-400 bg-[#161618] px-2 py-0.5 rounded border border-white/[0.06]">
+                  <span className="font-mono text-[11px] text-zinc-400 bg-[#161618] px-2 py-0.5 rounded border border-white/[0.06]">
                     Link: {form.allowLinks ? 'Açık' : 'Kapalı'}
                   </span>
-                  <span className="font-mono text-[10px] text-zinc-400 bg-[#161618] px-2 py-0.5 rounded border border-white/[0.06]">
+                  <span className="font-mono text-[11px] text-zinc-400 bg-[#161618] px-2 py-0.5 rounded border border-white/[0.06]">
                     Thread: {form.autoThread ? 'Açık' : 'Kapalı'}
                   </span>
                 </div>

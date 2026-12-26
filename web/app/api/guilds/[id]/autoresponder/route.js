@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { requireGuildManager, safeErrorResponse } from '@/lib/guildAuth';
+import { persistResponse, loadFailedResponse } from '@/lib/persist';
 import prisma from '@/lib/prisma';
 
 const BOT_API_URL = process.env.BOT_API_URL || 'http://bot:4000';
@@ -29,6 +30,7 @@ export async function GET(request, { params }) {
   // 2. Prisma veya fallbackStore
   try {
     let items = null;
+    let dbFailed = false;
     try {
       if (prisma.autoResponder) {
         items = await prisma.autoResponder.findMany({
@@ -36,12 +38,15 @@ export async function GET(request, { params }) {
           orderBy: { createdAt: 'asc' },
         });
       }
-    } catch (e) {}
+    } catch {
+      dbFailed = true;
+    }
 
     if (!items && fallbackStore.has(guildId)) {
       items = fallbackStore.get(guildId);
     }
 
+    if (dbFailed && !fallbackStore.has(guildId)) return loadFailedResponse();
     return NextResponse.json({ items: items || [] });
   } catch (err) {
     return safeErrorResponse('Web API Autoresponder GET', err, 'Oto-Cevaplayıcı verisi getirilemedi.', 500);
@@ -61,9 +66,9 @@ export async function POST(request, { params }) {
       return NextResponse.json({ error: 'items dizisi gerekli' }, { status: 400 });
     }
 
-    fallbackStore.set(guildId, items);
-
     let savedItems = null;
+    let botSaved = false;
+    let dbSaved = false;
     try {
       const botRes = await fetch(`${BOT_API_URL}/api/autoresponder`, {
         method: 'POST',
@@ -71,18 +76,16 @@ export async function POST(request, { params }) {
         body: JSON.stringify({ guildId, items }),
       });
       if (botRes.ok) {
-        const botData = await botRes.json();
-        if (Array.isArray(botData.items)) {
-          savedItems = botData.items;
-          fallbackStore.set(guildId, savedItems);
-        }
+        botSaved = true;
+        const botData = await botRes.json().catch(() => ({}));
+        if (Array.isArray(botData.items)) savedItems = botData.items;
       }
     } catch (botErr) {
       console.warn('[Web API] Bota ayar gönderilemedi:', botErr.message);
     }
 
     // Prisma senkronizasyonu
-    if (!savedItems) {
+    if (!botSaved) {
       try {
         if (prisma.autoResponder) {
           await prisma.autoResponder.deleteMany({ where: { guildId } });
@@ -116,16 +119,15 @@ export async function POST(request, { params }) {
               })),
             });
           }
+          dbSaved = true;
         }
       } catch (dbErr) {
         console.warn('[Web API] Prisma veritabanına kaydedilemedi:', dbErr.message);
       }
     }
 
-    return NextResponse.json({
-      success: true,
-      items: savedItems || items,
-    });
+    if (botSaved || dbSaved) fallbackStore.set(guildId, savedItems || items);
+    return persistResponse({ bot: botSaved, db: dbSaved }, { items: savedItems || items });
   } catch (err) {
     return safeErrorResponse('Web API Autoresponder POST', err, 'Oto-Cevaplayıcı ayarları kaydedilemedi.', 500);
   }

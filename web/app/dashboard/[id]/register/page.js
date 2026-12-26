@@ -5,17 +5,17 @@ import React, { useState, useEffect } from 'react';
 import { useParams } from 'next/navigation';
 import DiscordMarkdown from '@/components/DiscordMarkdown';
 import {
-  Save,
-  CheckCircle2,
-  AlertCircle,
   Hash,
-  RefreshCw,
   Check,
   Copy,
   Info,
   Edit3,
   UserX,
 } from 'lucide-react';
+import ToggleSwitch from '@/components/dashboard/ToggleSwitch';
+import SaveBar from '@/components/dashboard/SaveBar';
+import { useSettingsForm } from '@/components/dashboard/useSettingsForm';
+import { usePanel } from '@/components/dashboard/PanelProvider';
 
 const VARIABLES_LIST = [
   { key: '{kullanıcı}', desc: 'Kullanıcıyı etiketler (@Kullanıcı)' },
@@ -40,38 +40,18 @@ const INPUT_CLASS =
 
 const LABEL_CLASS = 'block text-xs font-medium text-zinc-300 mb-1.5';
 
-function ToggleSwitch({ enabled, onClick }) {
-  return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={enabled}
-      onClick={onClick}
-      className={`relative inline-flex h-5 w-9 p-0.5 shrink-0 cursor-pointer rounded-full transition-colors duration-200 focus:outline-none ${
-        enabled ? 'bg-emerald-500' : 'bg-zinc-700'
-      }`}
-    >
-      <span
-        className={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow transition duration-200 ${
-          enabled ? 'translate-x-4' : 'translate-x-0'
-        }`}
-      />
-    </button>
-  );
-}
-
 function ColorPickerField({ label, value, defaultHex, onChange }) {
   return (
     <div>
       <label className={LABEL_CLASS}>{label}</label>
       <div className="flex items-center gap-2">
-        <input
+        <input aria-label="Renk seç"
           type="color"
           value={value || defaultHex}
           onChange={(e) => onChange(e.target.value)}
           className="w-9 h-9 rounded-lg bg-[#161618] border border-white/[0.08] p-0.5 cursor-pointer shrink-0"
         />
-        <input
+        <input aria-label="Renk kodu (Hex)"
           type="text"
           value={value || defaultHex}
           onChange={(e) => onChange(e.target.value)}
@@ -89,6 +69,7 @@ export default function RegisterSystemPage() {
   const [user, setUser] = useState(null);
   const [guildDetails, setGuildDetails] = useState(null);
   const [loading, setLoading] = useState(true);
+  const { failLoad } = usePanel();
   const [saving, setSaving] = useState(false);
   const [saveStatus, setSaveStatus] = useState(null);
   const [sectionTab, setSectionTab] = useState('general'); // 'general' | 'naming' | 'messages'
@@ -145,9 +126,12 @@ export default function RegisterSystemPage() {
               ...regData.settings,
             }));
           }
+        } else {
+          failLoad();
         }
       } catch (err) {
         console.error('Kayıt ayarları yüklenemedi:', err);
+        failLoad();
       } finally {
         setLoading(false);
       }
@@ -155,6 +139,8 @@ export default function RegisterSystemPage() {
 
     loadData();
   }, [guildId]);
+
+  const form = useSettingsForm(settings, setSettings, !loading);
 
   const handleSave = async () => {
     setSaving(true);
@@ -166,15 +152,15 @@ export default function RegisterSystemPage() {
         body: JSON.stringify({ settings }),
       });
 
-      if (!res.ok) throw new Error('Kaydedilemedi');
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'Kaydedilemedi');
       if (data.settings) {
         setSettings(data.settings);
       }
+      form.markSaved(data.settings ? undefined : settings);
 
-      setSaveStatus({ type: 'success', message: 'Kayıt sistemi ayarları başarıyla kaydedildi!' });
+      setSaveStatus({ type: data.warning ? 'warning' : 'success', message: data.warning || 'Kayıt sistemi ayarları kaydedildi.' });
       notifyModuleStatus('register', settings.enabled);
-      setTimeout(() => setSaveStatus(null), 3500);
     } catch (err) {
       setSaveStatus({ type: 'error', message: err.message || 'Bir hata oluştu.' });
     } finally {
@@ -255,7 +241,7 @@ export default function RegisterSystemPage() {
               }`}
             />
             <span className="text-xs font-medium text-zinc-200">Kayıt Sistemi</span>
-            <ToggleSwitch
+            <ToggleSwitch label="Kayıt Sistemi"
               enabled={settings.enabled}
               onClick={() => updateSetting('enabled', !settings.enabled)}
             />
@@ -263,41 +249,22 @@ export default function RegisterSystemPage() {
 
           <div className="bg-[#111113] border border-white/[0.08] rounded-xl px-3.5 py-2 flex items-center gap-3">
             <span className="text-xs font-medium text-zinc-300">Cinsiyet Modu (Erkek / Kız)</span>
-            <ToggleSwitch
+            <ToggleSwitch label="Cinsiyet Modu (Erkek / Kız)"
               enabled={settings.genderMode}
               onClick={() => updateSetting('genderMode', !settings.genderMode)}
             />
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={handleSave}
-          disabled={saving}
-          className="px-4 py-2 rounded-xl bg-white hover:bg-zinc-200 text-zinc-950 text-xs font-semibold flex items-center gap-2 transition-colors disabled:opacity-50"
-        >
-          {saving ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
-          <span>{saving ? 'Kaydediliyor...' : 'Değişiklikleri Kaydet'}</span>
-        </button>
       </div>
 
-      {/* Toast Alert */}
-      {saveStatus && (
-        <div
-          className={`px-4 py-2.5 rounded-xl flex items-center gap-2.5 text-xs font-medium border animate-fadeIn ${
-            saveStatus.type === 'success'
-              ? 'bg-emerald-500/10 border-emerald-500/20 text-emerald-300'
-              : 'bg-rose-500/10 border-rose-500/20 text-rose-300'
-          }`}
-        >
-          {saveStatus.type === 'success' ? (
-            <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-          ) : (
-            <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
-          )}
-          <span>{saveStatus.message}</span>
-        </div>
-      )}
+      <SaveBar
+        dirty={form.dirty}
+        saving={saving}
+        onSave={handleSave}
+        onReset={form.reset}
+        status={saveStatus}
+      />
 
       {loading ? (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start animate-pulse">
@@ -309,7 +276,7 @@ export default function RegisterSystemPage() {
           {/* LEFT COLUMN: Configuration Studio (7 Cols) */}
           <div className="lg:col-span-7 space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
+              <span className="text-[12px] font-semibold uppercase tracking-wider text-zinc-500">
                 KAYIT YAPILANDIRMASI
               </span>
 
@@ -341,8 +308,8 @@ export default function RegisterSystemPage() {
                 <div className="space-y-4 animate-fadeIn">
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                     <div>
-                      <label className={LABEL_CLASS}>Kayıt Kanalı (#kayıt) *</label>
-                      <select
+                      <label htmlFor="register-alan-1" className={LABEL_CLASS}>Kayıt Kanalı (#kayıt) *</label>
+                      <select id="register-alan-1"
                         value={settings.registerChannelId || ''}
                         onChange={(e) => updateSetting('registerChannelId', e.target.value)}
                         className={INPUT_CLASS}
@@ -354,14 +321,14 @@ export default function RegisterSystemPage() {
                           </option>
                         ))}
                       </select>
-                      <p className="text-[11px] text-zinc-500 mt-1">
+                      <p className="text-[12px] text-zinc-500 mt-1">
                         Butonlu kayıt karşılama mesajı bu kanala gider.
                       </p>
                     </div>
 
                     <div>
-                      <label className={LABEL_CLASS}>Sohbet Duyuru Kanalı (İsteğe Bağlı)</label>
-                      <select
+                      <label htmlFor="register-alan-2" className={LABEL_CLASS}>Sohbet Duyuru Kanalı (İsteğe Bağlı)</label>
+                      <select id="register-alan-2"
                         value={settings.chatChannelId || ''}
                         onChange={(e) => updateSetting('chatChannelId', e.target.value)}
                         className={INPUT_CLASS}
@@ -373,7 +340,7 @@ export default function RegisterSystemPage() {
                           </option>
                         ))}
                       </select>
-                      <p className="text-[11px] text-zinc-500 mt-1">
+                      <p className="text-[12px] text-zinc-500 mt-1">
                         Kayıt sonrası genel &ldquo;Aramıza Katıldı&rdquo; duyurusu buraya gider.
                       </p>
                     </div>
@@ -383,8 +350,8 @@ export default function RegisterSystemPage() {
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                     <div>
-                      <label className={LABEL_CLASS}>Kayıt Yetkilisi Rolü *</label>
-                      <select
+                      <label htmlFor="register-alan-3" className={LABEL_CLASS}>Kayıt Yetkilisi Rolü *</label>
+                      <select id="register-alan-3"
                         value={settings.staffRoleId || ''}
                         onChange={(e) => updateSetting('staffRoleId', e.target.value)}
                         className={INPUT_CLASS}
@@ -396,14 +363,14 @@ export default function RegisterSystemPage() {
                           </option>
                         ))}
                       </select>
-                      <p className="text-[11px] text-zinc-500 mt-1">
+                      <p className="text-[12px] text-zinc-500 mt-1">
                         Yalnızca bu role sahip yetkililer ve yöneticiler butonları kullanabilir.
                       </p>
                     </div>
 
                     <div>
-                      <label className={LABEL_CLASS}>Kayıtsız Üye Rolü *</label>
-                      <select
+                      <label htmlFor="register-alan-4" className={LABEL_CLASS}>Kayıtsız Üye Rolü *</label>
+                      <select id="register-alan-4"
                         value={settings.unregisteredRoleId || ''}
                         onChange={(e) => updateSetting('unregisteredRoleId', e.target.value)}
                         className={INPUT_CLASS}
@@ -415,7 +382,7 @@ export default function RegisterSystemPage() {
                           </option>
                         ))}
                       </select>
-                      <p className="text-[11px] text-zinc-500 mt-1">
+                      <p className="text-[12px] text-zinc-500 mt-1">
                         Girişte otomatik verilir, kayıt tamamlandığında alınır.
                       </p>
                     </div>
@@ -427,8 +394,8 @@ export default function RegisterSystemPage() {
                     {settings.genderMode && (
                       <>
                         <div>
-                          <label className={LABEL_CLASS}>Erkek Rolü *</label>
-                          <select
+                          <label htmlFor="register-alan-5" className={LABEL_CLASS}>Erkek Rolü *</label>
+                          <select id="register-alan-5"
                             value={settings.maleRoleId || ''}
                             onChange={(e) => updateSetting('maleRoleId', e.target.value)}
                             className={INPUT_CLASS}
@@ -443,8 +410,8 @@ export default function RegisterSystemPage() {
                         </div>
 
                         <div>
-                          <label className={LABEL_CLASS}>Kız Rolü *</label>
-                          <select
+                          <label htmlFor="register-alan-6" className={LABEL_CLASS}>Kız Rolü *</label>
+                          <select id="register-alan-6"
                             value={settings.femaleRoleId || ''}
                             onChange={(e) => updateSetting('femaleRoleId', e.target.value)}
                             className={INPUT_CLASS}
@@ -461,11 +428,11 @@ export default function RegisterSystemPage() {
                     )}
 
                     <div className="sm:col-span-2">
-                      <label className={LABEL_CLASS}>
+                      <label htmlFor="register-alan-7" className={LABEL_CLASS}>
                         Genel Kayıtlı Üye Rolü{' '}
                         {settings.genderMode ? '(Erkek/Kız ile birlikte verilir)' : '*'}
                       </label>
-                      <select
+                      <select id="register-alan-7"
                         value={settings.registeredRoleId || ''}
                         onChange={(e) => updateSetting('registeredRoleId', e.target.value)}
                         className={INPUT_CLASS}
@@ -478,7 +445,7 @@ export default function RegisterSystemPage() {
                         ))}
                       </select>
                       {!settings.genderMode && (
-                        <p className="text-[11px] text-zinc-500 mt-1">
+                        <p className="text-[12px] text-zinc-500 mt-1">
                           Cinsiyet modu kapalı olduğu için tekli &ldquo;Kayıt Et&rdquo; butonu bu rolü verir.
                         </p>
                       )}
@@ -499,11 +466,11 @@ export default function RegisterSystemPage() {
                         <div className="text-xs font-medium text-zinc-100">
                           Otomatik İsim Güncelleme
                         </div>
-                        <div className="text-[11px] text-zinc-500 mt-0.5">
+                        <div className="text-[12px] text-zinc-500 mt-0.5">
                           Formdaki isim sunucu takma adı yapılır
                         </div>
                       </div>
-                      <ToggleSwitch
+                      <ToggleSwitch label="Otomatik İsim Güncelleme"
                         enabled={settings.autoRename}
                         onClick={(e) => {
                           e.stopPropagation();
@@ -518,11 +485,11 @@ export default function RegisterSystemPage() {
                     >
                       <div className="pr-3">
                         <div className="text-xs font-medium text-zinc-100">Yaş Girişi Zorunlu</div>
-                        <div className="text-[11px] text-zinc-500 mt-0.5">
+                        <div className="text-[12px] text-zinc-500 mt-0.5">
                           Yetkilinin formda yaş girmesini şart koşar
                         </div>
                       </div>
-                      <ToggleSwitch
+                      <ToggleSwitch label="Yaş Girişi Zorunlu"
                         enabled={settings.ageRequired}
                         onClick={(e) => {
                           e.stopPropagation();
@@ -539,18 +506,18 @@ export default function RegisterSystemPage() {
                       <label className="text-xs font-medium text-zinc-300">
                         İsim Formatı Şablonu
                       </label>
-                      <span className="text-[11px] font-mono text-zinc-400 bg-[#161618] border border-white/[0.06] px-2 py-0.5 rounded-md">
+                      <span className="text-[12px] font-mono text-zinc-400 bg-[#161618] border border-white/[0.06] px-2 py-0.5 rounded-md">
                         Örnek: {liveNicknameExample}
                       </span>
                     </div>
-                    <input
+                    <input aria-label="{isim} | {yaş}"
                       type="text"
                       value={settings.nameFormat || '{isim} | {yaş}'}
                       onChange={(e) => updateSetting('nameFormat', e.target.value)}
                       placeholder="{isim} | {yaş}"
                       className={`${INPUT_CLASS} font-mono`}
                     />
-                    <p className="text-[11px] text-zinc-500 mt-1.5">
+                    <p className="text-[12px] text-zinc-500 mt-1.5">
                       Örnekler: <code className="text-zinc-300">{'{isim} | {yaş}'}</code> (Ahmet | 20) veya yalnızca{' '}
                       <code className="text-zinc-300">{'{isim}'}</code> (Ahmet).
                     </p>
@@ -584,7 +551,7 @@ export default function RegisterSystemPage() {
 
                   {/* Variable Chips */}
                   <div>
-                    <span className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500 block mb-1.5">
+                    <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500 block mb-1.5">
                       Kullanılabilir Değişkenler (Tıklayarak Kopyala)
                     </span>
                     <div className="flex flex-wrap gap-1.5">
@@ -594,7 +561,7 @@ export default function RegisterSystemPage() {
                           type="button"
                           onClick={() => copyVariable(v.key)}
                           title={v.desc}
-                          className="px-2 py-1 rounded-lg bg-[#161618] hover:bg-[#1f1f23] border border-white/[0.06] hover:border-white/[0.14] text-zinc-300 hover:text-white text-[11px] font-mono flex items-center gap-1.5 transition-colors"
+                          className="px-2 py-1 rounded-lg bg-[#161618] hover:bg-[#1f1f23] border border-white/[0.06] hover:border-white/[0.14] text-zinc-300 hover:text-white text-[12px] font-mono flex items-center gap-1.5 transition-colors"
                         >
                           <span>{v.key}</span>
                           {copiedVar === v.key ? (
@@ -613,23 +580,23 @@ export default function RegisterSystemPage() {
                   {customizeTab === 'welcome' && (
                     <div className="space-y-3.5 animate-fadeIn">
                       <div>
-                        <label className={LABEL_CLASS}>Dış Bildirim / Ping Metni</label>
-                        <input
+                        <label htmlFor="register-alan-8" className={LABEL_CLASS}>Dış Bildirim / Ping Metni</label>
+                        <input id="register-alan-8"
                           type="text"
                           value={settings.welcomePingText || ''}
                           onChange={(e) => updateSetting('welcomePingText', e.target.value)}
                           placeholder="{yetkilirol}, {kullanıcı} sunucuya giriş yaptı."
                           className={`${INPUT_CLASS} font-mono`}
                         />
-                        <p className="text-[11px] text-zinc-500 mt-1">
+                        <p className="text-[12px] text-zinc-500 mt-1">
                           Kayıt kanalına mesaj atılırken yetkililere ve kullanıcıya ping gönderir.
                         </p>
                       </div>
 
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                         <div>
-                          <label className={LABEL_CLASS}>Kart Başlığı</label>
-                          <input
+                          <label htmlFor="register-alan-9" className={LABEL_CLASS}>Kart Başlığı</label>
+                          <input id="register-alan-9"
                             type="text"
                             value={settings.welcomeTitle || ''}
                             onChange={(e) => updateSetting('welcomeTitle', e.target.value)}
@@ -639,8 +606,8 @@ export default function RegisterSystemPage() {
                         </div>
 
                         <div>
-                          <label className={LABEL_CLASS}>Üst Küçük Başlık (Author)</label>
-                          <input
+                          <label htmlFor="register-alan-10" className={LABEL_CLASS}>Üst Küçük Başlık (Author)</label>
+                          <input id="register-alan-10"
                             type="text"
                             value={settings.welcomeSubtitle || ''}
                             onChange={(e) => updateSetting('welcomeSubtitle', e.target.value)}
@@ -651,14 +618,14 @@ export default function RegisterSystemPage() {
                       </div>
 
                       <div>
-                        <label className={LABEL_CLASS}>Kart Açıklama Metni</label>
-                        <textarea
+                        <label htmlFor="register-alan-11" className={LABEL_CLASS}>Kart Açıklama Metni</label>
+                        <textarea id="register-alan-11"
                           rows={3}
                           value={settings.welcomeDescription || ''}
                           onChange={(e) => updateSetting('welcomeDescription', e.target.value)}
                           className={`${INPUT_CLASS} font-mono`}
                         />
-                        <p className="text-[11px] text-zinc-500 mt-1">
+                        <p className="text-[12px] text-zinc-500 mt-1">
                           Kullanıcı ID, hesap açılış tarihi ve güvenilirlik durumu otomatik altına eklenir.
                         </p>
                       </div>
@@ -672,8 +639,8 @@ export default function RegisterSystemPage() {
                         />
 
                         <div>
-                          <label className={LABEL_CLASS}>Alt Bilgi (Footer)</label>
-                          <input
+                          <label htmlFor="register-alan-12" className={LABEL_CLASS}>Alt Bilgi (Footer)</label>
+                          <input id="register-alan-12"
                             type="text"
                             value={settings.welcomeFooter || ''}
                             onChange={(e) => updateSetting('welcomeFooter', e.target.value)}
@@ -690,8 +657,8 @@ export default function RegisterSystemPage() {
                     <div className="space-y-3.5 animate-fadeIn">
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                         <div>
-                          <label className={LABEL_CLASS}>Yanıt Kartı Başlığı</label>
-                          <input
+                          <label htmlFor="register-alan-13" className={LABEL_CLASS}>Yanıt Kartı Başlığı</label>
+                          <input id="register-alan-13"
                             type="text"
                             value={settings.successTitle || 'Kayıt Yapıldı!'}
                             onChange={(e) => updateSetting('successTitle', e.target.value)}
@@ -726,8 +693,8 @@ export default function RegisterSystemPage() {
                     <div className="space-y-3.5 animate-fadeIn">
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                         <div>
-                          <label className={LABEL_CLASS}>Sohbet Duyuru Başlığı</label>
-                          <input
+                          <label htmlFor="register-alan-14" className={LABEL_CLASS}>Sohbet Duyuru Başlığı</label>
+                          <input id="register-alan-14"
                             type="text"
                             value={settings.chatWelcomeTitle || 'Kayıt Yapıldı!'}
                             onChange={(e) => updateSetting('chatWelcomeTitle', e.target.value)}
@@ -744,8 +711,8 @@ export default function RegisterSystemPage() {
                       </div>
 
                       <div>
-                        <label className={LABEL_CLASS}>Sohbet Duyuru Metni</label>
-                        <textarea
+                        <label htmlFor="register-alan-15" className={LABEL_CLASS}>Sohbet Duyuru Metni</label>
+                        <textarea id="register-alan-15"
                           rows={3}
                           value={settings.chatWelcomeText || ''}
                           onChange={(e) => updateSetting('chatWelcomeText', e.target.value)}
@@ -754,8 +721,8 @@ export default function RegisterSystemPage() {
                       </div>
 
                       <div>
-                        <label className={LABEL_CLASS}>Alt Bilgi (Footer)</label>
-                        <input
+                        <label htmlFor="register-alan-16" className={LABEL_CLASS}>Alt Bilgi (Footer)</label>
+                        <input id="register-alan-16"
                           type="text"
                           value={settings.chatWelcomeFooter || ''}
                           onChange={(e) => updateSetting('chatWelcomeFooter', e.target.value)}
@@ -773,10 +740,10 @@ export default function RegisterSystemPage() {
           {/* RIGHT COLUMN: Sticky Live Preview (5 Cols, never stretches vertically) */}
           <div className="lg:col-span-5 lg:sticky lg:top-5 space-y-2.5">
             <div className="flex items-center justify-between">
-              <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
+              <span className="text-[12px] font-semibold uppercase tracking-wider text-zinc-500">
                 CANLI ÖNİZLEME
               </span>
-              <span className="inline-flex items-center gap-1 text-[11px] font-mono text-zinc-400 bg-[#111113] border border-white/[0.08] px-2 py-0.5 rounded-md">
+              <span className="inline-flex items-center gap-1 text-[12px] font-mono text-zinc-400 bg-[#111113] border border-white/[0.08] px-2 py-0.5 rounded-md">
                 <Hash className="w-3 h-3 text-zinc-500" />
                 {previewTab === 'chat'
                   ? selectedChatChannel?.name || 'genel-sohbet'
@@ -786,7 +753,7 @@ export default function RegisterSystemPage() {
 
             <div className="rounded-2xl bg-[#111113] border border-white/[0.08] p-4 space-y-3">
               {/* Preview Tab Switcher */}
-              <div className="grid grid-cols-3 gap-1 bg-[#161618] p-1 rounded-xl border border-white/[0.06] text-[11px] font-medium">
+              <div className="grid grid-cols-3 gap-1 bg-[#161618] p-1 rounded-xl border border-white/[0.06] text-[12px] font-medium">
                 {MESSAGE_TABS.map((tab) => (
                   <button
                     key={tab.id}
@@ -812,10 +779,10 @@ export default function RegisterSystemPage() {
                   </div>
                   <div className="flex items-center gap-1.5">
                     <span className="text-xs font-semibold text-white">Midnight Bot</span>
-                    <span className="px-1.5 py-0.5 rounded bg-[#5865F2] text-white text-[9px] font-bold uppercase tracking-wider">
+                    <span className="px-1.5 py-0.5 rounded bg-[#5865F2] text-white text-[10px] font-bold uppercase tracking-wider">
                       BOT
                     </span>
-                    <span className="text-[10px] text-zinc-500 ml-1">Bugün 20:04</span>
+                    <span className="text-[11px] text-zinc-500 ml-1">Bugün 20:04</span>
                   </div>
                 </div>
 
@@ -834,7 +801,7 @@ export default function RegisterSystemPage() {
                         style={{ backgroundColor: settings.welcomeColor || '#3B82F6' }}
                       />
 
-                      <div className="inline-flex items-center px-2 py-0.5 rounded text-[9px] font-semibold tracking-wider bg-white/[0.05] text-zinc-400 border border-white/[0.08] uppercase">
+                      <div className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-semibold tracking-wider bg-white/[0.05] text-zinc-400 border border-white/[0.08] uppercase">
                         COMPONENTS V2 • CONTAINER
                       </div>
 
@@ -845,7 +812,7 @@ export default function RegisterSystemPage() {
                               settings.welcomeTitle || '👋 Yeni Bir Kullanıcı Katıldı, {kullanıcıadı}!'
                             )}
                           </div>
-                          <div className="text-[11px] font-medium text-zinc-400">
+                          <div className="text-[12px] font-medium text-zinc-400">
                             {parsePreviewText(settings.welcomeSubtitle || '{sunucuadı}')}
                           </div>
                           <div className="text-xs text-zinc-300 leading-relaxed pt-1 whitespace-pre-wrap">
@@ -865,22 +832,22 @@ export default function RegisterSystemPage() {
 
                       <div className="border-t border-white/[0.06]" />
 
-                      <div className="space-y-1 text-[11px] text-zinc-300">
+                      <div className="space-y-1 text-[12px] text-zinc-300">
                         <div>
                           • <strong className="text-zinc-200">Kullanıcı ID:</strong>{' '}
-                          <span className="font-mono bg-[#111113] border border-white/[0.06] px-1.5 py-0.5 rounded text-[10px]">
+                          <span className="font-mono bg-[#111113] border border-white/[0.06] px-1.5 py-0.5 rounded text-[11px]">
                             {viewerId}
                           </span>
                         </div>
                         <div>
                           • <strong className="text-zinc-200">Hesap Tarihi:</strong>{' '}
-                          <span className="font-mono bg-[#111113] border border-white/[0.06] px-1.5 py-0.5 rounded text-[10px]">
+                          <span className="font-mono bg-[#111113] border border-white/[0.06] px-1.5 py-0.5 rounded text-[11px]">
                             05 Eylül 2026 18:17
                           </span>
                         </div>
                         <div>
                           • <strong className="text-zinc-200">Güvenilirlik:</strong>{' '}
-                          <span className="font-mono bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 px-1.5 py-0.5 rounded text-[10px]">
+                          <span className="font-mono bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 px-1.5 py-0.5 rounded text-[11px]">
                             Güvenilir
                           </span>
                         </div>
@@ -917,7 +884,7 @@ export default function RegisterSystemPage() {
                         )}
                       </div>
 
-                      <div className="pt-2 border-t border-white/[0.06] text-[10px] text-zinc-500">
+                      <div className="pt-2 border-t border-white/[0.06] text-[11px] text-zinc-500">
                         {parsePreviewText(settings.welcomeFooter || 'Midnight Kayıt Sistemi')}
                       </div>
                     </div>
@@ -927,7 +894,7 @@ export default function RegisterSystemPage() {
                 {/* PREVIEW 2: Kayıt Yanıtı */}
                 {previewTab === 'success' && (
                   <div className="space-y-2 animate-fadeIn">
-                    <div className="text-[11px] text-zinc-500 italic">
+                    <div className="text-[12px] text-zinc-500 italic">
                       ↳ Mesajı görmek için tıkla
                     </div>
 
@@ -937,7 +904,7 @@ export default function RegisterSystemPage() {
                         style={{ backgroundColor: settings.successColor || '#10B981' }}
                       />
 
-                      <div className="inline-flex items-center px-2 py-0.5 rounded text-[9px] font-semibold tracking-wider bg-white/[0.05] text-zinc-400 border border-white/[0.08] uppercase">
+                      <div className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-semibold tracking-wider bg-white/[0.05] text-zinc-400 border border-white/[0.08] uppercase">
                         COMPONENTS V2 • YANIT KARTI
                       </div>
 
@@ -947,34 +914,34 @@ export default function RegisterSystemPage() {
                             {parsePreviewText(settings.successTitle || 'Kayıt Yapıldı!')}
                           </div>
 
-                          <div className="space-y-1 text-[11px] text-zinc-300">
+                          <div className="space-y-1 text-[12px] text-zinc-300">
                             <div>
                               • <strong className="text-zinc-200">Kayıt Edilen:</strong>{' '}
-                              <span className="text-[#8ea1e1] bg-[#5865F2]/15 px-1.5 py-0.5 rounded font-mono text-[10px]">
+                              <span className="text-[#8ea1e1] bg-[#5865F2]/15 px-1.5 py-0.5 rounded font-mono text-[11px]">
                                 @{viewerName}
                               </span>
                             </div>
                             <div>
                               • <strong className="text-zinc-200">Kayıt Eden:</strong>{' '}
-                              <span className="text-[#8ea1e1] bg-[#5865F2]/15 px-1.5 py-0.5 rounded font-mono text-[10px]">
+                              <span className="text-[#8ea1e1] bg-[#5865F2]/15 px-1.5 py-0.5 rounded font-mono text-[11px]">
                                 @{viewerName}
                               </span>
                             </div>
                             <div>
                               • <strong className="text-zinc-200">Verilen Roller:</strong>{' '}
-                              <span className="text-[#8ea1e1] bg-[#5865F2]/15 px-1.5 py-0.5 rounded font-mono text-[10px]">
+                              <span className="text-[#8ea1e1] bg-[#5865F2]/15 px-1.5 py-0.5 rounded font-mono text-[11px]">
                                 @{selectedMaleRole?.name || selectedRegisteredRole?.name || 'Anomali XY'}
                               </span>
                             </div>
                             <div>
                               • <strong className="text-zinc-200">Yeni İsim:</strong>{' '}
-                              <span className="bg-[#111113] border border-white/[0.06] px-1.5 py-0.5 rounded font-mono text-[10px]">
+                              <span className="bg-[#111113] border border-white/[0.06] px-1.5 py-0.5 rounded font-mono text-[11px]">
                                 Alp
                               </span>
                             </div>
                             <div>
                               • <strong className="text-zinc-200">Kayıt Türü:</strong>{' '}
-                              <span className="bg-[#111113] border border-white/[0.06] px-1.5 py-0.5 rounded font-mono text-[10px]">
+                              <span className="bg-[#111113] border border-white/[0.06] px-1.5 py-0.5 rounded font-mono text-[11px]">
                                 {settings.genderMode ? 'Erkek' : 'Normal'}
                               </span>
                             </div>
@@ -1005,7 +972,7 @@ export default function RegisterSystemPage() {
                         </button>
                       </div>
 
-                      <div className="pt-2 border-t border-white/[0.06] text-[10px] text-zinc-500">
+                      <div className="pt-2 border-t border-white/[0.06] text-[11px] text-zinc-500">
                         {viewerName} • Erkek kayıt sayın: 16
                       </div>
                     </div>
@@ -1021,7 +988,7 @@ export default function RegisterSystemPage() {
                         style={{ backgroundColor: settings.chatWelcomeColor || '#8B5CF6' }}
                       />
 
-                      <div className="inline-flex items-center px-2 py-0.5 rounded text-[9px] font-semibold tracking-wider bg-white/[0.05] text-zinc-400 border border-white/[0.08] uppercase">
+                      <div className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-semibold tracking-wider bg-white/[0.05] text-zinc-400 border border-white/[0.08] uppercase">
                         COMPONENTS V2 • DUYURU KARTI
                       </div>
 
@@ -1046,7 +1013,7 @@ export default function RegisterSystemPage() {
                         </div>
                       </div>
 
-                      <div className="pt-2 border-t border-white/[0.06] text-[10px] text-zinc-500">
+                      <div className="pt-2 border-t border-white/[0.06] text-[11px] text-zinc-500">
                         {parsePreviewText(settings.chatWelcomeFooter || 'Midnight Kayıt Sistemi')}
                       </div>
                     </div>
@@ -1055,7 +1022,7 @@ export default function RegisterSystemPage() {
               </div>
 
               {/* Footer Status Strip */}
-              <div className="pt-2.5 border-t border-white/[0.06] text-[11px] text-zinc-400 flex items-center justify-between flex-wrap gap-2">
+              <div className="pt-2.5 border-t border-white/[0.06] text-[12px] text-zinc-400 flex items-center justify-between flex-wrap gap-2">
                 <span>
                   Kayıt Kanalı:{' '}
                   <strong className="text-zinc-200 font-medium">
@@ -1063,7 +1030,7 @@ export default function RegisterSystemPage() {
                   </strong>
                 </span>
                 <div className="flex items-center gap-2.5">
-                  <span className="font-mono text-[10px] text-zinc-400 bg-[#161618] px-2 py-0.5 rounded border border-white/[0.06]">
+                  <span className="font-mono text-[11px] text-zinc-400 bg-[#161618] px-2 py-0.5 rounded border border-white/[0.06]">
                     Components V2
                   </span>
                   <span

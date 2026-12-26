@@ -4,18 +4,19 @@ import { notifyModuleStatus } from '@/lib/moduleStatus';
 import React, { useState, useEffect } from 'react';
 import { useParams } from 'next/navigation';
 import {
-  RefreshCw,
-  CheckCircle2,
-  AlertCircle,
   ShieldAlert,
   Flame,
   Clock,
   MessageSquareWarning,
   EyeOff,
   UserX,
-  Save,
   Hash,
 } from 'lucide-react';
+import ToggleSwitch from '@/components/dashboard/ToggleSwitch';
+import SaveBar from '@/components/dashboard/SaveBar';
+import { useSettingsForm } from '@/components/dashboard/useSettingsForm';
+import { usePanel } from '@/components/dashboard/PanelProvider';
+import IdPicker from '@/components/dashboard/IdPicker';
 
 const INPUT_CLASS =
   'w-full px-3 py-2 rounded-xl bg-[#161618] border border-white/[0.08] focus:border-zinc-500 text-xs text-zinc-100 placeholder-zinc-500 outline-none transition-colors';
@@ -44,34 +45,14 @@ const SIM_TABS = [
   { id: 'limit', label: '🚨 Limit' },
 ];
 
-function ToggleSwitch({ enabled, onClick }) {
-  return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={enabled}
-      onClick={onClick}
-      className={`relative inline-flex h-5 w-9 p-0.5 shrink-0 cursor-pointer rounded-full transition-colors duration-200 focus:outline-none ${
-        enabled ? 'bg-emerald-500' : 'bg-zinc-700'
-      }`}
-    >
-      <span
-        className={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow transition duration-200 ${
-          enabled ? 'translate-x-4' : 'translate-x-0'
-        }`}
-      />
-    </button>
-  );
-}
-
 function ShieldCardHeader({ title, subtitle, enabled, onToggle }) {
   return (
     <div className="flex items-center justify-between gap-3">
       <div>
         <h3 className="text-xs font-semibold text-zinc-100">{title}</h3>
-        <p className="text-[11px] text-zinc-500 mt-0.5">{subtitle}</p>
+        <p className="text-[12px] text-zinc-500 mt-0.5">{subtitle}</p>
       </div>
-      <ToggleSwitch enabled={enabled} onClick={onToggle} />
+      <ToggleSwitch label={title} enabled={enabled} onClick={onToggle} />
     </div>
   );
 }
@@ -82,6 +63,7 @@ export default function AntiRaidGuardPage() {
 
   const [guildDetails, setGuildDetails] = useState(null);
   const [loading, setLoading] = useState(true);
+  const { failLoad } = usePanel();
   const [saving, setSaving] = useState(false);
   const [saveStatus, setSaveStatus] = useState(null);
   const [sectionTab, setSectionTab] = useState('general'); // 'general' | 'raid' | 'chat'
@@ -150,9 +132,12 @@ export default function AntiRaidGuardPage() {
               ...guardData.settings,
             }));
           }
+        } else {
+          failLoad();
         }
       } catch (err) {
         console.error('Guard verisi yüklenirken hata:', err);
+        failLoad();
       } finally {
         setLoading(false);
       }
@@ -160,6 +145,8 @@ export default function AntiRaidGuardPage() {
 
     loadData();
   }, [guildId]);
+
+  const form = useSettingsForm(settings, setSettings, !loading);
 
   const handleSave = async () => {
     setSaving(true);
@@ -173,9 +160,10 @@ export default function AntiRaidGuardPage() {
 
       const data = await res.json();
       if (res.ok && data.success) {
-        setSaveStatus({ type: 'success', text: 'Koruma ayarları başarıyla kaydedildi!' });
+        setSaveStatus({ type: data.warning ? 'warning' : 'success', text: data.warning || 'Koruma ayarları kaydedildi.' });
         notifyModuleStatus('guard', settings.enabled);
         if (data.settings) setSettings(data.settings);
+        form.markSaved(data.settings ? undefined : settings);
       } else {
         setSaveStatus({ type: 'error', text: data.error || 'Kaydetme işlemi başarısız oldu.' });
       }
@@ -183,7 +171,6 @@ export default function AntiRaidGuardPage() {
       setSaveStatus({ type: 'error', text: 'Bağlantı hatası: ' + err.message });
     } finally {
       setSaving(false);
-      setTimeout(() => setSaveStatus(null), 4000);
     }
   };
 
@@ -208,45 +195,26 @@ export default function AntiRaidGuardPage() {
               }`}
             />
             <span className="text-xs font-medium text-zinc-200">Anti-Raid Kalkanı</span>
-            <ToggleSwitch
+            <ToggleSwitch label="Anti-Raid Kalkanı"
               enabled={settings.enabled}
               onClick={() => updateSetting('enabled', !settings.enabled)}
             />
           </div>
 
-          <div className="bg-[#111113] border border-white/[0.08] rounded-xl px-3 py-2 text-[11px] font-mono text-zinc-400">
+          <div className="bg-[#111113] border border-white/[0.08] rounded-xl px-3 py-2 text-[12px] font-mono text-zinc-400">
             <span className="text-zinc-200 font-semibold">{activeShieldCount}</span>/7 kalkan aktif
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={handleSave}
-          disabled={saving || loading}
-          className="px-4 py-2 rounded-xl bg-white hover:bg-zinc-200 text-zinc-950 text-xs font-semibold flex items-center gap-2 transition-colors disabled:opacity-50"
-        >
-          {saving ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
-          <span>{saving ? 'Kaydediliyor...' : 'Değişiklikleri Kaydet'}</span>
-        </button>
       </div>
 
-      {/* Save Status Toast */}
-      {saveStatus && (
-        <div
-          className={`px-4 py-2.5 rounded-xl flex items-center gap-2.5 text-xs font-medium border animate-fadeIn ${
-            saveStatus.type === 'success'
-              ? 'bg-emerald-500/10 border-emerald-500/20 text-emerald-300'
-              : 'bg-rose-500/10 border-rose-500/20 text-rose-300'
-          }`}
-        >
-          {saveStatus.type === 'success' ? (
-            <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-          ) : (
-            <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
-          )}
-          <span>{saveStatus.text}</span>
-        </div>
-      )}
+      <SaveBar
+        dirty={form.dirty}
+        saving={saving}
+        onSave={handleSave}
+        onReset={form.reset}
+        status={saveStatus}
+      />
 
       {loading ? (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start animate-pulse">
@@ -258,7 +226,7 @@ export default function AntiRaidGuardPage() {
           {/* LEFT COLUMN: Configuration Studio (7 Cols) */}
           <div className="lg:col-span-7 space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
+              <span className="text-[12px] font-semibold uppercase tracking-wider text-zinc-500">
                 KORUMA YAPILANDIRMASI
               </span>
 
@@ -290,8 +258,8 @@ export default function AntiRaidGuardPage() {
                 <div className="space-y-4 animate-fadeIn">
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                     <div>
-                      <label className={LABEL_CLASS}>Koruma Log Kanalı</label>
-                      <select
+                      <label htmlFor="guard-alan-1" className={LABEL_CLASS}>Koruma Log Kanalı</label>
+                      <select id="guard-alan-1"
                         value={settings.logChannelId || ''}
                         onChange={(e) => updateSetting('logChannelId', e.target.value)}
                         className={INPUT_CLASS}
@@ -303,14 +271,14 @@ export default function AntiRaidGuardPage() {
                           </option>
                         ))}
                       </select>
-                      <p className="text-[11px] text-zinc-500 mt-1">
+                      <p className="text-[12px] text-zinc-500 mt-1">
                         İhlal ve alarm raporları bu kanala iletilir.
                       </p>
                     </div>
 
                     <div>
-                      <label className={LABEL_CLASS}>Cezalı / Karantina Rolü</label>
-                      <select
+                      <label htmlFor="guard-alan-2" className={LABEL_CLASS}>Cezalı / Karantina Rolü</label>
+                      <select id="guard-alan-2"
                         value={settings.jailRoleId || ''}
                         onChange={(e) => updateSetting('jailRoleId', e.target.value)}
                         className={INPUT_CLASS}
@@ -322,46 +290,38 @@ export default function AntiRaidGuardPage() {
                           </option>
                         ))}
                       </select>
-                      <p className="text-[11px] text-zinc-500 mt-1">
+                      <p className="text-[12px] text-zinc-500 mt-1">
                         Karantinaya alınan üyeye otomatik atanır.
                       </p>
                     </div>
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                    <div>
-                      <label className={LABEL_CLASS}>Muaf Roller (Virgülle ID)</label>
-                      <input
-                        type="text"
-                        placeholder="Örn: 123456789, 987654321"
-                        value={settings.exemptRoleIds || ''}
-                        onChange={(e) => updateSetting('exemptRoleIds', e.target.value)}
-                        className={`${INPUT_CLASS} font-mono`}
-                      />
-                      <p className="text-[11px] text-zinc-500 mt-1">
-                        Filtrelere takılmayacak rol ID&apos;leri.
-                      </p>
-                    </div>
+                    <IdPicker
+                      label="Muaf Roller"
+                      hint="Bu rollerdeki üyeler filtrelere takılmaz."
+                      emptyText="Muaf rol yok"
+                      prefix="@"
+                      options={roles}
+                      value={settings.exemptRoleIds}
+                      onChange={(value) => updateSetting('exemptRoleIds', value)}
+                    />
 
-                    <div>
-                      <label className={LABEL_CLASS}>Muaf Kanallar (Virgülle ID)</label>
-                      <input
-                        type="text"
-                        placeholder="Örn: 123456789, 987654321"
-                        value={settings.exemptChannelIds || ''}
-                        onChange={(e) => updateSetting('exemptChannelIds', e.target.value)}
-                        className={`${INPUT_CLASS} font-mono`}
-                      />
-                      <p className="text-[11px] text-zinc-500 mt-1">
-                        Filtrelerin denetlenmeyeceği kanal ID&apos;leri.
-                      </p>
-                    </div>
+                    <IdPicker
+                      label="Muaf Kanallar"
+                      hint="Bu kanallarda filtreler çalışmaz."
+                      emptyText="Muaf kanal yok"
+                      prefix="#"
+                      options={textChannels}
+                      value={settings.exemptChannelIds}
+                      onChange={(value) => updateSetting('exemptChannelIds', value)}
+                    />
                   </div>
 
                   <div className="border-t border-white/[0.06]" />
 
                   <div>
-                    <span className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500 block mb-2">
+                    <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500 block mb-2">
                       Hızlı Kalkan Durumu (Düzenlemek için tıklayın)
                     </span>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
@@ -377,7 +337,7 @@ export default function AntiRaidGuardPage() {
                           <span className="text-xs font-medium text-zinc-200 truncate">
                             {shield.label}
                           </span>
-                          <ToggleSwitch
+                          <ToggleSwitch label={shield.label}
                             enabled={Boolean(settings[shield.key])}
                             onClick={(e) => {
                               e.stopPropagation();
@@ -411,10 +371,10 @@ export default function AntiRaidGuardPage() {
 
                     <div className="pt-3 border-t border-white/[0.06] grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <div>
-                        <label className="block text-[11px] font-medium text-zinc-400 mb-1">
+                        <label htmlFor="guard-alan-3" className="block text-[12px] font-medium text-zinc-400 mb-1">
                           Tuzak Metin Kanalı
                         </label>
-                        <select
+                        <select id="guard-alan-3"
                           value={settings.honeypotChannelId || ''}
                           onChange={(e) => updateSetting('honeypotChannelId', e.target.value)}
                           className={INNER_INPUT_CLASS}
@@ -429,10 +389,10 @@ export default function AntiRaidGuardPage() {
                       </div>
 
                       <div>
-                        <label className="block text-[11px] font-medium text-zinc-400 mb-1">
+                        <label htmlFor="guard-alan-4" className="block text-[12px] font-medium text-zinc-400 mb-1">
                           Uygulanacak Ceza
                         </label>
-                        <select
+                        <select id="guard-alan-4"
                           value={settings.honeypotAction}
                           onChange={(e) => updateSetting('honeypotAction', e.target.value)}
                           className={INNER_INPUT_CLASS}
@@ -462,10 +422,10 @@ export default function AntiRaidGuardPage() {
 
                     <div className="pt-3 border-t border-white/[0.06] grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <div>
-                        <label className="block text-[11px] font-medium text-zinc-400 mb-1">
+                        <label htmlFor="guard-alan-5" className="block text-[12px] font-medium text-zinc-400 mb-1">
                           Minimum Hesap Yaşı (Gün)
                         </label>
-                        <input
+                        <input id="guard-alan-5"
                           type="number"
                           min="1"
                           max="60"
@@ -478,10 +438,10 @@ export default function AntiRaidGuardPage() {
                       </div>
 
                       <div>
-                        <label className="block text-[11px] font-medium text-zinc-400 mb-1">
+                        <label htmlFor="guard-alan-6" className="block text-[12px] font-medium text-zinc-400 mb-1">
                           Uygulanacak Eylem
                         </label>
-                        <select
+                        <select id="guard-alan-6"
                           value={settings.fakeAccountAction}
                           onChange={(e) => updateSetting('fakeAccountAction', e.target.value)}
                           className={INNER_INPUT_CLASS}
@@ -510,10 +470,10 @@ export default function AntiRaidGuardPage() {
 
                     <div className="pt-3 border-t border-white/[0.06] grid grid-cols-1 sm:grid-cols-3 gap-3">
                       <div>
-                        <label className="block text-[11px] font-medium text-zinc-400 mb-1">
+                        <label htmlFor="guard-alan-7" className="block text-[12px] font-medium text-zinc-400 mb-1">
                           Max Kanal Silme (10dk)
                         </label>
-                        <input
+                        <input id="guard-alan-7"
                           type="number"
                           min="1"
                           max="10"
@@ -526,10 +486,10 @@ export default function AntiRaidGuardPage() {
                       </div>
 
                       <div>
-                        <label className="block text-[11px] font-medium text-zinc-400 mb-1">
+                        <label htmlFor="guard-alan-8" className="block text-[12px] font-medium text-zinc-400 mb-1">
                           Max Rol Silme (10dk)
                         </label>
-                        <input
+                        <input id="guard-alan-8"
                           type="number"
                           min="1"
                           max="10"
@@ -540,10 +500,10 @@ export default function AntiRaidGuardPage() {
                       </div>
 
                       <div>
-                        <label className="block text-[11px] font-medium text-zinc-400 mb-1">
+                        <label htmlFor="guard-alan-9" className="block text-[12px] font-medium text-zinc-400 mb-1">
                           Max Yasaklama (10dk)
                         </label>
-                        <input
+                        <input id="guard-alan-9"
                           type="number"
                           min="1"
                           max="20"
@@ -554,7 +514,7 @@ export default function AntiRaidGuardPage() {
                       </div>
                     </div>
 
-                    <p className="text-[11px] text-zinc-500 leading-relaxed">
+                    <p className="text-[12px] text-zinc-500 leading-relaxed">
                       Eşik aşıldığında yetkilinin tüm yönetici rolleri alınır, karantinaya sevk edilir ve sunucu sahibine alarm gönderilir.
                     </p>
                   </div>
@@ -581,10 +541,10 @@ export default function AntiRaidGuardPage() {
 
                     <div className="pt-3 border-t border-white/[0.06] grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <div>
-                        <label className="block text-[11px] font-medium text-zinc-400 mb-1">
+                        <label htmlFor="guard-alan-10" className="block text-[12px] font-medium text-zinc-400 mb-1">
                           Spam Eşiği (3sn max mesaj)
                         </label>
-                        <input
+                        <input id="guard-alan-10"
                           type="number"
                           min="2"
                           max="20"
@@ -595,10 +555,10 @@ export default function AntiRaidGuardPage() {
                       </div>
 
                       <div>
-                        <label className="block text-[11px] font-medium text-zinc-400 mb-1">
+                        <label htmlFor="guard-alan-11" className="block text-[12px] font-medium text-zinc-400 mb-1">
                           Uygulanacak Ceza
                         </label>
-                        <select
+                        <select id="guard-alan-11"
                           value={settings.spamAction}
                           onChange={(e) => updateSetting('spamAction', e.target.value)}
                           className={INNER_INPUT_CLASS}
@@ -627,10 +587,10 @@ export default function AntiRaidGuardPage() {
                     />
 
                     <div className="pt-3 border-t border-white/[0.06]">
-                      <label className="block text-[11px] font-medium text-zinc-400 mb-1">
+                      <label htmlFor="guard-alan-12" className="block text-[12px] font-medium text-zinc-400 mb-1">
                         Özel Sunucu Kara Listesi (Virgül veya alt alta)
                       </label>
-                      <textarea
+                      <textarea id="guard-alan-12"
                         rows={2}
                         placeholder="Yasaklamak istediğiniz ekstra kelimeleri yazın..."
                         value={settings.customBlacklistWords || ''}
@@ -656,7 +616,7 @@ export default function AntiRaidGuardPage() {
                     />
 
                     <div className="pt-3 border-t border-white/[0.06] space-y-1.5">
-                      <div className="flex items-center justify-between text-[11px]">
+                      <div className="flex items-center justify-between text-[12px]">
                         <span className="text-zinc-400">
                           Maksimum Oran:{' '}
                           <strong className="text-zinc-200 font-mono">%{settings.capsPercentage}</strong>
@@ -669,7 +629,7 @@ export default function AntiRaidGuardPage() {
                             : 'Hassas'}
                         </span>
                       </div>
-                      <input
+                      <input aria-label="Büyük harf oranı (%)"
                         type="range"
                         min="50"
                         max="95"
@@ -700,7 +660,7 @@ export default function AntiRaidGuardPage() {
                         />
                         <div>
                           <div className="text-xs font-medium text-zinc-200">Discord Davetleri</div>
-                          <div className="text-[10px] text-zinc-500">discord.gg bağlantıları</div>
+                          <div className="text-[11px] text-zinc-500">discord.gg bağlantıları</div>
                         </div>
                       </label>
 
@@ -713,7 +673,7 @@ export default function AntiRaidGuardPage() {
                         />
                         <div>
                           <div className="text-xs font-medium text-zinc-200">Tüm Web Linkleri</div>
-                          <div className="text-[10px] text-zinc-500">http:// ve https://</div>
+                          <div className="text-[11px] text-zinc-500">http:// ve https://</div>
                         </div>
                       </label>
                     </div>
@@ -726,10 +686,10 @@ export default function AntiRaidGuardPage() {
           {/* RIGHT COLUMN: Sticky Live Preview (5 Cols, compact height) */}
           <div className="lg:col-span-5 lg:sticky lg:top-5 space-y-2.5">
             <div className="flex items-center justify-between">
-              <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
+              <span className="text-[12px] font-semibold uppercase tracking-wider text-zinc-500">
                 CANLI ÖNİZLEME
               </span>
-              <span className="inline-flex items-center gap-1 text-[11px] font-mono text-zinc-400 bg-[#111113] border border-white/[0.08] px-2 py-0.5 rounded-md">
+              <span className="inline-flex items-center gap-1 text-[12px] font-mono text-zinc-400 bg-[#111113] border border-white/[0.08] px-2 py-0.5 rounded-md">
                 <Hash className="w-3 h-3 text-zinc-500" />
                 {selectedLogChannel ? selectedLogChannel.name : 'koruma-log'}
               </span>
@@ -737,7 +697,7 @@ export default function AntiRaidGuardPage() {
 
             <div className="rounded-2xl bg-[#111113] border border-white/[0.08] p-4 space-y-3">
               {/* 6 Scenario Switcher */}
-              <div className="grid grid-cols-3 gap-1 bg-[#161618] p-1 rounded-xl border border-white/[0.06] text-[11px] font-medium">
+              <div className="grid grid-cols-3 gap-1 bg-[#161618] p-1 rounded-xl border border-white/[0.06] text-[12px] font-medium">
                 {SIM_TABS.map((tab) => (
                   <button
                     key={tab.id}
@@ -762,10 +722,10 @@ export default function AntiRaidGuardPage() {
                   </div>
                   <div className="flex items-center gap-1.5">
                     <span className="text-xs font-semibold text-white">Midnight Bot</span>
-                    <span className="px-1.5 py-0.5 rounded bg-[#5865F2] text-white text-[9px] font-bold uppercase tracking-wider">
+                    <span className="px-1.5 py-0.5 rounded bg-[#5865F2] text-white text-[10px] font-bold uppercase tracking-wider">
                       BOT
                     </span>
-                    <span className="text-[10px] text-zinc-500 ml-1">Bugün 19:42</span>
+                    <span className="text-[11px] text-zinc-500 ml-1">Bugün 19:42</span>
                   </div>
                 </div>
 
@@ -778,7 +738,7 @@ export default function AntiRaidGuardPage() {
                     <p className="text-zinc-300 leading-relaxed">
                       <strong className="text-white">@SaldırganBot#0001</strong> sunucu tuzak kanalına (#yetkili-sohbet) izinsiz mesaj gönderdi ve cezalandırıldı.
                     </p>
-                    <div className="grid grid-cols-2 gap-2 pt-2 border-t border-white/[0.06] text-[11px]">
+                    <div className="grid grid-cols-2 gap-2 pt-2 border-t border-white/[0.06] text-[12px]">
                       <div>
                         <span className="text-zinc-500">Kullanıcı:</span>
                         <div className="text-zinc-200 font-medium">@SaldırganBot</div>
@@ -807,7 +767,7 @@ export default function AntiRaidGuardPage() {
                       <strong className="text-white">@Spammer#1337</strong> kısa süre içinde (3 saniyede{' '}
                       <strong className="text-white">{settings.spamThreshold}+ mesaj</strong>) flood yaptığı için sınırlandırıldı.
                     </p>
-                    <div className="grid grid-cols-2 gap-2 pt-2 border-t border-white/[0.06] text-[11px]">
+                    <div className="grid grid-cols-2 gap-2 pt-2 border-t border-white/[0.06] text-[12px]">
                       <div>
                         <span className="text-zinc-500">Kanal:</span>
                         <div className="text-zinc-200 font-medium">#genel-sohbet</div>
@@ -835,7 +795,7 @@ export default function AntiRaidGuardPage() {
                     <p className="text-zinc-300 leading-relaxed">
                       <strong className="text-white">@Kullanıcı#2024</strong> tarafından gönderilen mesaj akıllı Türkçe küfür/argo filtresine takıldı ve silindi.
                     </p>
-                    <div className="p-2 rounded-lg bg-[#111113] text-[11px] font-mono text-zinc-400 border border-white/[0.06]">
+                    <div className="p-2 rounded-lg bg-[#111113] text-[12px] font-mono text-zinc-400 border border-white/[0.06]">
                       [Uygunsuz içerik sansürlendi ve silindi]
                     </div>
                   </div>
@@ -863,7 +823,7 @@ export default function AntiRaidGuardPage() {
                       <strong className="text-white">@YeniHesap#9999</strong> hesabı henüz 2 günlük (Minimum istenen:{' '}
                       <strong className="text-white">{settings.minAccountAgeDays} gün</strong>).
                     </p>
-                    <div className="pt-2 border-t border-white/[0.06] text-[11px]">
+                    <div className="pt-2 border-t border-white/[0.06] text-[12px]">
                       <span className="text-zinc-500">Uygulanan Eylem:</span>
                       <span className="ml-1.5 font-semibold text-purple-400">
                         {settings.fakeAccountAction === 'KICK'
@@ -883,7 +843,7 @@ export default function AntiRaidGuardPage() {
                     <p className="text-zinc-200 leading-relaxed">
                       Yetkili <strong className="text-white">@HackedAdmin</strong> 10 dakika içinde Kanal Silme limitini ({settings.maxChannelDeletes}/{settings.maxChannelDeletes}) aştı!
                     </p>
-                    <div className="p-2 rounded-lg bg-rose-500/10 border border-rose-500/20 text-[11px] text-rose-300">
+                    <div className="p-2 rounded-lg bg-rose-500/10 border border-rose-500/20 text-[12px] text-rose-300">
                       Yetkilinin tüm Yönetici ve Silme rolleri geri alındı ve Karantinaya sevk edildi.
                     </div>
                   </div>
@@ -891,7 +851,7 @@ export default function AntiRaidGuardPage() {
               </div>
 
               {/* Footer Status Strip */}
-              <div className="pt-2.5 border-t border-white/[0.06] text-[11px] text-zinc-400 flex items-center justify-between flex-wrap gap-2">
+              <div className="pt-2.5 border-t border-white/[0.06] text-[12px] text-zinc-400 flex items-center justify-between flex-wrap gap-2">
                 <span>
                   Aktif Kalkan:{' '}
                   <strong className="text-zinc-200 font-mono">{activeShieldCount}/7</strong>

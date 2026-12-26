@@ -11,7 +11,6 @@ import {
   FileText,
   Layers,
   CheckCircle2,
-  XCircle,
   Plus,
   Trash2,
   Edit3,
@@ -27,8 +26,11 @@ import {
   Info,
   ChevronRight,
 } from 'lucide-react';
+import ToggleSwitch from '@/components/dashboard/ToggleSwitch';
+import { usePanel } from '@/components/dashboard/PanelProvider';
 
 export default function CustomMessageSenderPage() {
+  const { confirm, failLoad } = usePanel();
   const params = useParams();
   const guildId = params?.id;
 
@@ -105,6 +107,8 @@ export default function CustomMessageSenderPage() {
         if (Array.isArray(mData.messages)) {
           setMessages(mData.messages);
         }
+      } else {
+        failLoad();
       }
     } catch (err) {
       console.error('Veri yükleme hatası:', err);
@@ -212,9 +216,13 @@ export default function CustomMessageSenderPage() {
 
   // Delete message from Discord and DB
   const handleDelete = async (msg) => {
-    if (!confirm(`"${msg.name || 'Bu mesajı'}" hem Discord kanalından hem de panelden kalıcı olarak silmek istediğinize emin misiniz?`)) {
-      return;
-    }
+    const ok = await confirm({
+      title: `"${msg.name || 'Bu mesaj'}" silinsin mi?`,
+      text: 'Hem Discord kanalından hem de panelden kalıcı olarak silinir.',
+      confirmLabel: 'Mesajı sil',
+      danger: true,
+    });
+    if (!ok) return;
 
     setActionLoading(true);
     try {
@@ -289,7 +297,7 @@ export default function CustomMessageSenderPage() {
             <Edit3 className="w-3.5 h-3.5" />
             <span>{editTarget ? 'Mesajı Düzenle' : 'Yeni Mesaj'}</span>
             {editTarget && (
-              <span className="px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300 text-[10px] font-medium">
+              <span className="px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300 text-[11px] font-medium">
                 Düzenleme
               </span>
             )}
@@ -306,7 +314,7 @@ export default function CustomMessageSenderPage() {
           >
             <History className="w-3.5 h-3.5" />
             <span>Geçmiş</span>
-            <span className="px-1.5 py-0.5 rounded-full bg-white/[0.06] text-zinc-300 text-[10px] tabular-nums">
+            <span className="px-1.5 py-0.5 rounded-full bg-white/[0.06] text-zinc-300 text-[11px] tabular-nums">
               {messages.length}
             </span>
           </button>
@@ -387,11 +395,11 @@ export default function CustomMessageSenderPage() {
           <div className="lg:col-span-7 flex flex-col">
             <div className="h-7 mb-2 px-1 flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">
-                <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
+                <span className="text-[12px] font-semibold uppercase tracking-wider text-zinc-500">
                   Mesaj Yapılandırması
                 </span>
                 {editTarget && (
-                  <span className="px-2 py-0.5 rounded-full bg-amber-500/10 border border-amber-500/20 text-amber-300 text-[10px] font-mono truncate">
+                  <span className="px-2 py-0.5 rounded-full bg-amber-500/10 border border-amber-500/20 text-amber-300 text-[11px] font-mono truncate">
                     ID: {editTarget.messageId}
                   </span>
                 )}
@@ -402,7 +410,7 @@ export default function CustomMessageSenderPage() {
                 <button
                   type="button"
                   onClick={() => setEditorSubTab('content')}
-                  className={`px-2.5 py-1 rounded-md text-[11px] font-medium transition-colors cursor-pointer ${
+                  className={`px-2.5 py-1 rounded-md text-[12px] font-medium transition-colors cursor-pointer ${
                     editorSubTab === 'content'
                       ? 'bg-white/10 text-white'
                       : 'text-zinc-400 hover:text-zinc-200'
@@ -413,7 +421,7 @@ export default function CustomMessageSenderPage() {
                 <button
                   type="button"
                   onClick={() => setEditorSubTab('extras')}
-                  className={`px-2.5 py-1 rounded-md text-[11px] font-medium transition-colors cursor-pointer flex items-center gap-1.5 ${
+                  className={`px-2.5 py-1 rounded-md text-[12px] font-medium transition-colors cursor-pointer flex items-center gap-1.5 ${
                     editorSubTab === 'extras'
                       ? 'bg-white/10 text-white'
                       : 'text-zinc-400 hover:text-zinc-200'
@@ -432,10 +440,10 @@ export default function CustomMessageSenderPage() {
                 {/* Kompakt Üst Şerit: Tanım + Kanal + Format */}
                 <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
                   <div className="sm:col-span-4">
-                    <label className="block text-[11px] font-medium text-zinc-400 mb-1">
+                    <label htmlFor="messages-alan-1" className="block text-[12px] font-medium text-zinc-400 mb-1">
                       Mesaj Tanımı
                     </label>
-                    <input
+                    <input id="messages-alan-1"
                       type="text"
                       value={formData.name}
                       onChange={(e) => setFormData({ ...formData, name: e.target.value })}
@@ -445,10 +453,10 @@ export default function CustomMessageSenderPage() {
                   </div>
 
                   <div className="sm:col-span-4">
-                    <label className="block text-[11px] font-medium text-zinc-400 mb-1">
+                    <label htmlFor="messages-alan-2" className="block text-[12px] font-medium text-zinc-400 mb-1">
                       Hedef Kanal
                     </label>
-                    <select
+                    <select id="messages-alan-2"
                       value={formData.channelId}
                       onChange={(e) => setFormData({ ...formData, channelId: e.target.value })}
                       disabled={Boolean(editTarget)}
@@ -466,14 +474,14 @@ export default function CustomMessageSenderPage() {
                   </div>
 
                   <div className="sm:col-span-4">
-                    <label className="block text-[11px] font-medium text-zinc-400 mb-1">
+                    <label className="block text-[12px] font-medium text-zinc-400 mb-1">
                       Format
                     </label>
                     <div className="h-[34px] p-0.5 rounded-xl bg-[#161618] border border-white/[0.08] grid grid-cols-3 gap-0.5">
                       <button
                         type="button"
                         onClick={() => setFormData({ ...formData, messageType: 'NORMAL' })}
-                        className={`rounded-lg text-[11px] font-medium transition-colors cursor-pointer ${
+                        className={`rounded-lg text-[12px] font-medium transition-colors cursor-pointer ${
                           formData.messageType === 'NORMAL'
                             ? 'bg-white/10 text-white'
                             : 'text-zinc-400 hover:text-zinc-200'
@@ -484,7 +492,7 @@ export default function CustomMessageSenderPage() {
                       <button
                         type="button"
                         onClick={() => setFormData({ ...formData, messageType: 'EMBED' })}
-                        className={`rounded-lg text-[11px] font-medium transition-colors cursor-pointer ${
+                        className={`rounded-lg text-[12px] font-medium transition-colors cursor-pointer ${
                           formData.messageType === 'EMBED'
                             ? 'bg-white/10 text-white'
                             : 'text-zinc-400 hover:text-zinc-200'
@@ -495,7 +503,7 @@ export default function CustomMessageSenderPage() {
                       <button
                         type="button"
                         onClick={() => setFormData({ ...formData, messageType: 'CONTAINER' })}
-                        className={`rounded-lg text-[11px] font-medium transition-colors cursor-pointer ${
+                        className={`rounded-lg text-[12px] font-medium transition-colors cursor-pointer ${
                           formData.messageType === 'CONTAINER'
                             ? 'bg-white/10 text-white'
                             : 'text-zinc-400 hover:text-zinc-200'
@@ -512,10 +520,10 @@ export default function CustomMessageSenderPage() {
                   <div className="pt-3 border-t border-white/[0.06] space-y-3">
                     {formData.messageType === 'NORMAL' && (
                       <div className="space-y-1.5">
-                        <label className="block text-[11px] font-medium text-zinc-400">
+                        <label htmlFor="messages-alan-3" className="block text-[12px] font-medium text-zinc-400">
                           Düz Metin İçeriği
                         </label>
-                        <textarea
+                        <textarea id="messages-alan-3"
                           rows={7}
                           value={formData.normalContent}
                           onChange={(e) => setFormData({ ...formData, normalContent: e.target.value })}
@@ -529,8 +537,8 @@ export default function CustomMessageSenderPage() {
                       <div className="space-y-3">
                         <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
                           <div className="sm:col-span-8">
-                            <label className="block text-[11px] font-medium text-zinc-400 mb-1">Embed Başlığı</label>
-                            <input
+                            <label htmlFor="messages-alan-4" className="block text-[12px] font-medium text-zinc-400 mb-1">Embed Başlığı</label>
+                            <input id="messages-alan-4"
                               type="text"
                               value={formData.embedTitle}
                               onChange={(e) => setFormData({ ...formData, embedTitle: e.target.value })}
@@ -540,15 +548,15 @@ export default function CustomMessageSenderPage() {
                           </div>
 
                           <div className="sm:col-span-4">
-                            <label className="block text-[11px] font-medium text-zinc-400 mb-1">Renk</label>
+                            <label className="block text-[12px] font-medium text-zinc-400 mb-1">Renk</label>
                             <div className="flex items-center gap-1.5">
-                              <input
+                              <input aria-label="Renk seç"
                                 type="color"
                                 value={formData.embedColor}
                                 onChange={(e) => setFormData({ ...formData, embedColor: e.target.value })}
                                 className="w-8 h-8 rounded-lg bg-transparent border-none cursor-pointer shrink-0"
                               />
-                              <input
+                              <input aria-label="Renk kodu (Hex)"
                                 type="text"
                                 value={formData.embedColor}
                                 onChange={(e) => setFormData({ ...formData, embedColor: e.target.value })}
@@ -559,8 +567,8 @@ export default function CustomMessageSenderPage() {
                         </div>
 
                         <div>
-                          <label className="block text-[11px] font-medium text-zinc-400 mb-1">Açıklama / İçerik</label>
-                          <textarea
+                          <label htmlFor="messages-alan-5" className="block text-[12px] font-medium text-zinc-400 mb-1">Açıklama / İçerik</label>
+                          <textarea id="messages-alan-5"
                             rows={5}
                             value={formData.embedDescription}
                             onChange={(e) => setFormData({ ...formData, embedDescription: e.target.value })}
@@ -570,8 +578,8 @@ export default function CustomMessageSenderPage() {
                         </div>
 
                         <div>
-                          <label className="block text-[11px] font-medium text-zinc-400 mb-1">Alt Bilgi (Footer)</label>
-                          <input
+                          <label htmlFor="messages-alan-6" className="block text-[12px] font-medium text-zinc-400 mb-1">Alt Bilgi (Footer)</label>
+                          <input id="messages-alan-6"
                             type="text"
                             value={formData.embedFooter}
                             onChange={(e) => setFormData({ ...formData, embedFooter: e.target.value })}
@@ -586,8 +594,8 @@ export default function CustomMessageSenderPage() {
                       <div className="space-y-3">
                         <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
                           <div className="sm:col-span-7">
-                            <label className="block text-[11px] font-medium text-zinc-400 mb-1">Container Başlığı</label>
-                            <input
+                            <label htmlFor="messages-alan-7" className="block text-[12px] font-medium text-zinc-400 mb-1">Container Başlığı</label>
+                            <input id="messages-alan-7"
                               type="text"
                               value={formData.containerTitle}
                               onChange={(e) => setFormData({ ...formData, containerTitle: e.target.value })}
@@ -597,23 +605,23 @@ export default function CustomMessageSenderPage() {
                           </div>
 
                           <div className="sm:col-span-5">
-                            <label className="block text-[11px] font-medium text-zinc-400 mb-1">Vurgu Rengi</label>
+                            <label className="block text-[12px] font-medium text-zinc-400 mb-1">Vurgu Rengi</label>
                             <div className="flex items-center gap-1.5">
-                              <input
+                              <input aria-label="Renk seç"
                                 type="color"
                                 value={formData.containerColor}
                                 onChange={(e) => setFormData({ ...formData, containerColor: e.target.value })}
                                 className="w-7 h-8 rounded-lg bg-transparent border-none cursor-pointer shrink-0"
                               />
-                              <input
+                              <input aria-label="Renk kodu (Hex)"
                                 type="text"
                                 value={formData.containerColor}
                                 onChange={(e) => setFormData({ ...formData, containerColor: e.target.value })}
-                                className="w-20 px-2 py-2 rounded-xl bg-[#161618] border border-white/[0.08] text-[11px] text-white font-mono outline-none"
+                                className="w-20 px-2 py-2 rounded-xl bg-[#161618] border border-white/[0.08] text-[12px] text-white font-mono outline-none"
                               />
                               <div className="flex items-center gap-1">
                                 {colorPresets.slice(0, 4).map((c) => (
-                                  <button
+                                  <button aria-label={`Renk ${c}`}
                                     key={c}
                                     type="button"
                                     onClick={() => setFormData({ ...formData, containerColor: c })}
@@ -632,16 +640,16 @@ export default function CustomMessageSenderPage() {
 
                         <div>
                           <div className="flex items-center justify-between mb-1">
-                            <label className="text-[11px] font-medium text-zinc-400">Ana Metin (Gövde)</label>
+                            <label className="text-[12px] font-medium text-zinc-400">Ana Metin (Gövde)</label>
                             <button
                               type="button"
                               onClick={insertContainerDivider}
-                              className="px-2 py-0.5 rounded-md bg-[#18181b] hover:bg-[#222226] border border-white/[0.08] text-zinc-300 text-[10px] font-medium transition-colors cursor-pointer"
+                              className="px-2 py-0.5 rounded-md bg-[#18181b] hover:bg-[#222226] border border-white/[0.08] text-zinc-300 text-[11px] font-medium transition-colors cursor-pointer"
                             >
                               + Ayırıcı (---)
                             </button>
                           </div>
-                          <textarea
+                          <textarea aria-label="Mesaj metnini yazın... Boş satıra --- koyarak bölücü çizgi ekleyebilirsiniz."
                             ref={containerTextareaRef}
                             rows={5}
                             value={formData.containerText}
@@ -652,8 +660,8 @@ export default function CustomMessageSenderPage() {
                         </div>
 
                         <div>
-                          <label className="block text-[11px] font-medium text-zinc-400 mb-1">Alt Bilgi (Footer)</label>
-                          <input
+                          <label htmlFor="messages-alan-8" className="block text-[12px] font-medium text-zinc-400 mb-1">Alt Bilgi (Footer)</label>
+                          <input id="messages-alan-8"
                             type="text"
                             value={formData.containerSubText}
                             onChange={(e) => setFormData({ ...formData, containerSubText: e.target.value })}
@@ -674,7 +682,7 @@ export default function CustomMessageSenderPage() {
                         <p className="text-xs font-medium text-zinc-300">
                           Normal düz metin formatında buton veya görsel alanı bulunmaz.
                         </p>
-                        <p className="text-[11px] text-zinc-500">
+                        <p className="text-[12px] text-zinc-500">
                           Üstten <strong className="text-zinc-300">Embed</strong> veya <strong className="text-zinc-300">V2</strong> seçerek buton ve görsel ekleyebilirsiniz.
                         </p>
                       </div>
@@ -686,29 +694,15 @@ export default function CustomMessageSenderPage() {
                             <Globe className="w-4 h-4 text-zinc-400" />
                             <span className="text-xs font-medium text-zinc-200">Etkileşim / Bağlantı Butonu</span>
                           </div>
-                          <button
-                            type="button"
-                            role="switch"
-                            aria-checked={formData.hasButton}
-                            onClick={() => setFormData((prev) => ({ ...prev, hasButton: !prev.hasButton }))}
-                            className={`relative inline-flex h-5 w-9 p-0.5 shrink-0 cursor-pointer rounded-full transition-colors duration-200 focus:outline-none ${
-                              formData.hasButton ? 'bg-white' : 'bg-zinc-700'
-                            }`}
-                          >
-                            <span
-                              className={`pointer-events-none inline-block h-4 w-4 transform rounded-full shadow transition duration-200 ${
-                                formData.hasButton ? 'translate-x-4 bg-zinc-950' : 'translate-x-0 bg-white'
-                              }`}
-                            />
-                          </button>
+                          <ToggleSwitch label="Etkileşim / Bağlantı Butonu" enabled={formData.hasButton} onClick={() => setFormData((prev) => ({ ...prev, hasButton: !prev.hasButton }))} />
                         </div>
 
                         {formData.hasButton && (
                           <div className="space-y-2.5 animate-fadeIn">
                             <div className="grid grid-cols-2 gap-2.5">
                               <div>
-                                <label className="block text-[11px] font-medium text-zinc-400 mb-1">Buton Türü</label>
-                                <select
+                                <label htmlFor="messages-alan-9" className="block text-[12px] font-medium text-zinc-400 mb-1">Buton Türü</label>
+                                <select id="messages-alan-9"
                                   value={formData.buttonType}
                                   onChange={(e) => setFormData({ ...formData, buttonType: e.target.value })}
                                   className="w-full px-3 py-2 rounded-xl bg-[#161618] border border-white/[0.08] text-xs text-white outline-none"
@@ -719,8 +713,8 @@ export default function CustomMessageSenderPage() {
                               </div>
 
                               <div>
-                                <label className="block text-[11px] font-medium text-zinc-400 mb-1">Buton Stili</label>
-                                <select
+                                <label htmlFor="messages-alan-10" className="block text-[12px] font-medium text-zinc-400 mb-1">Buton Stili</label>
+                                <select id="messages-alan-10"
                                   value={formData.buttonStyle}
                                   onChange={(e) => setFormData({ ...formData, buttonStyle: e.target.value })}
                                   className="w-full px-3 py-2 rounded-xl bg-[#161618] border border-white/[0.08] text-xs text-white outline-none"
@@ -735,8 +729,8 @@ export default function CustomMessageSenderPage() {
 
                             <div className="grid grid-cols-3 gap-2.5">
                               <div>
-                                <label className="block text-[11px] font-medium text-zinc-400 mb-1">Emoji</label>
-                                <input
+                                <label htmlFor="messages-alan-11" className="block text-[12px] font-medium text-zinc-400 mb-1">Emoji</label>
+                                <input id="messages-alan-11"
                                   type="text"
                                   value={formData.buttonEmoji}
                                   onChange={(e) => setFormData({ ...formData, buttonEmoji: e.target.value })}
@@ -746,8 +740,8 @@ export default function CustomMessageSenderPage() {
                               </div>
 
                               <div className="col-span-2">
-                                <label className="block text-[11px] font-medium text-zinc-400 mb-1">Buton Metni</label>
-                                <input
+                                <label htmlFor="messages-alan-12" className="block text-[12px] font-medium text-zinc-400 mb-1">Buton Metni</label>
+                                <input id="messages-alan-12"
                                   type="text"
                                   value={formData.buttonText}
                                   onChange={(e) => setFormData({ ...formData, buttonText: e.target.value })}
@@ -759,8 +753,8 @@ export default function CustomMessageSenderPage() {
 
                             {formData.buttonType === 'LINK' && (
                               <div>
-                                <label className="block text-[11px] font-medium text-zinc-400 mb-1">Hedef URL Bağlantısı</label>
-                                <input
+                                <label htmlFor="messages-alan-13" className="block text-[12px] font-medium text-zinc-400 mb-1">Hedef URL Bağlantısı</label>
+                                <input id="messages-alan-13"
                                   type="url"
                                   value={formData.buttonUrl}
                                   onChange={(e) => setFormData({ ...formData, buttonUrl: e.target.value })}
@@ -775,8 +769,8 @@ export default function CustomMessageSenderPage() {
                         {formData.messageType === 'EMBED' && (
                           <div className="pt-3 border-t border-white/[0.06] grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                             <div>
-                              <label className="block text-[11px] font-medium text-zinc-400 mb-1">Thumbnail URL</label>
-                              <input
+                              <label htmlFor="messages-alan-14" className="block text-[12px] font-medium text-zinc-400 mb-1">Thumbnail URL</label>
+                              <input id="messages-alan-14"
                                 type="text"
                                 value={formData.embedThumbnail}
                                 onChange={(e) => setFormData({ ...formData, embedThumbnail: e.target.value })}
@@ -785,8 +779,8 @@ export default function CustomMessageSenderPage() {
                               />
                             </div>
                             <div>
-                              <label className="block text-[11px] font-medium text-zinc-400 mb-1">Büyük Görsel URL</label>
-                              <input
+                              <label htmlFor="messages-alan-15" className="block text-[12px] font-medium text-zinc-400 mb-1">Büyük Görsel URL</label>
+                              <input id="messages-alan-15"
                                 type="text"
                                 value={formData.embedImage}
                                 onChange={(e) => setFormData({ ...formData, embedImage: e.target.value })}
@@ -802,7 +796,7 @@ export default function CustomMessageSenderPage() {
                 )}
               </div>
 
-              <div className="pt-2 border-t border-white/[0.06] flex items-center justify-between text-[11px] text-zinc-500">
+              <div className="pt-2 border-t border-white/[0.06] flex items-center justify-between text-[12px] text-zinc-500">
                 <span>Değişiklikler sağda anlık önizlenir.</span>
                 <span className="font-mono">
                   {formData.messageType === 'CONTAINER' ? 'Components V2' : formData.messageType === 'EMBED' ? 'Embed' : 'Normal'}
@@ -814,10 +808,10 @@ export default function CustomMessageSenderPage() {
           {/* Sağ Kolon: Canlı Discord Önizlemesi */}
           <div className="lg:col-span-5 lg:sticky lg:top-5">
             <div className="h-7 mb-2 px-1 flex items-center justify-between">
-              <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
+              <span className="text-[12px] font-semibold uppercase tracking-wider text-zinc-500">
                 Canlı Önizleme
               </span>
-              <span className="px-2 py-0.5 rounded-full bg-white/[0.06] border border-white/[0.08] text-zinc-300 text-[11px]">
+              <span className="px-2 py-0.5 rounded-full bg-white/[0.06] border border-white/[0.08] text-zinc-300 text-[12px]">
                 #{selectedChannel?.name || 'kanal-secilmedi'}
               </span>
             </div>
@@ -832,10 +826,10 @@ export default function CustomMessageSenderPage() {
                   </div>
                   <div className="flex items-center gap-1.5">
                     <span className="text-xs font-semibold text-white">Midnight Bot</span>
-                    <span className="px-1.5 py-0.5 rounded bg-[#5865F2] text-white text-[9px] font-bold uppercase tracking-wider">
+                    <span className="px-1.5 py-0.5 rounded bg-[#5865F2] text-white text-[10px] font-bold uppercase tracking-wider">
                       BOT
                     </span>
-                    <span className="text-[10px] text-zinc-500">Bugün 14:30</span>
+                    <span className="text-[11px] text-zinc-500">Bugün 14:30</span>
                   </div>
                 </div>
 
@@ -857,7 +851,7 @@ export default function CustomMessageSenderPage() {
                         <div className="text-xs font-bold text-white">{formData.embedTitle}</div>
                       )}
                       {formData.embedDescription && (
-                        <div className="text-[11px] text-zinc-300 whitespace-pre-wrap leading-relaxed">
+                        <div className="text-[12px] text-zinc-300 whitespace-pre-wrap leading-relaxed">
                           {formData.embedDescription}
                         </div>
                       )}
@@ -872,7 +866,7 @@ export default function CustomMessageSenderPage() {
                         </div>
                       )}
                       {formData.embedFooter && (
-                        <div className="text-[10px] text-zinc-500 pt-1.5 border-t border-white/[0.06]">
+                        <div className="text-[11px] text-zinc-500 pt-1.5 border-t border-white/[0.06]">
                           {formData.embedFooter}
                         </div>
                       )}
@@ -882,7 +876,7 @@ export default function CustomMessageSenderPage() {
                       <div className="mt-2.5">
                         <button
                           type="button"
-                          className={`px-3 py-1.5 rounded-lg text-[11px] font-semibold text-white flex items-center gap-1.5 ${
+                          className={`px-3 py-1.5 rounded-lg text-[12px] font-semibold text-white flex items-center gap-1.5 ${
                             formData.buttonStyle === 'SUCCESS'
                               ? 'bg-emerald-600'
                               : formData.buttonStyle === 'SECONDARY'
@@ -917,20 +911,20 @@ export default function CustomMessageSenderPage() {
                       {formData.containerText ? (
                         formData.containerText.split(/\n?---\n?/g).map((section, idx, arr) => (
                           <React.Fragment key={idx}>
-                            <div className="text-[11px] text-zinc-300 whitespace-pre-wrap leading-relaxed">
+                            <div className="text-[12px] text-zinc-300 whitespace-pre-wrap leading-relaxed">
                               {section.trim()}
                             </div>
                             {idx < arr.length - 1 && <div className="border-t border-white/[0.07] my-2" />}
                           </React.Fragment>
                         ))
                       ) : (
-                        <div className="text-[11px] text-zinc-500 italic">(İçerik boş)</div>
+                        <div className="text-[12px] text-zinc-500 italic">(İçerik boş)</div>
                       )}
 
                       {formData.containerSubText && (
                         <>
                           <div className="border-t border-white/[0.07] my-2" />
-                          <div className="text-[10px] text-zinc-400 italic">
+                          <div className="text-[11px] text-zinc-400 italic">
                             {formData.containerSubText}
                           </div>
                         </>
@@ -962,7 +956,7 @@ export default function CustomMessageSenderPage() {
               </div>
 
               {/* Alt Bilgi Çubuğu */}
-              <div className="pt-3 border-t border-white/[0.06] text-[11px] text-zinc-500 flex items-center justify-between">
+              <div className="pt-3 border-t border-white/[0.06] text-[12px] text-zinc-500 flex items-center justify-between">
                 <span>
                   Hedef:{' '}
                   <strong className="text-zinc-200 font-medium">
@@ -984,7 +978,7 @@ export default function CustomMessageSenderPage() {
         /* ==================== SENT MESSAGES HISTORY ==================== */
         <div className="space-y-3">
           <div className="h-6 px-1 flex items-center justify-between">
-            <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
+            <span className="text-[12px] font-semibold uppercase tracking-wider text-zinc-500">
               Gönderilen Mesajlar
             </span>
             <span className="text-xs text-zinc-500 tabular-nums">
@@ -1015,7 +1009,7 @@ export default function CustomMessageSenderPage() {
                       <div className="min-w-0">
                         <div className="flex items-center gap-2">
                           <h3 className="text-sm font-semibold text-white truncate">{msg.name || 'Özel Mesaj'}</h3>
-                          <span className="px-1.5 py-0.5 rounded bg-white/[0.06] border border-white/[0.08] text-zinc-300 text-[10px] font-medium uppercase shrink-0">
+                          <span className="px-1.5 py-0.5 rounded bg-white/[0.06] border border-white/[0.08] text-zinc-300 text-[11px] font-medium uppercase shrink-0">
                             {msg.messageType}
                           </span>
                         </div>
@@ -1025,7 +1019,7 @@ export default function CustomMessageSenderPage() {
                             {targetCh ? targetCh.name : msg.channelId}
                           </span>
                           <span className="text-zinc-600">•</span>
-                          <span className="text-[11px] text-zinc-500">
+                          <span className="text-[12px] text-zinc-500">
                             {new Date(msg.createdAt).toLocaleString('tr-TR')}
                           </span>
                         </div>
@@ -1059,7 +1053,7 @@ export default function CustomMessageSenderPage() {
                         : msg.normalContent}
                     </div>
 
-                    <div className="flex items-center justify-between text-[11px] text-zinc-500 pt-2 border-t border-white/[0.06]">
+                    <div className="flex items-center justify-between text-[12px] text-zinc-500 pt-2 border-t border-white/[0.06]">
                       <button
                         type="button"
                         onClick={() => handleCopy(msg.messageId, msg.id)}

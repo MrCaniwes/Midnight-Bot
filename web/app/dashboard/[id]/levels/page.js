@@ -9,9 +9,6 @@ import {
   Award,
   Sparkles,
   Save,
-  RefreshCw,
-  CheckCircle2,
-  AlertCircle,
   Plus,
   Trash2,
   Volume2,
@@ -27,6 +24,10 @@ import {
   RotateCcw,
   X,
 } from 'lucide-react';
+import ToggleSwitch from '@/components/dashboard/ToggleSwitch';
+import SaveBar from '@/components/dashboard/SaveBar';
+import { useSettingsForm } from '@/components/dashboard/useSettingsForm';
+import { usePanel } from '@/components/dashboard/PanelProvider';
 
 function xpForNextLevel(level) {
   const l = Math.max(0, parseInt(level, 10) || 0);
@@ -63,7 +64,7 @@ function sortLeaderboardEntries(list) {
 }
 
 const LABEL_CLASS =
-  'block text-[11px] font-semibold uppercase tracking-wider text-zinc-500 mb-1.5';
+  'block text-[12px] font-semibold uppercase tracking-wider text-zinc-500 mb-1.5';
 
 const INPUT_CLASS =
   'w-full px-3 py-2 rounded-lg bg-[#161618] border border-white/[0.06] focus:border-white/20 text-xs text-zinc-100 placeholder-zinc-500 outline-none transition-colors';
@@ -79,32 +80,13 @@ const LEVEL_VARIABLES = [
   '<xp>',
 ];
 
-function ToggleSwitch({ enabled, onClick }) {
-  return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={enabled}
-      onClick={onClick}
-      className={`relative inline-flex h-5 w-9 p-0.5 shrink-0 cursor-pointer rounded-full transition-colors duration-200 focus:outline-none ${
-        enabled ? 'bg-emerald-500' : 'bg-zinc-800'
-      }`}
-    >
-      <span
-        className={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow transition duration-200 ${
-          enabled ? 'translate-x-4' : 'translate-x-0'
-        }`}
-      />
-    </button>
-  );
-}
-
 export default function LevelsDashboardPage() {
   const params = useParams();
   const guildId = params?.id;
 
   const [guildDetails, setGuildDetails] = useState(null);
   const [loading, setLoading] = useState(true);
+  const { failLoad } = usePanel();
   const [saving, setSaving] = useState(false);
   const [saveStatus, setSaveStatus] = useState(null);
 
@@ -174,9 +156,12 @@ export default function LevelsDashboardPage() {
           if (Array.isArray(data.leaderboard)) {
             setLeaderboard(data.leaderboard);
           }
+        } else {
+          failLoad();
         }
       } catch (err) {
         console.error('Seviye verisi yüklenirken hata:', err);
+        failLoad();
       } finally {
         setLoading(false);
       }
@@ -197,8 +182,9 @@ export default function LevelsDashboardPage() {
 
   const showToast = (type, text) => {
     setSaveStatus({ type, text });
-    setTimeout(() => setSaveStatus(null), 4000);
   };
+
+  const form = useSettingsForm(settings, setSettings, !loading);
 
   const handleSave = async (e) => {
     if (e) e.preventDefault();
@@ -215,9 +201,10 @@ export default function LevelsDashboardPage() {
 
       const data = await res.json().catch(() => ({}));
       if (res.ok && data.success) {
-        showToast('success', 'Seviye ve XP ayarları başarıyla kaydedildi!');
+        showToast(data.warning ? 'warning' : 'success', data.warning || 'Seviye ve XP ayarları kaydedildi.');
         notifyModuleStatus('levels', settings.enabled);
         if (data.settings) setSettings(data.settings);
+        form.markSaved(data.settings ? undefined : settings);
       } else {
         showToast('error', data.error || 'Kaydetme işlemi başarısız oldu.');
       }
@@ -501,7 +488,7 @@ export default function LevelsDashboardPage() {
             <span className="text-xs font-medium text-zinc-200">
               Seviye & XP Sistemi
             </span>
-            <ToggleSwitch
+            <ToggleSwitch label="Seviye & XP Sistemi"
               enabled={settings.enabled}
               onClick={() =>
                 setSettings((prev) => ({ ...prev, enabled: !prev.enabled }))
@@ -528,38 +515,15 @@ export default function LevelsDashboardPage() {
           )}
         </div>
 
-        <button
-          type="button"
-          onClick={handleSave}
-          disabled={saving || loading}
-          className="px-4 py-2 rounded-xl bg-white hover:bg-zinc-200 text-zinc-950 text-xs font-semibold flex items-center gap-2 transition-colors disabled:opacity-50 cursor-pointer"
-        >
-          {saving ? (
-            <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-          ) : (
-            <Save className="w-3.5 h-3.5" />
-          )}
-          <span>{saving ? 'Kaydediliyor...' : 'Değişiklikleri Kaydet'}</span>
-        </button>
       </div>
 
-      {/* Kaydetme Durumu Bildirimi */}
-      {saveStatus && (
-        <div
-          className={`px-4 py-2.5 rounded-xl flex items-center gap-2.5 text-xs font-medium border animate-fadeIn ${
-            saveStatus.type === 'success'
-              ? 'bg-emerald-500/10 border-emerald-500/20 text-emerald-300'
-              : 'bg-rose-500/10 border-rose-500/20 text-rose-300'
-          }`}
-        >
-          {saveStatus.type === 'success' ? (
-            <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-          ) : (
-            <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
-          )}
-          <span>{saveStatus.text}</span>
-        </div>
-      )}
+      <SaveBar
+        dirty={form.dirty}
+        saving={saving}
+        onSave={handleSave}
+        onReset={form.reset}
+        status={saveStatus}
+      />
 
       {/* 4 Sekmeli Monokrom Pill Bar */}
       <div className="inline-flex flex-wrap items-center gap-1 p-1 rounded-xl bg-[#111113] border border-white/[0.08]">
@@ -580,7 +544,7 @@ export default function LevelsDashboardPage() {
               <Icon className="w-3.5 h-3.5 text-zinc-400" />
               <span>{tab.label}</span>
               {tab.count !== undefined && (
-                <span className="px-1.5 py-0.5 rounded-md bg-[#161618] border border-white/[0.06] text-[10px] font-mono text-zinc-400">
+                <span className="px-1.5 py-0.5 rounded-md bg-[#161618] border border-white/[0.06] text-[11px] font-mono text-zinc-400">
                   {tab.count}
                 </span>
               )}
@@ -609,7 +573,7 @@ export default function LevelsDashboardPage() {
                         <MessageSquare className="w-3.5 h-3.5 text-zinc-400" />
                         <span>Mesaj Başına XP</span>
                       </div>
-                      <p className="text-[11px] text-zinc-500 mt-0.5">
+                      <p className="text-[12px] text-zinc-500 mt-0.5">
                         Metin kanallarında her mesajda verilecek rastgele XP aralığı ve bekleme süresi.
                       </p>
                     </div>
@@ -617,8 +581,8 @@ export default function LevelsDashboardPage() {
 
                   <div className="grid grid-cols-2 gap-3">
                     <div>
-                      <label className={LABEL_CLASS}>Minimum XP</label>
-                      <input
+                      <label htmlFor="levels-alan-1" className={LABEL_CLASS}>Minimum XP</label>
+                      <input id="levels-alan-1"
                         type="number"
                         min="1"
                         max="500"
@@ -634,8 +598,8 @@ export default function LevelsDashboardPage() {
                     </div>
 
                     <div>
-                      <label className={LABEL_CLASS}>Maksimum XP</label>
-                      <input
+                      <label htmlFor="levels-alan-2" className={LABEL_CLASS}>Maksimum XP</label>
+                      <input id="levels-alan-2"
                         type="number"
                         min="1"
                         max="500"
@@ -653,10 +617,10 @@ export default function LevelsDashboardPage() {
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
-                      <label className={LABEL_CLASS}>
+                      <label htmlFor="levels-alan-3" className={LABEL_CLASS}>
                         Mesaj Cooldown (Saniye)
                       </label>
-                      <input
+                      <input id="levels-alan-3"
                         type="number"
                         min="5"
                         max="600"
@@ -669,16 +633,16 @@ export default function LevelsDashboardPage() {
                         }
                         className={INNER_INPUT_CLASS}
                       />
-                      <p className="text-[11px] text-zinc-500 mt-1">
+                      <p className="text-[12px] text-zinc-500 mt-1">
                         Spam koruması için üyenin XP kazanma aralığı.
                       </p>
                     </div>
 
                     <div>
-                      <label className={LABEL_CLASS}>
+                      <label htmlFor="levels-alan-4" className={LABEL_CLASS}>
                         Booster (Takviyeci) Çarpanı
                       </label>
-                      <input
+                      <input id="levels-alan-4"
                         type="number"
                         step="0.1"
                         min="1.0"
@@ -692,7 +656,7 @@ export default function LevelsDashboardPage() {
                         }
                         className={INNER_INPUT_CLASS}
                       />
-                      <p className="text-[11px] text-zinc-500 mt-1">
+                      <p className="text-[12px] text-zinc-500 mt-1">
                         Örn: 1.5x = %50 daha fazla XP kazancı.
                       </p>
                     </div>
@@ -708,12 +672,11 @@ export default function LevelsDashboardPage() {
                           <Volume2 className="w-3.5 h-3.5 text-zinc-400" />
                           <span>Sesli Kanal XP</span>
                         </div>
-                        <p className="text-[11px] text-zinc-500 mt-0.5">
+                        <p className="text-[12px] text-zinc-500 mt-0.5">
                           Aktif seste bulunan üyelere dakikada bir XP verir (kulaklığı kapalı/tek üyeler hariç).
                         </p>
                       </div>
-                      <ToggleSwitch
-                        enabled={settings.voiceXpEnabled}
+                      <ToggleSwitch label="Sesli Kanal XP" enabled={settings.voiceXpEnabled}
                         onClick={() =>
                           setSettings((prev) => ({
                             ...prev,
@@ -724,10 +687,10 @@ export default function LevelsDashboardPage() {
                     </div>
 
                     <div>
-                      <label className={LABEL_CLASS}>
+                      <label htmlFor="levels-alan-5" className={LABEL_CLASS}>
                         Dakika Başına Ses XP
                       </label>
-                      <input
+                      <input id="levels-alan-5"
                         type="number"
                         min="1"
                         max="100"
@@ -740,7 +703,7 @@ export default function LevelsDashboardPage() {
                         }
                         className={INNER_INPUT_CLASS}
                       />
-                      <p className="text-[11px] text-zinc-500 mt-1">
+                      <p className="text-[12px] text-zinc-500 mt-1">
                         Ses odasında geçirilen her 60 saniye için eklenecek temel deneyim puanı.
                       </p>
                     </div>
@@ -749,15 +712,15 @@ export default function LevelsDashboardPage() {
                   {/* Seviye Formülü */}
                   <div className="p-3 rounded-lg bg-[#111113] border border-white/[0.06] space-y-1.5">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500 flex items-center gap-1.5">
+                      <span className="text-[12px] font-semibold uppercase tracking-wider text-zinc-500 flex items-center gap-1.5">
                         <Zap className="w-3 h-3 text-zinc-400" />
                         <span>Seviye Formülü</span>
                       </span>
-                      <span className="text-[11px] font-mono text-zinc-300">
+                      <span className="text-[12px] font-mono text-zinc-300">
                         XP(seviye) = 5 × (seviye²) + 50 × seviye + 100
                       </span>
                     </div>
-                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-zinc-400">
+                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[12px] text-zinc-400">
                       <span>
                         Seviye 1: <strong className="text-zinc-200">100 XP</strong>
                       </span>
@@ -780,18 +743,18 @@ export default function LevelsDashboardPage() {
                         <Hash className="w-3.5 h-3.5 text-zinc-400" />
                         <span>XP Kazanımı Engellenen Kanallar</span>
                       </div>
-                      <p className="text-[11px] text-zinc-500 mt-0.5">
+                      <p className="text-[12px] text-zinc-500 mt-0.5">
                         Seçili kanallarda gönderilen mesajlar için XP verilmez.
                       </p>
                     </div>
-                    <span className="px-2 py-0.5 rounded-md bg-[#111113] border border-white/[0.06] text-[10px] font-mono text-zinc-300 shrink-0">
+                    <span className="px-2 py-0.5 rounded-md bg-[#111113] border border-white/[0.06] text-[11px] font-mono text-zinc-300 shrink-0">
                       {settings.ignoredChannelIds?.length || 0} Engellendi
                     </span>
                   </div>
 
                   <div className="relative">
                     <Search className="w-3.5 h-3.5 absolute left-3 top-2.5 text-zinc-500" />
-                    <input
+                    <input aria-label="Kanallarda ara..."
                       type="text"
                       placeholder="Kanallarda ara..."
                       value={channelSearch}
@@ -820,7 +783,7 @@ export default function LevelsDashboardPage() {
                             # {ch.name}
                           </span>
                           <span
-                            className={`text-[10px] font-semibold uppercase tracking-wider shrink-0 ${
+                            className={`text-[11px] font-semibold uppercase tracking-wider shrink-0 ${
                               isIgnored ? 'text-rose-400' : 'text-zinc-500'
                             }`}
                           >
@@ -845,18 +808,18 @@ export default function LevelsDashboardPage() {
                         <Shield className="w-3.5 h-3.5 text-zinc-400" />
                         <span>XP Kazanımı Engellenen Roller</span>
                       </div>
-                      <p className="text-[11px] text-zinc-500 mt-0.5">
+                      <p className="text-[12px] text-zinc-500 mt-0.5">
                         Bu rollere sahip üyeler metin ve ses kanallarından XP kazanamaz.
                       </p>
                     </div>
-                    <span className="px-2 py-0.5 rounded-md bg-[#111113] border border-white/[0.06] text-[10px] font-mono text-zinc-300 shrink-0">
+                    <span className="px-2 py-0.5 rounded-md bg-[#111113] border border-white/[0.06] text-[11px] font-mono text-zinc-300 shrink-0">
                       {settings.ignoredRoleIds?.length || 0} Engellendi
                     </span>
                   </div>
 
                   <div className="relative">
                     <Search className="w-3.5 h-3.5 absolute left-3 top-2.5 text-zinc-500" />
-                    <input
+                    <input aria-label="Rollerde ara..."
                       type="text"
                       placeholder="Rollerde ara..."
                       value={roleSearch}
@@ -887,7 +850,7 @@ export default function LevelsDashboardPage() {
                             <span className="truncate">@{r.name}</span>
                           </span>
                           <span
-                            className={`text-[10px] font-semibold uppercase tracking-wider shrink-0 ${
+                            className={`text-[11px] font-semibold uppercase tracking-wider shrink-0 ${
                               isIgnored ? 'text-rose-400' : 'text-zinc-500'
                             }`}
                           >
@@ -921,8 +884,8 @@ export default function LevelsDashboardPage() {
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
-                    <label className={LABEL_CLASS}>Bildirim Kanalı Hedefi</label>
-                    <select
+                    <label htmlFor="levels-alan-6" className={LABEL_CLASS}>Bildirim Kanalı Hedefi</label>
+                    <select id="levels-alan-6"
                       value={settings.channelType}
                       onChange={(e) =>
                         setSettings({
@@ -941,8 +904,8 @@ export default function LevelsDashboardPage() {
                   </div>
 
                   <div>
-                    <label className={LABEL_CLASS}>Kart Formatı</label>
-                    <select
+                    <label htmlFor="levels-alan-7" className={LABEL_CLASS}>Kart Formatı</label>
+                    <select id="levels-alan-7"
                       value={settings.messageType}
                       onChange={(e) =>
                         setSettings({
@@ -962,8 +925,8 @@ export default function LevelsDashboardPage() {
 
                 {settings.channelType === 'CUSTOM' && (
                   <div>
-                    <label className={LABEL_CLASS}>Özel Log Kanalı</label>
-                    <select
+                    <label htmlFor="levels-alan-8" className={LABEL_CLASS}>Özel Log Kanalı</label>
+                    <select id="levels-alan-8"
                       value={settings.logChannelId || ''}
                       onChange={(e) =>
                         setSettings({
@@ -984,10 +947,10 @@ export default function LevelsDashboardPage() {
                 )}
 
                 <div>
-                  <label className={LABEL_CLASS}>
+                  <label htmlFor="levels-alan-9" className={LABEL_CLASS}>
                     Seviye Atlama Mesaj Şablonu
                   </label>
-                  <textarea
+                  <textarea id="levels-alan-9"
                     rows={4}
                     value={settings.levelUpMessage}
                     onChange={(e) =>
@@ -1001,7 +964,7 @@ export default function LevelsDashboardPage() {
                   />
 
                   <div className="mt-2 flex flex-wrap items-center gap-1.5">
-                    <span className="text-[11px] text-zinc-500 mr-1">
+                    <span className="text-[12px] text-zinc-500 mr-1">
                       Değişken ekle:
                     </span>
                     {LEVEL_VARIABLES.map((variable) => (
@@ -1009,7 +972,7 @@ export default function LevelsDashboardPage() {
                         key={variable}
                         type="button"
                         onClick={() => appendVariable(variable)}
-                        className="px-2 py-0.5 rounded-md bg-[#18181b] hover:bg-[#222226] border border-white/[0.08] text-[11px] font-mono text-zinc-300 transition-colors cursor-pointer"
+                        className="px-2 py-0.5 rounded-md bg-[#18181b] hover:bg-[#222226] border border-white/[0.08] text-[12px] font-mono text-zinc-300 transition-colors cursor-pointer"
                       >
                         {variable}
                       </button>
@@ -1026,10 +989,10 @@ export default function LevelsDashboardPage() {
                     <span>Canlı Önizleme</span>
                   </div>
                   <div className="flex items-center gap-1.5">
-                    <span className="px-2 py-0.5 rounded-md bg-[#161618] border border-white/[0.06] text-[10px] font-mono text-zinc-400">
+                    <span className="px-2 py-0.5 rounded-md bg-[#161618] border border-white/[0.06] text-[11px] font-mono text-zinc-400">
                       {previewTargetLabel}
                     </span>
-                    <span className="px-2 py-0.5 rounded-md bg-[#161618] border border-white/[0.06] text-[10px] font-mono text-zinc-300">
+                    <span className="px-2 py-0.5 rounded-md bg-[#161618] border border-white/[0.06] text-[11px] font-mono text-zinc-300">
                       {settings.messageType === 'CONTAINER'
                         ? 'Components V2'
                         : 'Embed'}
@@ -1040,17 +1003,17 @@ export default function LevelsDashboardPage() {
                 {/* Discord Önizleme Kartı */}
                 <div className="rounded-xl bg-[#1c1d22] border border-white/[0.06] p-4 space-y-3 text-xs">
                   <div className="flex items-center gap-2.5">
-                    <div className="w-7 h-7 rounded-full bg-zinc-800 border border-white/[0.08] flex items-center justify-center text-[11px] font-semibold text-zinc-200">
+                    <div className="w-7 h-7 rounded-full bg-zinc-800 border border-white/[0.08] flex items-center justify-center text-[12px] font-semibold text-zinc-200">
                       M
                     </div>
                     <div className="flex items-center gap-1.5">
                       <span className="font-semibold text-white">
                         Midnight Bot
                       </span>
-                      <span className="px-1.5 py-0.2 rounded bg-zinc-700 text-[9px] font-semibold uppercase tracking-wider text-zinc-200">
+                      <span className="px-1.5 py-0.2 rounded bg-zinc-700 text-[10px] font-semibold uppercase tracking-wider text-zinc-200">
                         BOT
                       </span>
-                      <span className="text-[10px] text-zinc-500">
+                      <span className="text-[11px] text-zinc-500">
                         Bugün 14:30
                       </span>
                     </div>
@@ -1073,7 +1036,7 @@ export default function LevelsDashboardPage() {
                     </p>
 
                     <div className="border-t border-white/[0.06] pt-2.5 space-y-1.5">
-                      <div className="flex flex-wrap items-center gap-2 text-[11px] text-zinc-400">
+                      <div className="flex flex-wrap items-center gap-2 text-[12px] text-zinc-400">
                         <span>
                           Yeni Seviye:{' '}
                           <code className="px-1.5 py-0.5 rounded bg-[#111113] border border-white/[0.06] text-zinc-200 font-mono">
@@ -1092,7 +1055,7 @@ export default function LevelsDashboardPage() {
                       <div className="w-full h-1.5 rounded-full bg-[#111113] overflow-hidden border border-white/[0.06]">
                         <div className="h-full w-[52%] bg-emerald-500 rounded-full" />
                       </div>
-                      <div className="text-[10px] font-mono text-zinc-400">
+                      <div className="text-[11px] font-mono text-zinc-400">
                         %52 • 280 / 540 XP
                       </div>
                     </div>
@@ -1112,15 +1075,15 @@ export default function LevelsDashboardPage() {
                     <Plus className="w-3.5 h-3.5 text-zinc-400" />
                     <span>Yeni Rol Ödülü Tanımla</span>
                   </h2>
-                  <p className="text-[11px] text-zinc-500 mt-0.5">
+                  <p className="text-[12px] text-zinc-500 mt-0.5">
                     Üyeler belirli bir seviyeye ulaştığında seçilen Discord rolünü otomatik alır.
                   </p>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
                   <div>
-                    <label className={LABEL_CLASS}>Hedef Seviye</label>
-                    <input
+                    <label htmlFor="levels-alan-10" className={LABEL_CLASS}>Hedef Seviye</label>
+                    <input id="levels-alan-10"
                       type="number"
                       min="1"
                       max="200"
@@ -1133,8 +1096,8 @@ export default function LevelsDashboardPage() {
                   </div>
 
                   <div>
-                    <label className={LABEL_CLASS}>Verilecek Rol</label>
-                    <select
+                    <label htmlFor="levels-alan-11" className={LABEL_CLASS}>Verilecek Rol</label>
+                    <select id="levels-alan-11"
                       value={newRewardRoleId}
                       onChange={(e) => setNewRewardRoleId(e.target.value)}
                       className={INNER_INPUT_CLASS}
@@ -1181,7 +1144,7 @@ export default function LevelsDashboardPage() {
                     <div className="text-xs font-medium text-zinc-300">
                       Henüz rol ödülü tanımlanmamış
                     </div>
-                    <p className="text-[11px] text-zinc-500 max-w-md mx-auto">
+                    <p className="text-[12px] text-zinc-500 max-w-md mx-auto">
                       Yukarıdaki formu kullanarak Seviye 5, 10, 20 gibi aşamalara özel roller bağlayabilirsiniz.
                     </p>
                   </div>
@@ -1195,7 +1158,7 @@ export default function LevelsDashboardPage() {
                           className="flex items-center justify-between p-3.5 rounded-xl bg-[#161618] border border-white/[0.06] text-xs"
                         >
                           <div className="space-y-1 min-w-0">
-                            <div className="text-[11px] font-mono text-zinc-400 flex items-center gap-1.5">
+                            <div className="text-[12px] font-mono text-zinc-400 flex items-center gap-1.5">
                               <Sparkles className="w-3 h-3 text-emerald-400 shrink-0" />
                               <span>Seviye {rw.level}</span>
                             </div>
@@ -1238,18 +1201,18 @@ export default function LevelsDashboardPage() {
                   <h2 className="text-xs font-semibold text-zinc-100 flex items-center gap-2">
                     <Trophy className="w-3.5 h-3.5 text-zinc-400" />
                     <span>Sunucu Seviye Sıralaması</span>
-                    <span className="px-1.5 py-0.5 rounded-md bg-[#161618] border border-white/[0.06] text-[10px] font-mono text-zinc-400">
+                    <span className="px-1.5 py-0.5 rounded-md bg-[#161618] border border-white/[0.06] text-[11px] font-mono text-zinc-400">
                       {filteredLeaderboard.length}
                     </span>
                   </h2>
-                  <p className="text-[11px] text-zinc-500 mt-0.5">
+                  <p className="text-[12px] text-zinc-500 mt-0.5">
                     Sunucunuzun en aktif ilk 50 üyesi XP ve seviyelerine göre sıralanır.
                   </p>
                 </div>
 
                 <div className="relative w-full sm:w-64">
                   <Search className="w-3.5 h-3.5 absolute left-3 top-2.5 text-zinc-500" />
-                  <input
+                  <input aria-label="Üye adı veya ID ile ara..."
                     type="text"
                     placeholder="Üye adı veya ID ile ara..."
                     value={searchUser}
@@ -1267,7 +1230,7 @@ export default function LevelsDashboardPage() {
                 <div className="bg-[#161618] border border-white/[0.06] rounded-xl overflow-x-auto">
                   <table className="w-full text-left text-xs">
                     <thead>
-                      <tr className="border-b border-white/[0.06] text-zinc-500 font-semibold uppercase tracking-wider text-[10px]">
+                      <tr className="border-b border-white/[0.06] text-zinc-500 font-semibold uppercase tracking-wider text-[11px]">
                         <th className="py-3 px-4">Sıra</th>
                         <th className="py-3 px-4">Üye</th>
                         <th className="py-3 px-4">Seviye</th>
@@ -1285,7 +1248,7 @@ export default function LevelsDashboardPage() {
                         >
                           <td className="py-2.5 px-4 font-mono">
                             <span
-                              className={`inline-flex items-center justify-center w-7 h-7 rounded-lg text-[11px] font-semibold border ${
+                              className={`inline-flex items-center justify-center w-7 h-7 rounded-lg text-[12px] font-semibold border ${
                                 i === 0
                                   ? 'bg-amber-500/10 text-amber-300 border-amber-500/20'
                                   : i === 1
@@ -1318,12 +1281,12 @@ export default function LevelsDashboardPage() {
                                     {item.displayName || item.username}
                                   </span>
                                   {item.isBooster && (
-                                    <span className="shrink-0 inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold bg-[#f47fff]/15 text-[#f47fff] border border-[#f47fff]/30">
+                                    <span className="shrink-0 inline-flex items-center px-1.5 py-0.5 rounded text-[11px] font-semibold bg-[#f47fff]/15 text-[#f47fff] border border-[#f47fff]/30">
                                       Booster
                                     </span>
                                   )}
                                 </div>
-                                <div className="text-[10px] text-zinc-500 font-mono truncate">
+                                <div className="text-[11px] text-zinc-500 font-mono truncate">
                                   @{item.username || item.userId}
                                 </div>
                               </div>
@@ -1331,7 +1294,7 @@ export default function LevelsDashboardPage() {
                           </td>
 
                           <td className="py-2.5 px-4">
-                            <span className="px-2 py-0.5 rounded-md bg-[#111113] border border-white/[0.06] text-zinc-200 font-mono text-[11px]">
+                            <span className="px-2 py-0.5 rounded-md bg-[#111113] border border-white/[0.06] text-zinc-200 font-mono text-[12px]">
                               Lvl {item.level}
                             </span>
                           </td>
@@ -1353,7 +1316,7 @@ export default function LevelsDashboardPage() {
                               <button
                                 type="button"
                                 onClick={() => openEditModal(item)}
-                                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#111113] hover:bg-white/[0.06] border border-white/[0.08] text-[11px] font-medium text-zinc-200 transition-colors cursor-pointer"
+                                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#111113] hover:bg-white/[0.06] border border-white/[0.08] text-[12px] font-medium text-zinc-200 transition-colors cursor-pointer"
                                 title="Seviye / XP Düzenle"
                               >
                                 <Pencil className="w-3 h-3 text-zinc-400" />
@@ -1362,7 +1325,7 @@ export default function LevelsDashboardPage() {
                               <button
                                 type="button"
                                 onClick={() => openResetModal(item)}
-                                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#111113] hover:bg-rose-500/10 border border-white/[0.08] hover:border-rose-500/30 text-[11px] font-medium text-zinc-400 hover:text-rose-400 transition-colors cursor-pointer"
+                                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#111113] hover:bg-rose-500/10 border border-white/[0.08] hover:border-rose-500/30 text-[12px] font-medium text-zinc-400 hover:text-rose-400 transition-colors cursor-pointer"
                                 title="Seviyeyi Sıfırla"
                               >
                                 <RotateCcw className="w-3 h-3" />
@@ -1383,7 +1346,7 @@ export default function LevelsDashboardPage() {
 
       {/* Üye Seviye / XP Düzenleme Modalı */}
       {editingUser && (
-        <div
+        <div role="dialog" aria-modal="true" aria-label={editingUser.displayName || editingUser.username}
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4"
           onClick={() => !userActionLoading && setEditingUser(null)}
         >
@@ -1408,7 +1371,7 @@ export default function LevelsDashboardPage() {
                   <h3 className="text-xs font-semibold text-zinc-100 truncate">
                     {editingUser.displayName || editingUser.username}
                   </h3>
-                  <p className="text-[11px] text-zinc-500 font-mono truncate">
+                  <p className="text-[12px] text-zinc-500 font-mono truncate">
                     @{editingUser.username || editingUser.userId}
                   </p>
                 </div>
@@ -1426,8 +1389,8 @@ export default function LevelsDashboardPage() {
             <form onSubmit={handleSaveUserLevel} className="space-y-4">
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className={LABEL_CLASS}>Seviye</label>
-                  <input
+                  <label htmlFor="levels-alan-12" className={LABEL_CLASS}>Seviye</label>
+                  <input id="levels-alan-12"
                     type="number"
                     min={0}
                     max={1000}
@@ -1438,8 +1401,8 @@ export default function LevelsDashboardPage() {
                   />
                 </div>
                 <div>
-                  <label className={LABEL_CLASS}>Toplam XP</label>
-                  <input
+                  <label htmlFor="levels-alan-13" className={LABEL_CLASS}>Toplam XP</label>
+                  <input id="levels-alan-13"
                     type="number"
                     min={0}
                     max={1000000000}
@@ -1451,7 +1414,7 @@ export default function LevelsDashboardPage() {
                 </div>
               </div>
 
-              <div className="rounded-lg bg-[#161618] border border-white/[0.06] px-3 py-2 text-[11px] text-zinc-400">
+              <div className="rounded-lg bg-[#161618] border border-white/[0.06] px-3 py-2 text-[12px] text-zinc-400">
                 Seviye değiştiğinde o seviye için gereken minimum XP otomatik hesaplanır; dilerseniz Toplam XP alanını ayrıca ayarlayabilirsiniz.
               </div>
 
@@ -1480,7 +1443,7 @@ export default function LevelsDashboardPage() {
 
       {/* Üye Seviye Sıfırlama Onay Modalı */}
       {resettingUser && (
-        <div
+        <div role="dialog" aria-modal="true" aria-label="Üye Seviyesini Sıfırla"
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4"
           onClick={() => !userActionLoading && setResettingUser(null)}
         >

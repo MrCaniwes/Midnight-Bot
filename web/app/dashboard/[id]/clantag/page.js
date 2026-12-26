@@ -5,14 +5,14 @@ import React, { useState, useEffect } from 'react';
 import { useParams } from 'next/navigation';
 import DiscordMarkdown from '@/components/DiscordMarkdown';
 import {
-  RefreshCw,
-  CheckCircle2,
-  AlertCircle,
   Hash,
   Check,
   Copy,
-  Save,
 } from 'lucide-react';
+import ToggleSwitch from '@/components/dashboard/ToggleSwitch';
+import SaveBar from '@/components/dashboard/SaveBar';
+import { useSettingsForm } from '@/components/dashboard/useSettingsForm';
+import { usePanel } from '@/components/dashboard/PanelProvider';
 
 const VARIABLES_LIST = [
   { key: '<kullanıcı>', desc: 'Kullanıcıyı etiketler (@Kullanıcı)' },
@@ -25,26 +25,6 @@ const INPUT_CLASS =
 
 const LABEL_CLASS = 'block text-xs font-medium text-zinc-300 mb-1.5';
 
-function ToggleSwitch({ enabled, onClick }) {
-  return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={enabled}
-      onClick={onClick}
-      className={`relative inline-flex h-5 w-9 p-0.5 shrink-0 cursor-pointer rounded-full transition-colors duration-200 focus:outline-none ${
-        enabled ? 'bg-emerald-500' : 'bg-zinc-700'
-      }`}
-    >
-      <span
-        className={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow transition duration-200 ${
-          enabled ? 'translate-x-4' : 'translate-x-0'
-        }`}
-      />
-    </button>
-  );
-}
-
 export default function ClanTagSystemPage() {
   const params = useParams();
   const guildId = params?.id;
@@ -52,6 +32,7 @@ export default function ClanTagSystemPage() {
   const [user, setUser] = useState(null);
   const [guildDetails, setGuildDetails] = useState(null);
   const [loading, setLoading] = useState(true);
+  const { failLoad } = usePanel();
   const [saving, setSaving] = useState(false);
   const [saveStatus, setSaveStatus] = useState(null);
   const [sectionTab, setSectionTab] = useState('general'); // 'general' | 'messages'
@@ -87,17 +68,24 @@ export default function ClanTagSystemPage() {
 
         const tagRes = await fetch(`/api/guilds/${guildId}/clantag`);
         const tagData = await tagRes.json();
+        if (!tagRes.ok) {
+          failLoad(tagData.error);
+          return;
+        }
         if (tagData.settings) {
           setSettings(tagData.settings);
         }
       } catch (err) {
         console.error('Klan tag verisi yüklenemedi:', err);
+        failLoad();
       } finally {
         setLoading(false);
       }
     }
     loadData();
   }, [guildId]);
+
+  const form = useSettingsForm(settings, setSettings, !loading);
 
   const handleSave = async () => {
     setSaving(true);
@@ -111,7 +99,8 @@ export default function ClanTagSystemPage() {
       const data = await res.json();
       if (res.ok && data.success) {
         setSettings(data.settings);
-        setSaveStatus({ type: 'success', message: 'Klan tag sistemi ayarları başarıyla kaydedildi!' });
+        form.markSaved();
+        setSaveStatus({ type: data.warning ? 'warning' : 'success', message: data.warning || 'Klan tag ayarları kaydedildi.' });
         notifyModuleStatus('clantag', settings.enabled);
       } else {
         setSaveStatus({ type: 'error', message: data.error || 'Kaydedilirken bir hata oluştu.' });
@@ -120,7 +109,6 @@ export default function ClanTagSystemPage() {
       setSaveStatus({ type: 'error', message: 'Bağlantı hatası: ' + err.message });
     } finally {
       setSaving(false);
-      setTimeout(() => setSaveStatus(null), 4000);
     }
   };
 
@@ -193,40 +181,21 @@ export default function ClanTagSystemPage() {
             }`}
           />
           <span className="text-xs font-medium text-zinc-200">Klan Tag Sistemi</span>
-          <ToggleSwitch
+          <ToggleSwitch label="Klan Tag Sistemi"
             enabled={settings.enabled}
             onClick={() => updateSetting('enabled', !settings.enabled)}
           />
         </div>
 
-        <button
-          type="button"
-          onClick={handleSave}
-          disabled={saving || loading}
-          className="px-4 py-2 rounded-xl bg-white hover:bg-zinc-200 text-zinc-950 text-xs font-semibold flex items-center gap-2 transition-colors disabled:opacity-50"
-        >
-          {saving ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
-          <span>{saving ? 'Kaydediliyor...' : 'Değişiklikleri Kaydet'}</span>
-        </button>
       </div>
 
-      {/* Save Toast Alert */}
-      {saveStatus && (
-        <div
-          className={`px-4 py-2.5 rounded-xl flex items-center gap-2.5 text-xs font-medium border animate-fadeIn ${
-            saveStatus.type === 'success'
-              ? 'bg-emerald-500/10 border-emerald-500/20 text-emerald-300'
-              : 'bg-rose-500/10 border-rose-500/20 text-rose-300'
-          }`}
-        >
-          {saveStatus.type === 'success' ? (
-            <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-          ) : (
-            <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
-          )}
-          <span>{saveStatus.message}</span>
-        </div>
-      )}
+      <SaveBar
+        dirty={form.dirty}
+        saving={saving}
+        onSave={handleSave}
+        onReset={form.reset}
+        status={saveStatus}
+      />
 
       {loading ? (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start animate-pulse">
@@ -238,7 +207,7 @@ export default function ClanTagSystemPage() {
           {/* LEFT COLUMN: Configuration Studio (7 Cols) */}
           <div className="lg:col-span-7 space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
+              <span className="text-[12px] font-semibold uppercase tracking-wider text-zinc-500">
                 KLAN TAG YAPILANDIRMASI
               </span>
 
@@ -269,8 +238,8 @@ export default function ClanTagSystemPage() {
                 <div className="space-y-4 animate-fadeIn">
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                     <div>
-                      <label className={LABEL_CLASS}>Verilecek / Alınacak Rol *</label>
-                      <select
+                      <label htmlFor="clantag-alan-1" className={LABEL_CLASS}>Verilecek / Alınacak Rol *</label>
+                      <select id="clantag-alan-1"
                         value={settings.roleId || ''}
                         onChange={(e) => updateSetting('roleId', e.target.value)}
                         className={INPUT_CLASS}
@@ -282,14 +251,14 @@ export default function ClanTagSystemPage() {
                           </option>
                         ))}
                       </select>
-                      <p className="text-[11px] text-zinc-500 mt-1">
+                      <p className="text-[12px] text-zinc-500 mt-1">
                         Etiketi alan üyeye verilir, çıkarandan geri alınır.
                       </p>
                     </div>
 
                     <div>
-                      <label className={LABEL_CLASS}>Log Bildirim Kanalı (İsteğe Bağlı)</label>
-                      <select
+                      <label htmlFor="clantag-alan-2" className={LABEL_CLASS}>Log Bildirim Kanalı (İsteğe Bağlı)</label>
+                      <select id="clantag-alan-2"
                         value={settings.logChannelId || ''}
                         onChange={(e) => updateSetting('logChannelId', e.target.value)}
                         className={INPUT_CLASS}
@@ -301,7 +270,7 @@ export default function ClanTagSystemPage() {
                           </option>
                         ))}
                       </select>
-                      <p className="text-[11px] text-zinc-500 mt-1">
+                      <p className="text-[12px] text-zinc-500 mt-1">
                         Tag alan ve bırakan üyelerin duyurusu buraya gider.
                       </p>
                     </div>
@@ -310,7 +279,7 @@ export default function ClanTagSystemPage() {
                   <div className="border-t border-white/[0.06]" />
 
                   <div className="space-y-3">
-                    <span className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500 block">
+                    <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500 block">
                       Etiket Kontrol Yöntemleri
                     </span>
 
@@ -322,15 +291,15 @@ export default function ClanTagSystemPage() {
                       <div>
                         <div className="text-xs font-medium text-zinc-100 flex items-center gap-2">
                           <span>Discord Klan Etiketi (Guild Identity)</span>
-                          <span className="px-1.5 py-0.5 rounded bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 text-[10px] font-mono">
+                          <span className="px-1.5 py-0.5 rounded bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 text-[11px] font-mono">
                             Önerilen
                           </span>
                         </div>
-                        <p className="text-[11px] text-zinc-500 mt-0.5">
+                        <p className="text-[12px] text-zinc-500 mt-0.5">
                           Kullanıcının profilinde bu sunucunun birincil klan rozeti aktif olduğunda algılar.
                         </p>
                       </div>
-                      <ToggleSwitch
+                      <ToggleSwitch label="Discord Klan Etiketi"
                         enabled={settings.checkClanTag}
                         onClick={(e) => {
                           e.stopPropagation();
@@ -349,11 +318,11 @@ export default function ClanTagSystemPage() {
                           <div className="text-xs font-medium text-zinc-100">
                             İsim / Sembol Tagı (Metin Tagı)
                           </div>
-                          <p className="text-[11px] text-zinc-500 mt-0.5">
+                          <p className="text-[12px] text-zinc-500 mt-0.5">
                             Kullanıcı adında veya takma adında belirlenen sembolü arar.
                           </p>
                         </div>
-                        <ToggleSwitch
+                        <ToggleSwitch label="İsim / Sembol Tagı"
                           enabled={settings.checkNameTag}
                           onClick={(e) => {
                             e.stopPropagation();
@@ -364,8 +333,8 @@ export default function ClanTagSystemPage() {
 
                       {settings.checkNameTag && (
                         <div className="pt-3 border-t border-white/[0.06]">
-                          <label className={LABEL_CLASS}>Aranacak Tag Metni / Sembolü *</label>
-                          <input
+                          <label htmlFor="clantag-alan-3" className={LABEL_CLASS}>Aranacak Tag Metni / Sembolü *</label>
+                          <input id="clantag-alan-3"
                             type="text"
                             value={settings.tagText || ''}
                             onChange={(e) => updateSetting('tagText', e.target.value)}
@@ -406,7 +375,7 @@ export default function ClanTagSystemPage() {
                   </div>
 
                   <div>
-                    <span className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500 block mb-1.5">
+                    <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500 block mb-1.5">
                       Kullanılabilir Değişkenler (Tıklayarak Kopyala)
                     </span>
                     <div className="flex flex-wrap gap-1.5">
@@ -416,7 +385,7 @@ export default function ClanTagSystemPage() {
                           type="button"
                           onClick={() => copyVariable(v.key)}
                           title={v.desc}
-                          className="px-2 py-1 rounded-lg bg-[#161618] hover:bg-[#1f1f23] border border-white/[0.06] hover:border-white/[0.14] text-zinc-300 hover:text-white text-[11px] font-mono flex items-center gap-1.5 transition-colors"
+                          className="px-2 py-1 rounded-lg bg-[#161618] hover:bg-[#1f1f23] border border-white/[0.06] hover:border-white/[0.14] text-zinc-300 hover:text-white text-[12px] font-mono flex items-center gap-1.5 transition-colors"
                         >
                           <span>{v.key}</span>
                           {copiedVar === v.key ? (
@@ -442,10 +411,10 @@ export default function ClanTagSystemPage() {
                           <span>{block.heading}</span>
                         </div>
                         <div>
-                          <label className="block text-[11px] font-medium text-zinc-400 mb-1">
+                          <label htmlFor={`clantag-alan-4-${block.tab}`} className="block text-[12px] font-medium text-zinc-400 mb-1">
                             Başlık
                           </label>
-                          <input
+                          <input id={`clantag-alan-4-${block.tab}`}
                             type="text"
                             value={settings[block.titleKey] || ''}
                             onFocus={() => setPreviewTab(block.tab)}
@@ -455,10 +424,10 @@ export default function ClanTagSystemPage() {
                           />
                         </div>
                         <div>
-                          <label className="block text-[11px] font-medium text-zinc-400 mb-1">
+                          <label htmlFor={`clantag-alan-5-${block.tab}`} className="block text-[12px] font-medium text-zinc-400 mb-1">
                             Açıklama
                           </label>
-                          <textarea
+                          <textarea id={`clantag-alan-5-${block.tab}`}
                             rows={3}
                             value={settings[block.descKey] || ''}
                             onFocus={() => setPreviewTab(block.tab)}
@@ -477,10 +446,10 @@ export default function ClanTagSystemPage() {
           {/* RIGHT COLUMN: Sticky Live Preview (5 Cols, compact height) */}
           <div className="lg:col-span-5 lg:sticky lg:top-5 space-y-2.5">
             <div className="flex items-center justify-between">
-              <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
+              <span className="text-[12px] font-semibold uppercase tracking-wider text-zinc-500">
                 CANLI ÖNİZLEME
               </span>
-              <span className="inline-flex items-center gap-1 text-[11px] font-mono text-zinc-400 bg-[#111113] border border-white/[0.08] px-2 py-0.5 rounded-md">
+              <span className="inline-flex items-center gap-1 text-[12px] font-mono text-zinc-400 bg-[#111113] border border-white/[0.08] px-2 py-0.5 rounded-md">
                 <Hash className="w-3 h-3 text-zinc-500" />
                 {selectedLogChannel ? selectedLogChannel.name : 'tag-log'}
               </span>
@@ -524,10 +493,10 @@ export default function ClanTagSystemPage() {
                   </div>
                   <div className="flex items-center gap-1.5">
                     <span className="text-xs font-semibold text-white">Midnight Bot</span>
-                    <span className="px-1.5 py-0.5 rounded bg-[#5865F2] text-white text-[9px] font-bold uppercase tracking-wider">
+                    <span className="px-1.5 py-0.5 rounded bg-[#5865F2] text-white text-[10px] font-bold uppercase tracking-wider">
                       BOT
                     </span>
-                    <span className="text-[10px] text-zinc-500 ml-1">Bugün 16:20</span>
+                    <span className="text-[11px] text-zinc-500 ml-1">Bugün 16:20</span>
                   </div>
                 </div>
 
@@ -539,7 +508,7 @@ export default function ClanTagSystemPage() {
                       style={{ backgroundColor: accentHex }}
                     />
 
-                    <div className="inline-flex items-center px-2 py-0.5 rounded text-[9px] font-semibold tracking-wider bg-white/[0.05] text-zinc-400 border border-white/[0.08] uppercase">
+                    <div className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-semibold tracking-wider bg-white/[0.05] text-zinc-400 border border-white/[0.08] uppercase">
                       COMPONENTS V2 • CONTAINER
                     </div>
 
@@ -554,26 +523,26 @@ export default function ClanTagSystemPage() {
 
                     <div className="border-t border-white/[0.06]" />
 
-                    <div className="space-y-1 text-[11px] text-zinc-300">
+                    <div className="space-y-1 text-[12px] text-zinc-300">
                       <div>
                         • <strong className="text-zinc-200">Kullanıcı:</strong>{' '}
-                        <span className="text-[#8ea1e1] bg-[#5865F2]/15 px-1.5 py-0.5 rounded font-mono text-[10px]">
+                        <span className="text-[#8ea1e1] bg-[#5865F2]/15 px-1.5 py-0.5 rounded font-mono text-[11px]">
                           @{viewerName}
                         </span>{' '}
-                        <span className="text-zinc-500 font-mono text-[10px]">({viewerId})</span>
+                        <span className="text-zinc-500 font-mono text-[11px]">({viewerId})</span>
                       </div>
                       <div>
                         •{' '}
                         <strong className="text-zinc-200">
                           {previewTab === 'add' ? 'Verilen Rol:' : 'Alınan Rol:'}
                         </strong>{' '}
-                        <span className="text-[#8ea1e1] bg-[#5865F2]/15 px-1.5 py-0.5 rounded font-mono text-[10px]">
+                        <span className="text-[#8ea1e1] bg-[#5865F2]/15 px-1.5 py-0.5 rounded font-mono text-[11px]">
                           @{selectedRole?.name || 'Ekip'}
                         </span>
                       </div>
                     </div>
 
-                    <div className="pt-2 border-t border-white/[0.06] text-[10px] text-zinc-500">
+                    <div className="pt-2 border-t border-white/[0.06] text-[11px] text-zinc-500">
                       Kullanıcı ID: {viewerId}
                     </div>
                   </div>
@@ -582,22 +551,22 @@ export default function ClanTagSystemPage() {
                     className="rounded-xl bg-[#1c1d22] border border-white/[0.08] border-l-4 p-3.5 space-y-2 animate-fadeIn"
                     style={{ borderLeftColor: accentHex }}
                   >
-                    <div className="text-[10px] font-medium text-zinc-400">🎗️ Sunucu Etiketi</div>
+                    <div className="text-[11px] font-medium text-zinc-400">🎗️ Sunucu Etiketi</div>
                     <div className="text-xs font-semibold text-white">
                       {parsePreview(activeTitle)}
                     </div>
                     <div className="text-xs text-zinc-300 leading-relaxed whitespace-pre-wrap">
                       <DiscordMarkdown text={parsePreview(activeDesc)} />
                     </div>
-                    <div className="border-t border-white/[0.06] pt-2 text-[11px] text-zinc-300">
+                    <div className="border-t border-white/[0.06] pt-2 text-[12px] text-zinc-300">
                       <strong className="text-zinc-200">
                         {previewTab === 'add' ? 'Verilen Rol:' : 'Alınan Rol:'}
                       </strong>{' '}
-                      <span className="text-[#8ea1e1] bg-[#5865F2]/15 px-1.5 py-0.5 rounded font-mono text-[10px]">
+                      <span className="text-[#8ea1e1] bg-[#5865F2]/15 px-1.5 py-0.5 rounded font-mono text-[11px]">
                         @{selectedRole?.name || 'Ekip'}
                       </span>
                     </div>
-                    <div className="text-[10px] text-zinc-500 pt-1">
+                    <div className="text-[11px] text-zinc-500 pt-1">
                       Kullanıcı ID: {viewerId}
                     </div>
                   </div>
@@ -605,7 +574,7 @@ export default function ClanTagSystemPage() {
               </div>
 
               {/* Footer Status Strip */}
-              <div className="pt-2.5 border-t border-white/[0.06] text-[11px] text-zinc-400 flex items-center justify-between flex-wrap gap-2">
+              <div className="pt-2.5 border-t border-white/[0.06] text-[12px] text-zinc-400 flex items-center justify-between flex-wrap gap-2">
                 <span>
                   Hedef Rol:{' '}
                   <strong className="text-zinc-200 font-medium">
@@ -613,7 +582,7 @@ export default function ClanTagSystemPage() {
                   </strong>
                 </span>
                 <div className="flex items-center gap-2.5">
-                  <span className="font-mono text-[10px] text-zinc-400 bg-[#161618] px-2 py-0.5 rounded border border-white/[0.06]">
+                  <span className="font-mono text-[11px] text-zinc-400 bg-[#161618] px-2 py-0.5 rounded border border-white/[0.06]">
                     {settings.messageType === 'CONTAINER' ? 'Components V2' : 'Embed'}
                   </span>
                   <span

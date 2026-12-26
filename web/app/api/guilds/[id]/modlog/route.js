@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { requireGuildManager, safeErrorResponse } from '@/lib/guildAuth';
+import { persistResponse, loadFailedResponse } from '@/lib/persist';
 import prisma from '@/lib/prisma';
 
 const BOT_API_URL = process.env.BOT_API_URL || 'http://bot:4000';
@@ -50,15 +51,20 @@ export async function GET(request, { params }) {
   // 2. Prisma veya fallbackStore
   try {
     let settings = null;
+    let dbFailed = false;
     try {
       if (prisma.modLogSettings) {
         settings = await prisma.modLogSettings.findUnique({ where: { id: guildId } });
       }
-    } catch (e) {}
+    } catch (e) {
+      dbFailed = true;
+    }
 
     if (!settings && fallbackStore.has(guildId)) {
       settings = fallbackStore.get(guildId);
     }
+
+    if (!settings && dbFailed) return loadFailedResponse();
 
     if (!settings) {
       settings = defaultSettings(guildId);
@@ -83,7 +89,9 @@ export async function POST(request, { params }) {
       id: guildId,
     };
 
-    fallbackStore.set(guildId, settings);
+    let savedSettings = settings;
+    let botSaved = false;
+    let dbSaved = false;
 
     // 1. Bot API'ye kaydet
     try {
@@ -93,10 +101,9 @@ export async function POST(request, { params }) {
         body: JSON.stringify({ guildId, settings }),
       });
       if (botRes.ok) {
-        const botData = await botRes.json();
-        if (botData.settings) {
-          fallbackStore.set(guildId, botData.settings);
-        }
+        botSaved = true;
+        const botData = await botRes.json().catch(() => ({}));
+        if (botData.settings) savedSettings = botData.settings;
       }
     } catch (botErr) {
       console.warn('[Web API] Bota ayar gönderilemedi, veritabanına doğrudan yazılıyor:', botErr.message);
@@ -110,12 +117,14 @@ export async function POST(request, { params }) {
           update: settings,
           create: settings,
         });
+        dbSaved = true;
       }
     } catch (prismaErr) {
       console.warn('Prisma kayıt uyarısı:', prismaErr.message);
     }
 
-    return NextResponse.json({ success: true, settings });
+    if (botSaved || dbSaved) fallbackStore.set(guildId, savedSettings);
+    return persistResponse({ bot: botSaved, db: dbSaved }, { settings: savedSettings });
   } catch (err) {
     return safeErrorResponse('Web API ModLog POST', err, 'Mod-Log ayarları kaydedilemedi.', 500);
   }

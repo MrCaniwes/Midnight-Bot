@@ -4,12 +4,13 @@ import { notifyModuleStatus } from '@/lib/moduleStatus';
 import React, { useState, useEffect } from 'react';
 import { useParams } from 'next/navigation';
 import {
-  Save,
-  CheckCircle2,
-  XCircle,
   Hash,
-  RefreshCw,
 } from 'lucide-react';
+import ToggleSwitch from '@/components/dashboard/ToggleSwitch';
+import SaveBar from '@/components/dashboard/SaveBar';
+import { useSettingsForm } from '@/components/dashboard/useSettingsForm';
+import { usePanel } from '@/components/dashboard/PanelProvider';
+import IdPicker from '@/components/dashboard/IdPicker';
 
 const INPUT_CLASS =
   'w-full px-3 py-2 rounded-xl bg-[#161618] border border-white/[0.08] focus:border-zinc-500 text-xs text-zinc-100 placeholder-zinc-500 outline-none transition-colors';
@@ -54,26 +55,6 @@ const PREVIEW_TABS = [
   { id: 'ban_add', label: 'Yasak', color: '#E74C3C', title: '🔨 Üye Yasaklandı!', subtitle: '>> Bir üye sunucudan yasaklandı!' },
 ];
 
-function ToggleSwitch({ enabled, onClick }) {
-  return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={enabled}
-      onClick={onClick}
-      className={`relative inline-flex h-5 w-9 p-0.5 shrink-0 cursor-pointer rounded-full transition-colors duration-200 focus:outline-none ${
-        enabled ? 'bg-emerald-500' : 'bg-zinc-700'
-      }`}
-    >
-      <span
-        className={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow transition duration-200 ${
-          enabled ? 'translate-x-4' : 'translate-x-0'
-        }`}
-      />
-    </button>
-  );
-}
-
 export default function ModLogPage() {
   const params = useParams();
   const guildId = params?.id;
@@ -81,6 +62,7 @@ export default function ModLogPage() {
   const [user, setUser] = useState(null);
   const [guildDetails, setGuildDetails] = useState(null);
   const [loading, setLoading] = useState(true);
+  const { failLoad } = usePanel();
   const [saving, setSaving] = useState(false);
   const [saveStatus, setSaveStatus] = useState(null);
   const [sectionTab, setSectionTab] = useState('general'); // 'general' | 'events'
@@ -130,15 +112,20 @@ export default function ModLogPage() {
           if (mData.settings) {
             setSettings(mData.settings);
           }
+        } else {
+          failLoad();
         }
       } catch (err) {
         console.error('ModLog veri yükleme hatası:', err);
+        failLoad();
       } finally {
         setLoading(false);
       }
     }
     loadData();
   }, [guildId]);
+
+  const form = useSettingsForm(settings, setSettings, !loading);
 
   const handleSave = async () => {
     if (!guildId) return;
@@ -152,12 +139,13 @@ export default function ModLogPage() {
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Ayarlar kaydedilemedi');
-      setSaveStatus('success');
+      if (data.settings) setSettings(data.settings);
+      form.markSaved(data.settings ? undefined : settings);
+      setSaveStatus({ type: data.warning ? 'warning' : 'success', text: data.warning || 'Mod-Log ayarları kaydedildi.' });
       notifyModuleStatus('modlog', settings.enabled);
-      setTimeout(() => setSaveStatus(null), 3500);
     } catch (err) {
       console.error('Kayıt hatası:', err);
-      setSaveStatus('error');
+      setSaveStatus({ type: 'error', text: err.message });
     } finally {
       setSaving(false);
     }
@@ -198,49 +186,26 @@ export default function ModLogPage() {
               }`}
             />
             <span className="text-xs font-medium text-zinc-200">Mod-Log Sistemi</span>
-            <ToggleSwitch
+            <ToggleSwitch label="Mod-Log Sistemi"
               enabled={settings.enabled}
               onClick={() => toggleSetting('enabled')}
             />
           </div>
 
-          <div className="bg-[#111113] border border-white/[0.08] rounded-xl px-3 py-2 text-[11px] font-mono text-zinc-400">
+          <div className="bg-[#111113] border border-white/[0.08] rounded-xl px-3 py-2 text-[12px] font-mono text-zinc-400">
             <span className="text-zinc-200 font-semibold">{activeEventCount}</span>/10 olay aktif
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={handleSave}
-          disabled={saving || loading}
-          className="px-4 py-2 rounded-xl bg-white hover:bg-zinc-200 text-zinc-950 text-xs font-semibold flex items-center gap-2 transition-colors disabled:opacity-50"
-        >
-          {saving ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
-          <span>{saving ? 'Kaydediliyor...' : 'Değişiklikleri Kaydet'}</span>
-        </button>
       </div>
 
-      {/* Save Toast */}
-      {saveStatus && (
-        <div
-          className={`px-4 py-2.5 rounded-xl flex items-center gap-2.5 text-xs font-medium border animate-fadeIn ${
-            saveStatus === 'success'
-              ? 'bg-emerald-500/10 border-emerald-500/20 text-emerald-300'
-              : 'bg-rose-500/10 border-rose-500/20 text-rose-300'
-          }`}
-        >
-          {saveStatus === 'success' ? (
-            <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-          ) : (
-            <XCircle className="w-4 h-4 text-rose-400 shrink-0" />
-          )}
-          <span>
-            {saveStatus === 'success'
-              ? 'Mod-Log ayarları başarıyla kaydedildi!'
-              : 'Ayarlar kaydedilirken bir hata oluştu.'}
-          </span>
-        </div>
-      )}
+      <SaveBar
+        dirty={form.dirty}
+        saving={saving}
+        onSave={handleSave}
+        onReset={form.reset}
+        status={saveStatus}
+      />
 
       {loading ? (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start animate-pulse">
@@ -252,7 +217,7 @@ export default function ModLogPage() {
           {/* LEFT COLUMN: Configuration Studio (7 Cols) */}
           <div className="lg:col-span-7 space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
+              <span className="text-[12px] font-semibold uppercase tracking-wider text-zinc-500">
                 MOD-LOG YAPILANDIRMASI
               </span>
 
@@ -283,8 +248,8 @@ export default function ModLogPage() {
                 <div className="space-y-4 animate-fadeIn">
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                     <div>
-                      <label className={LABEL_CLASS}>Log Bildirim Kanalı *</label>
-                      <select
+                      <label htmlFor="modlog-alan-1" className={LABEL_CLASS}>Log Bildirim Kanalı *</label>
+                      <select id="modlog-alan-1"
                         value={settings.channelId || ''}
                         onChange={(e) =>
                           setSettings((prev) => ({ ...prev, channelId: e.target.value }))
@@ -298,7 +263,7 @@ export default function ModLogPage() {
                           </option>
                         ))}
                       </select>
-                      <p className="text-[11px] text-zinc-500 mt-1">
+                      <p className="text-[12px] text-zinc-500 mt-1">
                         Botun bu kanala mesaj gönderme yetkisi olmalıdır.
                       </p>
                     </div>
@@ -339,11 +304,11 @@ export default function ModLogPage() {
                       <div className="text-xs font-medium text-zinc-100">
                         Bot Eylemlerini Yoksay
                       </div>
-                      <p className="text-[11px] text-zinc-500 mt-0.5">
+                      <p className="text-[12px] text-zinc-500 mt-0.5">
                         Botların mesaj silmelerini veya hareketlerini loglamaz (log kirliliğini önler).
                       </p>
                     </div>
-                    <ToggleSwitch
+                    <ToggleSwitch label="Bot Eylemlerini Yoksay"
                       enabled={settings.ignoreBots}
                       onClick={(e) => {
                         e.stopPropagation();
@@ -352,23 +317,14 @@ export default function ModLogPage() {
                     />
                   </div>
 
-                  <div>
-                    <label className={LABEL_CLASS}>
-                      Yoksayılacak Metin Kanalları (İsteğe Bağlı)
-                    </label>
-                    <input
-                      type="text"
-                      value={settings.ignoredChannels || ''}
-                      onChange={(e) =>
-                        setSettings((prev) => ({ ...prev, ignoredChannels: e.target.value }))
-                      }
-                      placeholder="Kanal ID'lerini virgülle ayırın (örn: 12345678, 87654321)"
-                      className={`${INPUT_CLASS} font-mono`}
-                    />
-                    <p className="text-[11px] text-zinc-500 mt-1">
-                      Bu kanallarda silinen veya düzenlenen mesajlar için log üretilmez.
-                    </p>
-                  </div>
+                  <IdPicker
+                    label="Yoksayılacak Metin Kanalları (İsteğe Bağlı)"
+                    hint="Bu kanallarda silinen veya düzenlenen mesajlar için log üretilmez."
+                    emptyText="Yoksayılan kanal yok"
+                    options={guildDetails?.textChannels || []}
+                    value={settings.ignoredChannels}
+                    onChange={(value) => setSettings((prev) => ({ ...prev, ignoredChannels: value }))}
+                  />
                 </div>
               )}
 
@@ -376,10 +332,10 @@ export default function ModLogPage() {
               {sectionTab === 'events' && (
                 <div className="space-y-4 animate-fadeIn">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <p className="text-[11px] text-zinc-500">
+                    <p className="text-[12px] text-zinc-500">
                       Loglanmasını istediğiniz sunucu olaylarını açıp kapatın.
                     </p>
-                    <div className="flex items-center gap-1.5 text-[11px]">
+                    <div className="flex items-center gap-1.5 text-[12px]">
                       <button
                         type="button"
                         onClick={() => setAllEvents(true)}
@@ -402,7 +358,7 @@ export default function ModLogPage() {
                       key={group.title}
                       className={`space-y-2.5 ${gIdx > 0 ? 'pt-3 border-t border-white/[0.06]' : ''}`}
                     >
-                      <span className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500 block">
+                      <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500 block">
                         {group.title}
                       </span>
 
@@ -419,11 +375,11 @@ export default function ModLogPage() {
                                 <div className="text-xs font-medium text-zinc-100 truncate">
                                   {ev.title}
                                 </div>
-                                <div className="text-[11px] text-zinc-500 truncate mt-0.5">
+                                <div className="text-[12px] text-zinc-500 truncate mt-0.5">
                                   {ev.desc}
                                 </div>
                               </div>
-                              <ToggleSwitch
+                              <ToggleSwitch label={ev.title}
                                 enabled={checked}
                                 onClick={(e) => {
                                   e.stopPropagation();
@@ -444,10 +400,10 @@ export default function ModLogPage() {
           {/* RIGHT COLUMN: Sticky Live Preview (5 Cols, compact height) */}
           <div className="lg:col-span-5 lg:sticky lg:top-5 space-y-2.5">
             <div className="flex items-center justify-between">
-              <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
+              <span className="text-[12px] font-semibold uppercase tracking-wider text-zinc-500">
                 CANLI ÖNİZLEME
               </span>
-              <span className="inline-flex items-center gap-1 text-[11px] font-mono text-zinc-400 bg-[#111113] border border-white/[0.08] px-2 py-0.5 rounded-md">
+              <span className="inline-flex items-center gap-1 text-[12px] font-mono text-zinc-400 bg-[#111113] border border-white/[0.08] px-2 py-0.5 rounded-md">
                 <Hash className="w-3 h-3 text-zinc-500" />
                 {selectedChannel?.name || 'mod-log'}
               </span>
@@ -455,7 +411,7 @@ export default function ModLogPage() {
 
             <div className="rounded-2xl bg-[#111113] border border-white/[0.08] p-4 space-y-3">
               {/* 5 Sample Event Switcher */}
-              <div className="flex overflow-x-auto sm:grid sm:grid-cols-5 gap-1 bg-[#161618] p-1 rounded-xl border border-white/[0.06] text-[11px] font-medium subtle-scroll">
+              <div className="flex overflow-x-auto sm:grid sm:grid-cols-5 gap-1 bg-[#161618] p-1 rounded-xl border border-white/[0.06] text-[12px] font-medium subtle-scroll">
                 {PREVIEW_TABS.map((tab) => (
                   <button
                     key={tab.id}
@@ -481,10 +437,10 @@ export default function ModLogPage() {
                   </div>
                   <div className="flex items-center gap-1.5">
                     <span className="text-xs font-semibold text-white">Midnight Bot</span>
-                    <span className="px-1.5 py-0.5 rounded bg-[#5865F2] text-white text-[9px] font-bold uppercase tracking-wider">
+                    <span className="px-1.5 py-0.5 rounded bg-[#5865F2] text-white text-[10px] font-bold uppercase tracking-wider">
                       BOT
                     </span>
-                    <span className="text-[10px] text-zinc-500 ml-1">Bugün 14:30</span>
+                    <span className="text-[11px] text-zinc-500 ml-1">Bugün 14:30</span>
                   </div>
                 </div>
 
@@ -505,7 +461,7 @@ export default function ModLogPage() {
                         className="absolute top-0 left-0 right-0 h-1"
                         style={{ backgroundColor: activePreviewMeta.color }}
                       />
-                      <div className="inline-flex items-center px-2 py-0.5 rounded text-[9px] font-semibold tracking-wider bg-white/[0.05] text-zinc-400 border border-white/[0.08] uppercase">
+                      <div className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-semibold tracking-wider bg-white/[0.05] text-zinc-400 border border-white/[0.08] uppercase">
                         COMPONENTS V2 • LOG
                       </div>
                     </>
@@ -516,7 +472,7 @@ export default function ModLogPage() {
                       <div className="text-xs font-semibold text-white">
                         {activePreviewMeta.title}
                       </div>
-                      <div className="text-[11px] font-medium text-zinc-400">
+                      <div className="text-[12px] font-medium text-zinc-400">
                         {activePreviewMeta.subtitle}
                       </div>
                     </div>
@@ -530,19 +486,19 @@ export default function ModLogPage() {
                     )}
                   </div>
 
-                  <div className="text-[11px] text-zinc-300 space-y-1.5 leading-relaxed">
+                  <div className="text-[12px] text-zinc-300 space-y-1.5 leading-relaxed">
                     {previewTab === 'msg_delete' && (
                       <>
                         <div>
                           <strong className="text-zinc-200">Yazan:</strong>{' '}
-                          <span className="bg-[#5865F2]/15 text-[#8ea1e1] px-1.5 py-0.5 rounded font-mono text-[10px]">
+                          <span className="bg-[#5865F2]/15 text-[#8ea1e1] px-1.5 py-0.5 rounded font-mono text-[11px]">
                             @{user?.global_name || user?.username || 'Kullanıcı'}
                           </span>{' '}
-                          <span className="text-zinc-500 font-mono text-[10px]">({user?.id || '100000000000000000'})</span>
+                          <span className="text-zinc-500 font-mono text-[11px]">({user?.id || '100000000000000000'})</span>
                         </div>
                         <div>
                           <strong className="text-zinc-200">Silen Yetkili:</strong>{' '}
-                          <span className="bg-[#5865F2]/15 text-[#8ea1e1] px-1.5 py-0.5 rounded font-mono text-[10px]">
+                          <span className="bg-[#5865F2]/15 text-[#8ea1e1] px-1.5 py-0.5 rounded font-mono text-[11px]">
                             @{user?.global_name || user?.username || 'Yetkili'}
                           </span>
                         </div>
@@ -551,7 +507,7 @@ export default function ModLogPage() {
                           <span className="text-zinc-200 font-mono">#sohbet</span>
                         </div>
                         <div className="pt-1">
-                          <div className="pl-2.5 border-l-2 border-zinc-600 text-zinc-300 bg-[#111113] py-1.5 pr-2 rounded-r text-[11px]">
+                          <div className="pl-2.5 border-l-2 border-zinc-600 text-zinc-300 bg-[#111113] py-1.5 pr-2 rounded-r text-[12px]">
                             Örnek silinen mesaj içeriği burada görünür.
                           </div>
                         </div>
@@ -562,10 +518,10 @@ export default function ModLogPage() {
                       <>
                         <div>
                           <strong className="text-zinc-200">Yazan:</strong>{' '}
-                          <span className="bg-[#5865F2]/15 text-[#8ea1e1] px-1.5 py-0.5 rounded font-mono text-[10px]">
+                          <span className="bg-[#5865F2]/15 text-[#8ea1e1] px-1.5 py-0.5 rounded font-mono text-[11px]">
                             @{user?.global_name || user?.username || 'Kullanıcı'}
                           </span>{' '}
-                          <span className="text-zinc-500 font-mono text-[10px]">• #sohbet</span>
+                          <span className="text-zinc-500 font-mono text-[11px]">• #sohbet</span>
                         </div>
                         <div className="space-y-1 pt-1">
                           <div className="pl-2.5 border-l-2 border-amber-500/70 text-zinc-400 bg-[#111113] py-1 pr-2 rounded-r line-through">
@@ -582,13 +538,13 @@ export default function ModLogPage() {
                       <>
                         <div>
                           <strong className="text-zinc-200">Kullanıcı:</strong>{' '}
-                          <span className="bg-[#5865F2]/15 text-[#8ea1e1] px-1.5 py-0.5 rounded font-mono text-[10px]">
+                          <span className="bg-[#5865F2]/15 text-[#8ea1e1] px-1.5 py-0.5 rounded font-mono text-[11px]">
                             @{user?.global_name || user?.username || 'Kullanıcı'}
                           </span>
                         </div>
                         <div>
                           <strong className="text-zinc-200">Eklenen Rol:</strong>{' '}
-                          <span className="bg-emerald-500/15 text-emerald-300 px-1.5 py-0.5 rounded font-mono text-[10px]">
+                          <span className="bg-emerald-500/15 text-emerald-300 px-1.5 py-0.5 rounded font-mono text-[11px]">
                             @Yönetici
                           </span>
                         </div>
@@ -599,7 +555,7 @@ export default function ModLogPage() {
                       <>
                         <div>
                           <strong className="text-zinc-200">Kullanıcı:</strong>{' '}
-                          <span className="bg-[#5865F2]/15 text-[#8ea1e1] px-1.5 py-0.5 rounded font-mono text-[10px]">
+                          <span className="bg-[#5865F2]/15 text-[#8ea1e1] px-1.5 py-0.5 rounded font-mono text-[11px]">
                             @{user?.global_name || user?.username || 'Kullanıcı'}
                           </span>
                         </div>
@@ -614,13 +570,13 @@ export default function ModLogPage() {
                       <>
                         <div>
                           <strong className="text-zinc-200">Kullanıcı:</strong>{' '}
-                          <span className="bg-rose-500/15 text-rose-300 px-1.5 py-0.5 rounded font-mono text-[10px]">
+                          <span className="bg-rose-500/15 text-rose-300 px-1.5 py-0.5 rounded font-mono text-[11px]">
                             @ZararlıHesap
                           </span>
                         </div>
                         <div>
                           <strong className="text-zinc-200">Yasaklayan:</strong>{' '}
-                          <span className="bg-[#5865F2]/15 text-[#8ea1e1] px-1.5 py-0.5 rounded font-mono text-[10px]">
+                          <span className="bg-[#5865F2]/15 text-[#8ea1e1] px-1.5 py-0.5 rounded font-mono text-[11px]">
                             @{user?.global_name || user?.username || 'Yetkili'}
                           </span>
                         </div>
@@ -631,14 +587,14 @@ export default function ModLogPage() {
                     )}
                   </div>
 
-                  <div className="pt-2 border-t border-white/[0.06] text-[10px] text-zinc-500">
+                  <div className="pt-2 border-t border-white/[0.06] text-[11px] text-zinc-500">
                     bugün saat 11:40
                   </div>
                 </div>
               </div>
 
               {/* Footer Status Strip */}
-              <div className="pt-2.5 border-t border-white/[0.06] text-[11px] text-zinc-400 flex items-center justify-between flex-wrap gap-2">
+              <div className="pt-2.5 border-t border-white/[0.06] text-[12px] text-zinc-400 flex items-center justify-between flex-wrap gap-2">
                 <span>
                   Kanal:{' '}
                   <strong className="text-zinc-200 font-medium">
@@ -646,7 +602,7 @@ export default function ModLogPage() {
                   </strong>
                 </span>
                 <div className="flex items-center gap-2.5">
-                  <span className="font-mono text-[10px] text-zinc-400 bg-[#161618] px-2 py-0.5 rounded border border-white/[0.06]">
+                  <span className="font-mono text-[11px] text-zinc-400 bg-[#161618] px-2 py-0.5 rounded border border-white/[0.06]">
                     {isContainer ? 'Components V2' : 'Embed'}
                   </span>
                   <span

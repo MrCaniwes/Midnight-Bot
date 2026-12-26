@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { requireGuildManager, safeErrorResponse } from '@/lib/guildAuth';
+import { persistResponse, loadFailedResponse } from '@/lib/persist';
 
 const BOT_API_URL = process.env.BOT_API_URL || 'http://localhost:4000';
 const fallbackStore = globalThis.__level_store || (globalThis.__level_store = new Map());
@@ -43,7 +44,8 @@ export async function GET(request, { params }) {
   }
 
   // 2. Fallback
-  const cached = fallbackStore.get(guildId) || { ...DEFAULT_SETTINGS, guildId };
+  const cached = fallbackStore.get(guildId);
+  if (!cached) return loadFailedResponse();
   return NextResponse.json({
     settings: cached,
     leaderboard: [],
@@ -81,8 +83,6 @@ export async function POST(request, { params }) {
       boosterMultiplier: Number(body.boosterMultiplier) || 1.5,
     };
 
-    fallbackStore.set(guildId, settings);
-
     // Bot API'ye kaydet
     let botNotified = false;
     try {
@@ -96,11 +96,8 @@ export async function POST(request, { params }) {
       console.warn('[Web API Levels] Bot senkronizasyon hatası:', e.message);
     }
 
-    return NextResponse.json({
-      success: true,
-      botNotified,
-      settings,
-    });
+    if (botNotified) fallbackStore.set(guildId, settings);
+    return persistResponse({ bot: botNotified, db: false }, { settings });
   } catch (err) {
     return safeErrorResponse('Web API Levels POST', err, 'Seviye ayarları kaydedilemedi.', 500);
   }

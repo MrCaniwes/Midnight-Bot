@@ -5,9 +5,6 @@ import React, { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { useParams } from 'next/navigation';
 import {
-  RefreshCw,
-  CheckCircle2,
-  AlertCircle,
   Coins,
   Briefcase,
   Heart,
@@ -17,18 +14,21 @@ import {
   Plus,
   Trash2,
   Edit2,
-  Save,
   Sliders,
   Users,
   X,
   Search,
   Dices,
 } from 'lucide-react';
+import ToggleSwitch from '@/components/dashboard/ToggleSwitch';
+import SaveBar from '@/components/dashboard/SaveBar';
+import { useSettingsForm } from '@/components/dashboard/useSettingsForm';
+import { usePanel } from '@/components/dashboard/PanelProvider';
 
 const INPUT_CLASS =
   'w-full px-3 py-2 rounded-xl bg-[#111113] border border-white/[0.08] focus:border-zinc-500 text-xs text-zinc-100 placeholder-zinc-500 outline-none transition-colors';
 
-const LABEL_CLASS = 'block text-[11px] font-medium text-zinc-400 mb-1';
+const LABEL_CLASS = 'block text-[12px] font-medium text-zinc-400 mb-1';
 
 const MODAL_TITLES = {
   job: 'Meslek',
@@ -45,32 +45,13 @@ const GAME_TYPE_LABELS = {
   CHOICE: 'Seçimli Tahmin',
 };
 
-function ToggleSwitch({ enabled, onClick }) {
-  return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={enabled}
-      onClick={onClick}
-      className={`relative inline-flex h-5 w-9 p-0.5 shrink-0 cursor-pointer rounded-full transition-colors duration-200 focus:outline-none ${
-        enabled ? 'bg-emerald-500' : 'bg-zinc-700'
-      }`}
-    >
-      <span
-        className={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow transition duration-200 ${
-          enabled ? 'translate-x-4' : 'translate-x-0'
-        }`}
-      />
-    </button>
-  );
-}
-
 export default function EconomyDashboardPage() {
   const params = useParams();
   const guildId = params?.id;
 
   const [guildDetails, setGuildDetails] = useState(null);
   const [loading, setLoading] = useState(true);
+  const { failLoad } = usePanel();
   const [mounted, setMounted] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saveStatus, setSaveStatus] = useState(null);
@@ -131,9 +112,12 @@ export default function EconomyDashboardPage() {
           if (Array.isArray(ecoData.leaderboard)) {
             setLeaderboard(ecoData.leaderboard);
           }
+        } else {
+          failLoad();
         }
       } catch (err) {
         console.error('Ekonomi verisi yüklenirken hata:', err);
+        failLoad();
       } finally {
         setLoading(false);
       }
@@ -141,6 +125,8 @@ export default function EconomyDashboardPage() {
 
     loadData();
   }, [guildId]);
+
+  const form = useSettingsForm(settings, setSettings, !loading);
 
   const handleSave = async () => {
     setSaving(true);
@@ -155,11 +141,12 @@ export default function EconomyDashboardPage() {
       const data = await res.json();
       if (res.ok && data.success) {
         setSaveStatus({
-          type: 'success',
-          text: 'Ekonomi ve mağaza ayarları başarıyla kaydedildi!',
+          type: data.warning ? 'warning' : 'success',
+          text: data.warning || 'Ekonomi ve mağaza ayarları kaydedildi.',
         });
-          notifyModuleStatus('economy', settings.enabled);
+        notifyModuleStatus('economy', settings.enabled);
         if (data.settings) setSettings(data.settings);
+        form.markSaved(data.settings ? undefined : settings);
       } else {
         setSaveStatus({ type: 'error', text: data.error || 'Kaydetme işlemi başarısız oldu.' });
       }
@@ -167,7 +154,6 @@ export default function EconomyDashboardPage() {
       setSaveStatus({ type: 'error', text: 'Bağlantı hatası: ' + err.message });
     } finally {
       setSaving(false);
-      setTimeout(() => setSaveStatus(null), 4000);
     }
   };
 
@@ -422,7 +408,7 @@ export default function EconomyDashboardPage() {
               }`}
             />
             <span className="text-xs font-medium text-zinc-200">Ekonomi & Mağaza</span>
-            <ToggleSwitch
+            <ToggleSwitch label="Ekonomi & Mağaza"
               enabled={settings.enabled}
               onClick={() => setSettings((prev) => ({ ...prev, enabled: !prev.enabled }))}
             />
@@ -434,34 +420,15 @@ export default function EconomyDashboardPage() {
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={handleSave}
-          disabled={saving || loading}
-          className="px-4 py-2 rounded-xl bg-white hover:bg-zinc-200 text-zinc-950 text-xs font-semibold flex items-center gap-2 transition-colors disabled:opacity-50"
-        >
-          {saving ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
-          <span>{saving ? 'Kaydediliyor...' : 'Değişiklikleri Kaydet'}</span>
-        </button>
       </div>
 
-      {/* Save Status Toast */}
-      {saveStatus && (
-        <div
-          className={`px-4 py-2.5 rounded-xl flex items-center gap-2.5 text-xs font-medium border animate-fadeIn ${
-            saveStatus.type === 'success'
-              ? 'bg-emerald-500/10 border-emerald-500/20 text-emerald-300'
-              : 'bg-rose-500/10 border-rose-500/20 text-rose-300'
-          }`}
-        >
-          {saveStatus.type === 'success' ? (
-            <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-          ) : (
-            <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
-          )}
-          <span>{saveStatus.text}</span>
-        </div>
-      )}
+      <SaveBar
+        dirty={form.dirty}
+        saving={saving}
+        onSave={handleSave}
+        onReset={form.reset}
+        status={saveStatus}
+      />
 
       {/* Category Switcher */}
       <div className="flex items-center gap-1 overflow-x-auto p-1 rounded-xl bg-[#111113] border border-white/[0.08] subtle-scroll">
@@ -482,7 +449,7 @@ export default function EconomyDashboardPage() {
               <Icon className="w-3.5 h-3.5 text-zinc-400" />
               <span>{tab.label}</span>
               {tab.count !== undefined && (
-                <span className="px-1.5 py-0.2 rounded-md bg-[#111113] border border-white/[0.06] text-[10px] font-mono text-zinc-400">
+                <span className="px-1.5 py-0.2 rounded-md bg-[#111113] border border-white/[0.06] text-[11px] font-mono text-zinc-400">
                   {tab.count}
                 </span>
               )}
@@ -510,7 +477,7 @@ export default function EconomyDashboardPage() {
                       ({settings[activeTab]?.length || 0})
                     </span>
                   </h2>
-                  <p className="text-[11px] text-zinc-500 mt-0.5">{activeCatalog.desc}</p>
+                  <p className="text-[12px] text-zinc-500 mt-0.5">{activeCatalog.desc}</p>
                 </div>
 
                 <button
@@ -552,7 +519,7 @@ export default function EconomyDashboardPage() {
                               <h3 className="font-semibold text-xs text-white truncate">
                                 {item.isim}
                               </h3>
-                              <span className="text-[11px] font-mono text-zinc-300">
+                              <span className="text-[12px] font-mono text-zinc-300">
                                 {item.fiyat?.toLocaleString()} {settings.currencyEmoji}
                               </span>
                             </div>
@@ -578,12 +545,12 @@ export default function EconomyDashboardPage() {
                           </div>
                         </div>
 
-                        <p className="text-[11px] text-zinc-400 leading-relaxed line-clamp-2 min-h-[32px]">
+                        <p className="text-[12px] text-zinc-400 leading-relaxed line-clamp-2 min-h-[32px]">
                           {item.aciklama || 'Açıklama belirtilmedi.'}
                         </p>
                       </div>
 
-                      <div className="pt-2.5 border-t border-white/[0.06] space-y-1 text-[11px]">
+                      <div className="pt-2.5 border-t border-white/[0.06] space-y-1 text-[12px]">
                         {activeCatalog.metaRows(item).map((row) => (
                           <div key={row.label} className="flex items-center justify-between">
                             <span className="text-zinc-500">{row.label}:</span>
@@ -626,7 +593,7 @@ export default function EconomyDashboardPage() {
                           ({indexedGames.length})
                         </span>
                       </h2>
-                      <p className="text-[11px] text-zinc-500 mt-0.5">
+                      <p className="text-[12px] text-zinc-500 mt-0.5">
                         Yerleşik oyunların oranlarını düzenleyin veya{' '}
                         <code className="text-zinc-300 font-mono">/bahis</code>{' '}
                         komutuyla oynanabilen özel bahis oyunları oluşturun.
@@ -645,7 +612,7 @@ export default function EconomyDashboardPage() {
 
                   {/* Yerleşik Oyunlar */}
                   <div className="space-y-3">
-                    <div className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
+                    <div className="text-[12px] font-semibold uppercase tracking-wider text-zinc-500">
                       Yerleşik Oyunlar
                     </div>
                     <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
@@ -664,14 +631,14 @@ export default function EconomyDashboardPage() {
                                   <h3 className="font-semibold text-xs text-white truncate">
                                     {game.isim}
                                   </h3>
-                                  <span className="text-[10px] font-mono text-zinc-400">
+                                  <span className="text-[11px] font-mono text-zinc-400">
                                     {game.command || `/${game.id}`}
                                   </span>
                                 </div>
                               </div>
 
                               <div className="flex items-center gap-2 shrink-0">
-                                <ToggleSwitch
+                                <ToggleSwitch label={game.isim}
                                   enabled={game.enabled !== false}
                                   onClick={() => handleToggleGame(game._idx)}
                                 />
@@ -688,12 +655,12 @@ export default function EconomyDashboardPage() {
                               </div>
                             </div>
 
-                            <p className="text-[11px] text-zinc-400 leading-relaxed line-clamp-2 min-h-[32px]">
+                            <p className="text-[12px] text-zinc-400 leading-relaxed line-clamp-2 min-h-[32px]">
                               {game.aciklama}
                             </p>
                           </div>
 
-                          <div className="pt-2.5 border-t border-white/[0.06] space-y-1 text-[11px]">
+                          <div className="pt-2.5 border-t border-white/[0.06] space-y-1 text-[12px]">
                             <div className="flex items-center justify-between">
                               <span className="text-zinc-500">Bahis Limiti:</span>
                               <span className="font-mono text-zinc-200">
@@ -745,10 +712,10 @@ export default function EconomyDashboardPage() {
                   {/* Özel Bahis Oyunları */}
                   <div className="space-y-3">
                     <div className="flex items-center justify-between">
-                      <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
+                      <span className="text-[12px] font-semibold uppercase tracking-wider text-zinc-500">
                         Özel Bahis Oyunları (/bahis oyna)
                       </span>
-                      <span className="text-[11px] font-mono text-zinc-500">
+                      <span className="text-[12px] font-mono text-zinc-500">
                         {customGames.length} Özel Oyun
                       </span>
                     </div>
@@ -759,7 +726,7 @@ export default function EconomyDashboardPage() {
                         <p className="text-xs font-medium text-zinc-300">
                           Henüz özel bahis oyunu eklenmedi.
                         </p>
-                        <p className="text-[11px] text-zinc-500 max-w-md mx-auto">
+                        <p className="text-[12px] text-zinc-500 max-w-md mx-auto">
                           Şans Çarkı, Özel Slot veya Seçimli Tahmin motorlarını kullanarak sunucunuza özel oyunlar oluşturabilirsiniz.
                         </p>
                         <button
@@ -788,7 +755,7 @@ export default function EconomyDashboardPage() {
                                     <h3 className="font-semibold text-xs text-white truncate">
                                       {game.isim}
                                     </h3>
-                                    <span className="text-[10px] font-mono text-zinc-400">
+                                    <span className="text-[11px] font-mono text-zinc-400">
                                       {GAME_TYPE_LABELS[game.gameType] ||
                                         'Özel Oyun'}
                                     </span>
@@ -796,7 +763,7 @@ export default function EconomyDashboardPage() {
                                 </div>
 
                                 <div className="flex items-center gap-1.5 shrink-0">
-                                  <ToggleSwitch
+                                  <ToggleSwitch label={game.isim}
                                     enabled={game.enabled !== false}
                                     onClick={() => handleToggleGame(game._idx)}
                                   />
@@ -823,12 +790,12 @@ export default function EconomyDashboardPage() {
                                 </div>
                               </div>
 
-                              <p className="text-[11px] text-zinc-400 leading-relaxed line-clamp-2 min-h-[32px]">
+                              <p className="text-[12px] text-zinc-400 leading-relaxed line-clamp-2 min-h-[32px]">
                                 {game.aciklama || 'Açıklama belirtilmedi.'}
                               </p>
                             </div>
 
-                            <div className="pt-2.5 border-t border-white/[0.06] space-y-1 text-[11px]">
+                            <div className="pt-2.5 border-t border-white/[0.06] space-y-1 text-[12px]">
                               <div className="flex items-center justify-between">
                                 <span className="text-zinc-500">
                                   Bahis Limiti:
@@ -895,8 +862,8 @@ export default function EconomyDashboardPage() {
 
                 <div className="grid grid-cols-2 gap-3">
                   <div>
-                    <label className={LABEL_CLASS}>Para Birimi Adı</label>
-                    <input
+                    <label htmlFor="economy-alan-1" className={LABEL_CLASS}>Para Birimi Adı</label>
+                    <input id="economy-alan-1"
                       type="text"
                       value={settings.currencyName}
                       onChange={(e) => setSettings({ ...settings, currencyName: e.target.value })}
@@ -906,8 +873,8 @@ export default function EconomyDashboardPage() {
                   </div>
 
                   <div>
-                    <label className={LABEL_CLASS}>Para Emojisi</label>
-                    <input
+                    <label htmlFor="economy-alan-2" className={LABEL_CLASS}>Para Emojisi</label>
+                    <input id="economy-alan-2"
                       type="text"
                       value={settings.currencyEmoji}
                       onChange={(e) => setSettings({ ...settings, currencyEmoji: e.target.value })}
@@ -918,8 +885,8 @@ export default function EconomyDashboardPage() {
                 </div>
 
                 <div>
-                  <label className={LABEL_CLASS}>Yeni Üye Başlangıç Bakiyesi</label>
-                  <input
+                  <label htmlFor="economy-alan-3" className={LABEL_CLASS}>Yeni Üye Başlangıç Bakiyesi</label>
+                  <input id="economy-alan-3"
                     type="number"
                     min="0"
                     value={settings.startBalance}
@@ -928,7 +895,7 @@ export default function EconomyDashboardPage() {
                     }
                     className={`${INPUT_CLASS} font-mono`}
                   />
-                  <p className="text-[11px] text-zinc-500 mt-1">
+                  <p className="text-[12px] text-zinc-500 mt-1">
                     İlk kez ekonomi komutu kullanan üyeye otomatik tanımlanır.
                   </p>
                 </div>
@@ -941,8 +908,8 @@ export default function EconomyDashboardPage() {
 
                 <div className="grid grid-cols-2 gap-3">
                   <div>
-                    <label className={LABEL_CLASS}>Günlük Ödül (/gunluk)</label>
-                    <input
+                    <label htmlFor="economy-alan-4" className={LABEL_CLASS}>Günlük Ödül (/gunluk)</label>
+                    <input id="economy-alan-4"
                       type="number"
                       min="100"
                       value={settings.dailyAmount}
@@ -954,8 +921,8 @@ export default function EconomyDashboardPage() {
                   </div>
 
                   <div>
-                    <label className={LABEL_CLASS}>Günlük Bekleme (Saat)</label>
-                    <input
+                    <label htmlFor="economy-alan-5" className={LABEL_CLASS}>Günlük Bekleme (Saat)</label>
+                    <input id="economy-alan-5"
                       type="number"
                       min="1"
                       max="48"
@@ -970,8 +937,8 @@ export default function EconomyDashboardPage() {
 
                 <div className="grid grid-cols-3 gap-2.5">
                   <div>
-                    <label className={LABEL_CLASS}>Çalışma (Dk)</label>
-                    <input
+                    <label htmlFor="economy-alan-6" className={LABEL_CLASS}>Çalışma (Dk)</label>
+                    <input id="economy-alan-6"
                       type="number"
                       min="1"
                       value={settings.workCooldownMinutes}
@@ -983,8 +950,8 @@ export default function EconomyDashboardPage() {
                   </div>
 
                   <div>
-                    <label className={LABEL_CLASS}>Min Maaş</label>
-                    <input
+                    <label htmlFor="economy-alan-7" className={LABEL_CLASS}>Min Maaş</label>
+                    <input id="economy-alan-7"
                       type="number"
                       min="10"
                       value={settings.workMin}
@@ -996,8 +963,8 @@ export default function EconomyDashboardPage() {
                   </div>
 
                   <div>
-                    <label className={LABEL_CLASS}>Max Maaş</label>
-                    <input
+                    <label htmlFor="economy-alan-8" className={LABEL_CLASS}>Max Maaş</label>
+                    <input id="economy-alan-8"
                       type="number"
                       min="50"
                       value={settings.workMax}
@@ -1010,8 +977,8 @@ export default function EconomyDashboardPage() {
                 </div>
 
                 <div>
-                  <label className={LABEL_CLASS}>Maksimum Kumar Bahis Limiti</label>
-                  <input
+                  <label htmlFor="economy-alan-9" className={LABEL_CLASS}>Maksimum Kumar Bahis Limiti</label>
+                  <input id="economy-alan-9"
                     type="number"
                     min="1000"
                     value={settings.maxGambleBet}
@@ -1034,14 +1001,14 @@ export default function EconomyDashboardPage() {
                     Sunucu Zenginler Sıralaması{' '}
                     <span className="text-zinc-500 font-mono">({leaderboard.length} Kayıt)</span>
                   </h2>
-                  <p className="text-[11px] text-zinc-500 mt-0.5">
+                  <p className="text-[12px] text-zinc-500 mt-0.5">
                     Cüzdan ve banka toplamına göre en yüksek bakiyeye sahip üyeler.
                   </p>
                 </div>
 
                 <div className="relative">
                   <Search className="w-3.5 h-3.5 absolute left-3 top-2.5 text-zinc-500" />
-                  <input
+                  <input aria-label="Kullanıcı ID Ara..."
                     type="text"
                     placeholder="Kullanıcı ID Ara..."
                     value={searchUser}
@@ -1057,7 +1024,7 @@ export default function EconomyDashboardPage() {
                   <p className="text-xs font-medium text-zinc-300">
                     Kayıtlı ekonomi verisi bulunamadı.
                   </p>
-                  <p className="text-[11px] text-zinc-500">
+                  <p className="text-[12px] text-zinc-500">
                     Üyeler <code className="text-zinc-300 font-mono">/bakiye</code>,{' '}
                     <code className="text-zinc-300 font-mono">/çalış</code> veya{' '}
                     <code className="text-zinc-300 font-mono">/mağaza</code> kullandıkça burada listelenir.
@@ -1066,7 +1033,7 @@ export default function EconomyDashboardPage() {
               ) : (
                 <div className="rounded-xl bg-[#161618] border border-white/[0.06] overflow-x-auto subtle-scroll">
                   <table className="w-full text-left text-xs">
-                    <thead className="bg-[#111113] text-zinc-500 uppercase text-[10px] tracking-wider border-b border-white/[0.06]">
+                    <thead className="bg-[#111113] text-zinc-500 uppercase text-[11px] tracking-wider border-b border-white/[0.06]">
                       <tr>
                         <th className="px-4 py-3"># Sıra</th>
                         <th className="px-4 py-3">Kullanıcı ID</th>
@@ -1110,7 +1077,7 @@ export default function EconomyDashboardPage() {
       {mounted &&
         modalOpen &&
         createPortal(
-          <div className="fixed inset-0 z-[9999] overflow-y-auto bg-black/75 backdrop-blur-sm">
+          <div role="dialog" aria-modal="true" aria-label={editingIndex !== null ? 'Öğeyi Düzenle' : 'Yeni Öğe Ekle'} className="fixed inset-0 z-[9999] overflow-y-auto bg-black/75 backdrop-blur-sm">
             <div className="min-h-full flex items-center justify-center p-4 text-left">
               <div className="w-full max-w-lg rounded-2xl bg-[#111113] border border-white/[0.08] shadow-2xl overflow-hidden animate-fadeIn">
                 <div className="flex items-center justify-between px-5 py-3.5 border-b border-white/[0.06]">
@@ -1132,8 +1099,8 @@ export default function EconomyDashboardPage() {
                 <form onSubmit={saveModalForm} className="p-5 space-y-3.5">
                   <div className="grid grid-cols-3 gap-3">
                     <div className="col-span-1">
-                      <label className={LABEL_CLASS}>Emoji / Simge</label>
-                      <input
+                      <label htmlFor="economy-alan-10" className={LABEL_CLASS}>Emoji / Simge</label>
+                      <input id="economy-alan-10"
                         type="text"
                         required={modalType === 'job' || modalType === 'ring' || modalType === 'charm'}
                         value={modalForm.emoji || ''}
@@ -1144,8 +1111,8 @@ export default function EconomyDashboardPage() {
                     </div>
 
                     <div className="col-span-2">
-                      <label className={LABEL_CLASS}>İsim / Başlık</label>
-                      <input
+                      <label htmlFor="economy-alan-11" className={LABEL_CLASS}>İsim / Başlık</label>
+                      <input id="economy-alan-11"
                         type="text"
                         required
                         value={modalForm.isim || ''}
@@ -1158,10 +1125,10 @@ export default function EconomyDashboardPage() {
 
                   {modalType !== 'game' && (
                     <div>
-                      <label className={LABEL_CLASS}>
+                      <label htmlFor="economy-alan-12" className={LABEL_CLASS}>
                         Satış Fiyatı ({settings.currencyEmoji})
                       </label>
-                      <input
+                      <input id="economy-alan-12"
                         type="number"
                         required
                         min="0"
@@ -1183,8 +1150,8 @@ export default function EconomyDashboardPage() {
                         </div>
                       ) : (
                         <div>
-                          <label className={LABEL_CLASS}>Oyun Motoru</label>
-                          <select
+                          <label htmlFor="economy-alan-13" className={LABEL_CLASS}>Oyun Motoru</label>
+                          <select id="economy-alan-13"
                             value={modalForm.gameType || 'CHANCE'}
                             onChange={(e) =>
                               setModalForm({ ...modalForm, gameType: e.target.value })
@@ -1200,8 +1167,8 @@ export default function EconomyDashboardPage() {
 
                       <div className="grid grid-cols-3 gap-2.5">
                         <div>
-                          <label className={LABEL_CLASS}>Min Bahis</label>
-                          <input
+                          <label htmlFor="economy-alan-14" className={LABEL_CLASS}>Min Bahis</label>
+                          <input id="economy-alan-14"
                             type="number"
                             min="1"
                             value={modalForm.minBet ?? 10}
@@ -1212,8 +1179,8 @@ export default function EconomyDashboardPage() {
                           />
                         </div>
                         <div>
-                          <label className={LABEL_CLASS}>Max Bahis (0=Genel)</label>
-                          <input
+                          <label htmlFor="economy-alan-15" className={LABEL_CLASS}>Max Bahis (0=Genel)</label>
+                          <input id="economy-alan-15"
                             type="number"
                             min="0"
                             value={modalForm.maxBet ?? 0}
@@ -1224,8 +1191,8 @@ export default function EconomyDashboardPage() {
                           />
                         </div>
                         <div>
-                          <label className={LABEL_CLASS}>Cooldown (Sn)</label>
-                          <input
+                          <label htmlFor="economy-alan-16" className={LABEL_CLASS}>Cooldown (Sn)</label>
+                          <input id="economy-alan-16"
                             type="number"
                             min="0"
                             max="3600"
@@ -1244,8 +1211,8 @@ export default function EconomyDashboardPage() {
                       {modalForm.gameType === 'BUILTIN_COINFLIP' && (
                         <div className="grid grid-cols-2 gap-3">
                           <div>
-                            <label className={LABEL_CLASS}>Kazanma Şansı (%)</label>
-                            <input
+                            <label htmlFor="economy-alan-17" className={LABEL_CLASS}>Kazanma Şansı (%)</label>
+                            <input id="economy-alan-17"
                               type="number"
                               min="1"
                               max="95"
@@ -1257,8 +1224,8 @@ export default function EconomyDashboardPage() {
                             />
                           </div>
                           <div>
-                            <label className={LABEL_CLASS}>Çarpan (Örn: 2 = 2x)</label>
-                            <input
+                            <label htmlFor="economy-alan-18" className={LABEL_CLASS}>Çarpan (Örn: 2 = 2x)</label>
+                            <input id="economy-alan-18"
                               type="number"
                               step="0.1"
                               min="1.1"
@@ -1276,8 +1243,8 @@ export default function EconomyDashboardPage() {
                       {modalForm.gameType === 'BUILTIN_BLACKJACK' && (
                         <div className="grid grid-cols-2 gap-3">
                           <div>
-                            <label className={LABEL_CLASS}>Normal Galibiyet Çarpanı</label>
-                            <input
+                            <label htmlFor="economy-alan-19" className={LABEL_CLASS}>Normal Galibiyet Çarpanı</label>
+                            <input id="economy-alan-19"
                               type="number"
                               step="0.1"
                               min="1.1"
@@ -1290,8 +1257,8 @@ export default function EconomyDashboardPage() {
                             />
                           </div>
                           <div>
-                            <label className={LABEL_CLASS}>Doğal Blackjack Çarpanı</label>
-                            <input
+                            <label htmlFor="economy-alan-20" className={LABEL_CLASS}>Doğal Blackjack Çarpanı</label>
+                            <input id="economy-alan-20"
                               type="number"
                               step="0.1"
                               min="1.5"
@@ -1312,8 +1279,8 @@ export default function EconomyDashboardPage() {
                       {modalForm.gameType === 'BUILTIN_MINES' && (
                         <div className="grid grid-cols-3 gap-2.5">
                           <div>
-                            <label className={LABEL_CLASS}>Kasa Katsayısı</label>
-                            <input
+                            <label htmlFor="economy-alan-21" className={LABEL_CLASS}>Kasa Katsayısı</label>
+                            <input id="economy-alan-21"
                               type="number"
                               step="0.01"
                               min="0.5"
@@ -1326,8 +1293,8 @@ export default function EconomyDashboardPage() {
                             />
                           </div>
                           <div>
-                            <label className={LABEL_CLASS}>Min Mayın</label>
-                            <input
+                            <label htmlFor="economy-alan-22" className={LABEL_CLASS}>Min Mayın</label>
+                            <input id="economy-alan-22"
                               type="number"
                               min="1"
                               max="14"
@@ -1339,8 +1306,8 @@ export default function EconomyDashboardPage() {
                             />
                           </div>
                           <div>
-                            <label className={LABEL_CLASS}>Max Mayın</label>
-                            <input
+                            <label htmlFor="economy-alan-23" className={LABEL_CLASS}>Max Mayın</label>
+                            <input id="economy-alan-23"
                               type="number"
                               min="1"
                               max="15"
@@ -1358,8 +1325,8 @@ export default function EconomyDashboardPage() {
                         <>
                           <div className="grid grid-cols-2 gap-3">
                             <div>
-                              <label className={LABEL_CLASS}>Kazanma Şansı (%)</label>
-                              <input
+                              <label htmlFor="economy-alan-24" className={LABEL_CLASS}>Kazanma Şansı (%)</label>
+                              <input id="economy-alan-24"
                                 type="number"
                                 min="1"
                                 max="95"
@@ -1371,8 +1338,8 @@ export default function EconomyDashboardPage() {
                               />
                             </div>
                             <div>
-                              <label className={LABEL_CLASS}>Kazanç Çarpanı (x)</label>
-                              <input
+                              <label htmlFor="economy-alan-25" className={LABEL_CLASS}>Kazanç Çarpanı (x)</label>
+                              <input id="economy-alan-25"
                                 type="number"
                                 step="0.1"
                                 min="1.1"
@@ -1391,8 +1358,8 @@ export default function EconomyDashboardPage() {
 
                           <div className="grid grid-cols-2 gap-3">
                             <div>
-                              <label className={LABEL_CLASS}>Kazanma Mesajı (Opsiyonel)</label>
-                              <input
+                              <label htmlFor="economy-alan-26" className={LABEL_CLASS}>Kazanma Mesajı (Opsiyonel)</label>
+                              <input id="economy-alan-26"
                                 type="text"
                                 value={modalForm.winMessage || ''}
                                 onChange={(e) =>
@@ -1403,8 +1370,8 @@ export default function EconomyDashboardPage() {
                               />
                             </div>
                             <div>
-                              <label className={LABEL_CLASS}>Kaybetme Mesajı (Opsiyonel)</label>
-                              <input
+                              <label htmlFor="economy-alan-27" className={LABEL_CLASS}>Kaybetme Mesajı (Opsiyonel)</label>
+                              <input id="economy-alan-27"
                                 type="text"
                                 value={modalForm.loseMessage || ''}
                                 onChange={(e) =>
@@ -1415,7 +1382,7 @@ export default function EconomyDashboardPage() {
                               />
                             </div>
                           </div>
-                          <p className="text-[10px] text-zinc-500 font-mono">
+                          <p className="text-[11px] text-zinc-500 font-mono">
                             Değişkenler: &lt;oyuncu&gt;, &lt;kazanc&gt;, &lt;bahis&gt;, &lt;carpan&gt;, &lt;para&gt;
                           </p>
                         </>
@@ -1424,10 +1391,10 @@ export default function EconomyDashboardPage() {
                       {modalForm.gameType === 'SLOT' && (
                         <>
                           <div>
-                            <label className={LABEL_CLASS}>
+                            <label htmlFor="economy-alan-28" className={LABEL_CLASS}>
                               Slot Sembolleri (Virgülle Ayırın • Min 3)
                             </label>
-                            <input
+                            <input id="economy-alan-28"
                               type="text"
                               value={modalForm.symbolsText ?? ''}
                               onChange={(e) =>
@@ -1439,8 +1406,8 @@ export default function EconomyDashboardPage() {
                           </div>
                           <div className="grid grid-cols-2 gap-3">
                             <div>
-                              <label className={LABEL_CLASS}>2&apos;li Eşleşme Çarpanı</label>
-                              <input
+                              <label htmlFor="economy-alan-29" className={LABEL_CLASS}>2&apos;li Eşleşme Çarpanı</label>
+                              <input id="economy-alan-29"
                                 type="number"
                                 step="0.1"
                                 min="1.0"
@@ -1456,8 +1423,8 @@ export default function EconomyDashboardPage() {
                               />
                             </div>
                             <div>
-                              <label className={LABEL_CLASS}>3&apos;lü Jackpot Çarpanı</label>
-                              <input
+                              <label htmlFor="economy-alan-30" className={LABEL_CLASS}>3&apos;lü Jackpot Çarpanı</label>
+                              <input id="economy-alan-30"
                                 type="number"
                                 step="0.5"
                                 min="1.5"
@@ -1479,10 +1446,10 @@ export default function EconomyDashboardPage() {
                       {modalForm.gameType === 'CHOICE' && (
                         <div className="space-y-3">
                           <div>
-                            <label className={LABEL_CLASS}>
+                            <label htmlFor="economy-alan-31" className={LABEL_CLASS}>
                               Buton Seçenekleri (Virgülle Ayırın • 2-5 Adet)
                             </label>
-                            <input
+                            <input id="economy-alan-31"
                               type="text"
                               value={modalForm.choicesText ?? ''}
                               onChange={(e) =>
@@ -1493,8 +1460,8 @@ export default function EconomyDashboardPage() {
                             />
                           </div>
                           <div>
-                            <label className={LABEL_CLASS}>Doğru Tahmin Çarpanı (x)</label>
-                            <input
+                            <label htmlFor="economy-alan-32" className={LABEL_CLASS}>Doğru Tahmin Çarpanı (x)</label>
+                            <input id="economy-alan-32"
                               type="number"
                               step="0.1"
                               min="1.1"
@@ -1516,8 +1483,8 @@ export default function EconomyDashboardPage() {
 
                   {modalType === 'job' && (
                     <div>
-                      <label className={LABEL_CLASS}>Maaş Bonus Yüzdesi (%)</label>
-                      <input
+                      <label htmlFor="economy-alan-33" className={LABEL_CLASS}>Maaş Bonus Yüzdesi (%)</label>
+                      <input id="economy-alan-33"
                         type="number"
                         min="0"
                         max="500"
@@ -1532,8 +1499,8 @@ export default function EconomyDashboardPage() {
 
                   {modalType === 'ring' && (
                     <div>
-                      <label className={LABEL_CLASS}>Evli Çift Ortak Bonusu (%)</label>
-                      <input
+                      <label htmlFor="economy-alan-34" className={LABEL_CLASS}>Evli Çift Ortak Bonusu (%)</label>
+                      <input id="economy-alan-34"
                         type="number"
                         min="0"
                         max="200"
@@ -1549,8 +1516,8 @@ export default function EconomyDashboardPage() {
                   {modalType === 'investment' && (
                     <div className="grid grid-cols-2 gap-3">
                       <div>
-                        <label className={LABEL_CLASS}>Saatlik Pasif Gelir</label>
-                        <input
+                        <label htmlFor="economy-alan-35" className={LABEL_CLASS}>Saatlik Pasif Gelir</label>
+                        <input id="economy-alan-35"
                           type="number"
                           min="1"
                           value={modalForm.saatlikGelir ?? 0}
@@ -1561,8 +1528,8 @@ export default function EconomyDashboardPage() {
                         />
                       </div>
                       <div>
-                        <label className={LABEL_CLASS}>Risk Oranı (0.05 = %5)</label>
-                        <input
+                        <label htmlFor="economy-alan-36" className={LABEL_CLASS}>Risk Oranı (0.05 = %5)</label>
+                        <input id="economy-alan-36"
                           type="number"
                           step="0.01"
                           min="0"
@@ -1579,8 +1546,8 @@ export default function EconomyDashboardPage() {
 
                   {modalType === 'role' && (
                     <div>
-                      <label className={LABEL_CLASS}>Teslim Edilecek Discord Rolü</label>
-                      <select
+                      <label htmlFor="economy-alan-37" className={LABEL_CLASS}>Teslim Edilecek Discord Rolü</label>
+                      <select id="economy-alan-37"
                         required
                         value={modalForm.roleId || ''}
                         onChange={(e) => setModalForm({ ...modalForm, roleId: e.target.value })}
@@ -1599,8 +1566,8 @@ export default function EconomyDashboardPage() {
                   {modalType === 'charm' && (
                     <div className="grid grid-cols-2 gap-3">
                       <div>
-                        <label className={LABEL_CLASS}>Tılsım Türü</label>
-                        <select
+                        <label htmlFor="economy-alan-38" className={LABEL_CLASS}>Tılsım Türü</label>
+                        <select id="economy-alan-38"
                           value={modalForm.tur || 'gelir'}
                           onChange={(e) => setModalForm({ ...modalForm, tur: e.target.value })}
                           className={INPUT_CLASS}
@@ -1612,8 +1579,8 @@ export default function EconomyDashboardPage() {
                         </select>
                       </div>
                       <div>
-                        <label className={LABEL_CLASS}>Süre (Saat)</label>
-                        <input
+                        <label htmlFor="economy-alan-39" className={LABEL_CLASS}>Süre (Saat)</label>
+                        <input id="economy-alan-39"
                           type="number"
                           min="1"
                           value={modalForm.sureSaat ?? 2}
@@ -1627,8 +1594,8 @@ export default function EconomyDashboardPage() {
                   )}
 
                   <div>
-                    <label className={LABEL_CLASS}>Açıklama (Mağazada Görünür)</label>
-                    <textarea
+                    <label htmlFor="economy-alan-40" className={LABEL_CLASS}>Açıklama (Mağazada Görünür)</label>
+                    <textarea id="economy-alan-40"
                       rows={2}
                       value={modalForm.aciklama || ''}
                       onChange={(e) => setModalForm({ ...modalForm, aciklama: e.target.value })}

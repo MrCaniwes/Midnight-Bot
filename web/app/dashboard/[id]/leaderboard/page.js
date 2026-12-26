@@ -144,7 +144,7 @@ export default function LeaderboardPage() {
             {guild?.name && (
               <>
                 <span className="hidden sm:inline text-zinc-600">•</span>
-                <span className="hidden sm:inline text-[11px] text-zinc-500 truncate max-w-[160px]">
+                <span className="hidden sm:inline text-[12px] text-zinc-500 truncate max-w-[160px]">
                   {guild.name}
                 </span>
               </>
@@ -193,7 +193,7 @@ export default function LeaderboardPage() {
           {/* 2. Sıra */}
           {top2 && (
             <div className="order-2 md:order-1 bg-[#111113] border border-white/[0.08] rounded-xl p-5 flex flex-col items-center justify-between text-center gap-3">
-              <span className="px-2.5 py-0.5 rounded-md bg-[#161618] border border-white/[0.08] text-[10px] font-semibold uppercase tracking-wider text-zinc-300">
+              <span className="px-2.5 py-0.5 rounded-md bg-[#161618] border border-white/[0.08] text-[11px] font-semibold uppercase tracking-wider text-zinc-300">
                 2. Sıra
               </span>
 
@@ -212,12 +212,12 @@ export default function LeaderboardPage() {
                 <div className="font-semibold text-zinc-100 text-sm truncate max-w-[210px]">
                   {top2.displayName || top2.username}
                   {top2.isBooster && (
-                    <span className="ml-1.5 inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold bg-[#f47fff]/15 text-[#f47fff] border border-[#f47fff]/30">
+                    <span className="ml-1.5 inline-flex items-center px-1.5 py-0.5 rounded text-[11px] font-semibold bg-[#f47fff]/15 text-[#f47fff] border border-[#f47fff]/30">
                       Booster
                     </span>
                   )}
                 </div>
-                <div className="text-[11px] text-zinc-500 font-mono truncate max-w-[210px]">
+                <div className="text-[12px] text-zinc-500 font-mono truncate max-w-[210px]">
                   @{top2.username || top2.userId}
                 </div>
               </div>
@@ -231,7 +231,7 @@ export default function LeaderboardPage() {
           {/* 1. Sıra (Şampiyon) */}
           {top1 && (
             <div className="order-1 md:order-2 bg-[#111113] border border-amber-500/30 rounded-xl p-5 flex flex-col items-center justify-between text-center gap-3">
-              <span className="px-2.5 py-0.5 rounded-md bg-amber-500/10 border border-amber-500/30 text-[10px] font-semibold uppercase tracking-wider text-amber-300 flex items-center gap-1">
+              <span className="px-2.5 py-0.5 rounded-md bg-amber-500/10 border border-amber-500/30 text-[11px] font-semibold uppercase tracking-wider text-amber-300 flex items-center gap-1">
                 <Crown className="w-3 h-3 text-amber-400" />
                 <span>Şampiyon</span>
               </span>
@@ -251,12 +251,12 @@ export default function LeaderboardPage() {
                 <div className="font-semibold text-white text-sm truncate max-w-[220px]">
                   {top1.displayName || top1.username}
                   {top1.isBooster && (
-                    <span className="ml-1.5 inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold bg-[#f47fff]/15 text-[#f47fff] border border-[#f47fff]/30">
+                    <span className="ml-1.5 inline-flex items-center px-1.5 py-0.5 rounded text-[11px] font-semibold bg-[#f47fff]/15 text-[#f47fff] border border-[#f47fff]/30">
                       Booster
                     </span>
                   )}
                 </div>
-                <div className="text-[11px] text-amber-300/80 font-mono truncate max-w-[220px]">
+                <div className="text-[12px] text-amber-300/80 font-mono truncate max-w-[220px]">
                   @{top1.username || top1.userId}
                 </div>
               </div>
@@ -270,7 +270,7 @@ export default function LeaderboardPage() {
           {/* 3. Sıra */}
           {top3 && (
             <div className="order-3 bg-[#111113] border border-white/[0.08] rounded-xl p-5 flex flex-col items-center justify-between text-center gap-3">
-              <span className="px-2.5 py-0.5 rounded-md bg-[#161618] border border-white/[0.08] text-[10px] font-semibold uppercase tracking-wider text-orange-300/90">
+              <span className="px-2.5 py-0.5 rounded-md bg-[#161618] border border-white/[0.08] text-[11px] font-semibold uppercase tracking-wider text-orange-300/90">
                 3. Sıra
               </span>
 
@@ -289,12 +289,12 @@ export default function LeaderboardPage() {
                 <div className="font-semibold text-zinc-100 text-sm truncate max-w-[210px]">
                   {top3.displayName || top3.username}
                   {top3.isBooster && (
-                    <span className="ml-1.5 inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold bg-[#f47fff]/15 text-[#f47fff] border border-[#f47fff]/30">
+                    <span className="ml-1.5 inline-flex items-center px-1.5 py-0.5 rounded text-[11px] font-semibold bg-[#f47fff]/15 text-[#f47fff] border border-[#f47fff]/30">
                       Booster
                     </span>
                   )}
                 </div>
-                <div className="text-[11px] text-zinc-500 font-mono truncate max-w-[210px]">
+                <div className="text-[12px] text-zinc-500 font-mono truncate max-w-[210px]">
                   @{top3.username || top3.userId}
                 </div>
               </div>
@@ -315,14 +315,14 @@ export default function LeaderboardPage() {
               <Trophy className="w-3.5 h-3.5 text-zinc-400" />
               <span>{categoryTitle}</span>
             </h2>
-            <p className="text-[11px] text-zinc-500 mt-0.5">
+            <p className="text-[12px] text-zinc-500 mt-0.5">
               Toplam {filteredList.length} üye listeleniyor
             </p>
           </div>
 
           <div className="relative w-full sm:w-64">
             <Search className="w-3.5 h-3.5 absolute left-3 top-2.5 text-zinc-500" />
-            <input
+            <input aria-label="Üye adı veya ID ile ara..."
               type="text"
               placeholder="Üye adı veya ID ile ara..."
               value={searchQuery}
@@ -345,7 +345,7 @@ export default function LeaderboardPage() {
             <p className="text-xs font-medium text-zinc-300">
               Henüz sıralama verisi bulunmuyor.
             </p>
-            <p className="text-[11px] text-zinc-500">
+            <p className="text-[12px] text-zinc-500">
               Üyeler sohbet ettikçe veya ekonomi komutlarını kullandıkça burada listelenecektir.
             </p>
           </div>
@@ -353,7 +353,7 @@ export default function LeaderboardPage() {
           <div className="bg-[#161618] border border-white/[0.06] rounded-xl overflow-x-auto">
             <table className="w-full text-left text-xs">
               <thead>
-                <tr className="border-b border-white/[0.06] text-zinc-500 font-semibold uppercase tracking-wider text-[10px]">
+                <tr className="border-b border-white/[0.06] text-zinc-500 font-semibold uppercase tracking-wider text-[11px]">
                   <th className="py-3 px-4">Sıra</th>
                   <th className="py-3 px-4">Üye</th>
                   {activeCategory === 'economy' ? (
@@ -382,7 +382,7 @@ export default function LeaderboardPage() {
                     >
                       <td className="py-2.5 px-4 font-mono">
                         <span
-                          className={`inline-flex items-center justify-center w-7 h-7 rounded-lg text-[11px] font-semibold border ${
+                          className={`inline-flex items-center justify-center w-7 h-7 rounded-lg text-[12px] font-semibold border ${
                             rank === 1
                               ? 'bg-amber-500/10 text-amber-300 border-amber-500/20'
                               : rank === 2
@@ -415,12 +415,12 @@ export default function LeaderboardPage() {
                                 {item.displayName || item.username}
                               </span>
                               {item.isBooster && (
-                                <span className="shrink-0 inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold bg-[#f47fff]/15 text-[#f47fff] border border-[#f47fff]/30">
+                                <span className="shrink-0 inline-flex items-center px-1.5 py-0.5 rounded text-[11px] font-semibold bg-[#f47fff]/15 text-[#f47fff] border border-[#f47fff]/30">
                                   Booster
                                 </span>
                               )}
                             </div>
-                            <div className="text-[10px] text-zinc-500 font-mono truncate">
+                            <div className="text-[11px] text-zinc-500 font-mono truncate">
                               @{item.username || item.userId}
                             </div>
                           </div>
@@ -445,7 +445,7 @@ export default function LeaderboardPage() {
                       ) : (
                         <>
                           <td className="py-2.5 px-4">
-                            <span className="px-2 py-0.5 rounded-md bg-[#111113] border border-white/[0.06] text-zinc-200 font-mono text-[11px]">
+                            <span className="px-2 py-0.5 rounded-md bg-[#111113] border border-white/[0.06] text-zinc-200 font-mono text-[12px]">
                               Lvl {item.level || 0}
                             </span>
                           </td>

@@ -45,7 +45,7 @@ function renderInlineMarkdown(line, lineIdx) {
       return (
         <code
           key={key}
-          className="px-1 py-0.5 rounded bg-black/40 text-zinc-100 font-mono text-[11px]"
+          className="px-1 py-0.5 rounded bg-black/40 text-zinc-100 font-mono text-[12px]"
         >
           {part.slice(1, -1)}
         </code>

@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { requireGuildManager, safeErrorResponse } from '@/lib/guildAuth';
+import { persistResponse, loadFailedResponse } from '@/lib/persist';
 import prisma from '@/lib/prisma';
 
 const BOT_API_URL = process.env.BOT_API_URL || 'http://bot:4000';
@@ -29,13 +30,18 @@ export async function GET(request, { params }) {
   // 2. Bot API ulaşılamazsa Prisma veya fallbackStore
   try {
     let settings = null;
+    let dbFailed = false;
     try {
       settings = await prisma.autoRole.findUnique({ where: { id: guildId } });
-    } catch (e) {}
+    } catch (e) {
+      dbFailed = true;
+    }
 
     if (!settings && fallbackStore.has(guildId)) {
       settings = fallbackStore.get(guildId);
     }
+
+    if (!settings && dbFailed) return loadFailedResponse();
 
     if (!settings) {
       settings = {
@@ -84,10 +90,10 @@ export async function POST(request, { params }) {
       return NextResponse.json({ error: 'settings verisi gerekli' }, { status: 400 });
     }
 
-    fallbackStore.set(guildId, { id: guildId, ...settings });
-
     // 1. Doğrudan Bota Gönder (Bot anında kendi belleğine ve veritabanına yazar)
     let savedSettings = null;
+    let botSaved = false;
+    let dbSaved = false;
     try {
       const botRes = await fetch(`${BOT_API_URL}/api/autorole`, {
         method: 'POST',
@@ -95,7 +101,8 @@ export async function POST(request, { params }) {
         body: JSON.stringify({ guildId, settings }),
       });
       if (botRes.ok) {
-        const botData = await botRes.json();
+        botSaved = true;
+        const botData = await botRes.json().catch(() => ({}));
         if (botData.settings) {
           savedSettings = botData.settings;
         }
@@ -135,11 +142,14 @@ export async function POST(request, { params }) {
         create: { id: guildId, ...payload },
       });
       savedSettings = updated;
+      dbSaved = true;
     } catch (prismaErr) {
       console.warn('[Web API] Prisma kaydetme uyarısı:', prismaErr.message);
     }
 
-    return NextResponse.json({ success: true, settings: savedSettings || { id: guildId, ...settings } });
+    const result = savedSettings || { id: guildId, ...settings };
+    if (botSaved || dbSaved) fallbackStore.set(guildId, result);
+    return persistResponse({ bot: botSaved, db: dbSaved }, { settings: result });
   } catch (err) {
     return safeErrorResponse('Web API Autorole POST', err, 'Otorol ayarları kaydedilemedi.', 500);
   }

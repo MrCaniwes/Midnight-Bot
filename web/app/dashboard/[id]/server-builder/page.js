@@ -36,6 +36,8 @@ import {
   Share2,
   Globe,
 } from 'lucide-react';
+import ToggleSwitch from '@/components/dashboard/ToggleSwitch';
+import { usePanel } from '@/components/dashboard/PanelProvider';
 
 const MARKETPLACE_CATEGORIES = [
   'Oyun & Espor',
@@ -319,27 +321,8 @@ const PRESET_PROMPTS = [
   },
 ];
 
-function ToggleSwitch({ enabled, onClick }) {
-  return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={enabled}
-      onClick={onClick}
-      className={`relative inline-flex h-5 w-9 p-0.5 shrink-0 cursor-pointer rounded-full transition-colors duration-200 focus:outline-none ${
-        enabled ? 'bg-emerald-500' : 'bg-zinc-800'
-      }`}
-    >
-      <span
-        className={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow transition duration-200 ${
-          enabled ? 'translate-x-4' : 'translate-x-0'
-        }`}
-      />
-    </button>
-  );
-}
-
 export default function ServerBuilderDashboardPage() {
+  const { confirm } = usePanel();
   const params = useParams();
   const guildId = params?.id;
 
@@ -632,14 +615,29 @@ export default function ServerBuilderDashboardPage() {
   // Sunucuya Aktar / Canlı Kur
   const handleApply = async () => {
     if (!structure) return;
-    const confirmText =
-      installMode === 'CLEAN_INSTALL'
-        ? 'DİKKAT: Temiz Kurulum modu seçili!\nMevcut tüm kanallar ve yönetilebilir eski roller silinecek, ardından şablon sıfırdan kurulacaktır.\n\nBu işlem geri alınamaz. Devam etmek istiyor musunuz?'
+    const clean = installMode === 'CLEAN_INSTALL';
+    const ok = await confirm(
+      clean
+        ? {
+            title: 'Temiz kurulum başlatılsın mı?',
+            text: 'Mevcut tüm kanallar ve yönetilebilir eski roller silinecek, ardından şablon sıfırdan kurulacak.\n\nBu işlem geri alınamaz.',
+            confirmLabel: 'Sil ve kur',
+            danger: true,
+          }
         : deleteMissingChannels
-        ? 'DİKKAT: Şablonda olmayan kanallar ve kategoriler Discord sunucundan SİLİNECEK, şablonda kalan kanallar ve mesajlar korunacaktır.\n\nDevam etmek istiyor musunuz?'
-        : 'Mevcut kanalların ve rollerin üzerine şablon eklenecektir. Kurulum başlatılsın mı?';
-
-    if (!confirm(confirmText)) return;
+        ? {
+            title: 'Şablonda olmayan kanallar silinsin mi?',
+            text: 'Şablonda olmayan kanallar ve kategoriler Discord sunucusundan silinecek. Şablonda kalan kanallar ve mesajlar korunacak.',
+            confirmLabel: 'Sil ve kur',
+            danger: true,
+          }
+        : {
+            title: 'Kurulum başlatılsın mı?',
+            text: 'Şablon, mevcut kanalların ve rollerin üzerine eklenecek.',
+            confirmLabel: 'Kurulumu başlat',
+          }
+    );
+    if (!ok) return;
 
     setApplying(true);
     setApplyResult(null);
@@ -966,7 +964,7 @@ export default function ServerBuilderDashboardPage() {
             {guild?.name && (
               <>
                 <span className="text-zinc-600">•</span>
-                <span className="text-[11px] text-zinc-400 truncate max-w-[160px]">
+                <span className="text-[12px] text-zinc-400 truncate max-w-[160px]">
                   {guild.name}
                 </span>
               </>
@@ -974,7 +972,7 @@ export default function ServerBuilderDashboardPage() {
           </div>
 
           {structure && (
-            <div className="bg-[#111113] border border-white/[0.08] rounded-xl px-3 py-2 text-[11px] font-mono text-zinc-300">
+            <div className="bg-[#111113] border border-white/[0.08] rounded-xl px-3 py-2 text-[12px] font-mono text-zinc-300">
               {structure.roles?.length || 0} Rol • {totalChannelsCount} Kanal
             </div>
           )}
@@ -1145,7 +1143,7 @@ export default function ServerBuilderDashboardPage() {
                   {applyResult.rolesSkippedHigher.length} Rol)
                 </span>
               </div>
-              <p className="leading-relaxed text-[11px] text-amber-200/90">
+              <p className="leading-relaxed text-[12px] text-amber-200/90">
                 Discord güvenlik kuralları gereği botlar sadece kendi
                 rollerinin <strong>altında</strong> kalan rolleri silebilir. Şu
                 roller Midnight Bot&apos;un rolünden üstte olduğu için
@@ -1155,7 +1153,7 @@ export default function ServerBuilderDashboardPage() {
                   {applyResult.rolesSkippedHigher.length > 6 ? '...' : ''}
                 </strong>
               </p>
-              <div className="p-2.5 rounded-lg bg-[#161618] border border-amber-500/20 text-[11px] text-amber-200">
+              <div className="p-2.5 rounded-lg bg-[#161618] border border-amber-500/20 text-[12px] text-amber-200">
                 <strong>Çözüm:</strong> Sunucu Ayarları &gt; Roller kısmında{' '}
                 <strong>Midnight Bot</strong> rolünü en üste sürükleyip tekrar
                 kurulum yapabilirsiniz.
@@ -1172,7 +1170,7 @@ export default function ServerBuilderDashboardPage() {
             <Sparkles className="w-3.5 h-3.5 text-zinc-400" />
             <span>AI Revize:</span>
           </div>
-          <input
+          <input aria-label="Örn: Bütün kanallarda bağlantı eklemeyi kapat, 2 yeni ses odası ekle..."
             type="text"
             value={revisionPrompt}
             onChange={(e) => setRevisionPrompt(e.target.value)}
@@ -1225,7 +1223,7 @@ export default function ServerBuilderDashboardPage() {
                       <Server className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
                       <span>Mevcut Discord Sunucu Yapısını Düzenle</span>
                     </div>
-                    <p className="text-[11px] text-zinc-500">
+                    <p className="text-[12px] text-zinc-500">
                       Sıfırdan tasarlamak yerine mevcut rol ve kanallarınızı editöre çekip yapay zeka ile revize edebilirsiniz.
                     </p>
                   </div>
@@ -1250,10 +1248,10 @@ export default function ServerBuilderDashboardPage() {
                 </div>
 
                 <div>
-                  <label className="block text-[11px] font-semibold uppercase tracking-wider text-zinc-500 mb-1.5">
+                  <label htmlFor="serverbuilder-alan-1" className="block text-[12px] font-semibold uppercase tracking-wider text-zinc-500 mb-1.5">
                     Sunucu Konsepti Promptu
                   </label>
-                  <textarea
+                  <textarea id="serverbuilder-alan-1"
                     rows={4}
                     value={prompt}
                     onChange={(e) => setPrompt(e.target.value)}
@@ -1263,7 +1261,7 @@ export default function ServerBuilderDashboardPage() {
                 </div>
 
                 <div>
-                  <label className="block text-[11px] font-semibold uppercase tracking-wider text-zinc-500 mb-2">
+                  <label className="block text-[12px] font-semibold uppercase tracking-wider text-zinc-500 mb-2">
                     Veya Hazır Bir Konsept Seçin
                   </label>
                   <div className="flex flex-wrap gap-1.5">
@@ -1276,7 +1274,7 @@ export default function ServerBuilderDashboardPage() {
                           setShowGeneratorPanel(false);
                           handleGenerate(p.prompt);
                         }}
-                        className="px-2.5 py-1.5 rounded-lg bg-[#18181b] hover:bg-[#222226] text-zinc-300 hover:text-white border border-white/[0.08] text-[11px] font-medium transition-colors cursor-pointer"
+                        className="px-2.5 py-1.5 rounded-lg bg-[#18181b] hover:bg-[#222226] text-zinc-300 hover:text-white border border-white/[0.08] text-[12px] font-medium transition-colors cursor-pointer"
                       >
                         {p.label}
                       </button>
@@ -1391,7 +1389,7 @@ export default function ServerBuilderDashboardPage() {
                       <span>Rol Ekle</span>
                     </button>
                   ) : (
-                    <span className="text-[11px] text-zinc-400 px-2.5 py-1 rounded-lg bg-[#161618] border border-white/[0.06]">
+                    <span className="text-[12px] text-zinc-400 px-2.5 py-1 rounded-lg bg-[#161618] border border-white/[0.06]">
                       Aktif:{' '}
                       <strong className="text-emerald-400">
                         {
@@ -1433,7 +1431,7 @@ export default function ServerBuilderDashboardPage() {
                         <div className="flex flex-wrap items-center gap-2">
                           <div className="relative flex-1 min-w-[180px]">
                             <Search className="w-3.5 h-3.5 absolute left-3 top-2.5 text-zinc-500" />
-                            <input
+                            <input aria-label="Kanal veya kategori ara..."
                               type="text"
                               value={channelSearch}
                               onChange={(e) => setChannelSearch(e.target.value)}
@@ -1444,7 +1442,7 @@ export default function ServerBuilderDashboardPage() {
                           <button
                             type="button"
                             onClick={toggleAllCategories}
-                            className="px-3 py-1.5 rounded-lg bg-[#18181b] hover:bg-[#222226] text-zinc-300 text-[11px] font-medium border border-white/[0.08] transition-colors cursor-pointer shrink-0"
+                            className="px-3 py-1.5 rounded-lg bg-[#18181b] hover:bg-[#222226] text-zinc-300 text-[12px] font-medium border border-white/[0.08] transition-colors cursor-pointer shrink-0"
                           >
                             {allCollapsed ? 'Tümünü Aç' : 'Tümünü Daralt'}
                           </button>
@@ -1513,7 +1511,7 @@ export default function ServerBuilderDashboardPage() {
                                         <ChevronDown className="w-3.5 h-3.5" />
                                       )}
                                     </button>
-                                    <input
+                                    <input aria-label="Kategori adı"
                                       type="text"
                                       value={cat.name}
                                       onChange={(e) =>
@@ -1524,7 +1522,7 @@ export default function ServerBuilderDashboardPage() {
                                       }
                                       className="bg-transparent font-semibold text-xs text-zinc-200 focus:outline-none focus:border-b focus:border-white/30 w-full min-w-0"
                                     />
-                                    <span className="px-2 py-0.5 rounded-md bg-[#111113] border border-white/[0.06] text-[10px] font-mono text-zinc-400 shrink-0">
+                                    <span className="px-2 py-0.5 rounded-md bg-[#111113] border border-white/[0.06] text-[11px] font-mono text-zinc-400 shrink-0">
                                       {cat.channels?.length || 0} Kanal
                                     </span>
                                   </div>
@@ -1532,7 +1530,7 @@ export default function ServerBuilderDashboardPage() {
                                     <button
                                       type="button"
                                       onClick={() => handleAddChannel(catIdx)}
-                                      className="px-2.5 py-1 rounded-lg bg-[#18181b] hover:bg-[#222226] border border-white/[0.08] text-zinc-200 text-[11px] font-medium transition-colors cursor-pointer flex items-center gap-1"
+                                      className="px-2.5 py-1 rounded-lg bg-[#18181b] hover:bg-[#222226] border border-white/[0.08] text-zinc-200 text-[12px] font-medium transition-colors cursor-pointer flex items-center gap-1"
                                     >
                                       <Plus className="w-3 h-3" />
                                       <span>Kanal Ekle</span>
@@ -1566,7 +1564,7 @@ export default function ServerBuilderDashboardPage() {
                                           ) : (
                                             <Hash className="w-3.5 h-3.5 text-zinc-500 shrink-0" />
                                           )}
-                                          <input
+                                          <input aria-label="Kanal adı"
                                             type="text"
                                             value={ch.name}
                                             onChange={(e) =>
@@ -1582,27 +1580,27 @@ export default function ServerBuilderDashboardPage() {
 
                                         <div className="flex flex-wrap items-center gap-1.5 shrink-0">
                                           {ch.isPrivate && (
-                                            <span className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-rose-500/10 text-rose-300 border border-rose-500/20">
+                                            <span className="px-1.5 py-0.5 rounded text-[11px] font-medium bg-rose-500/10 text-rose-300 border border-rose-500/20">
                                               Gizli
                                             </span>
                                           )}
 
                                           {!ch.isPrivate && ch.readOnly && (
-                                            <span className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-amber-500/10 text-amber-300 border border-amber-500/20">
+                                            <span className="px-1.5 py-0.5 rounded text-[11px] font-medium bg-amber-500/10 text-amber-300 border border-amber-500/20">
                                               Salt Okunur
                                             </span>
                                           )}
 
                                           {Array.isArray(ch.allowedRoles) &&
                                             ch.allowedRoles.length > 0 && (
-                                              <span className="px-1.5 py-0.5 rounded text-[10px] font-mono bg-emerald-500/10 text-emerald-300 border border-emerald-500/20">
+                                              <span className="px-1.5 py-0.5 rounded text-[11px] font-mono bg-emerald-500/10 text-emerald-300 border border-emerald-500/20">
                                                 ✓ {ch.allowedRoles.length} İzinli
                                               </span>
                                             )}
 
                                           {Array.isArray(ch.deniedRoles) &&
                                             ch.deniedRoles.length > 0 && (
-                                              <span className="px-1.5 py-0.5 rounded text-[10px] font-mono bg-rose-500/10 text-rose-300 border border-rose-500/20">
+                                              <span className="px-1.5 py-0.5 rounded text-[11px] font-mono bg-rose-500/10 text-rose-300 border border-rose-500/20">
                                                 ✕ {ch.deniedRoles.length} Engelli
                                               </span>
                                             )}
@@ -1610,7 +1608,7 @@ export default function ServerBuilderDashboardPage() {
                                           {ch.roleOverrides &&
                                             Object.keys(ch.roleOverrides)
                                               .length > 0 && (
-                                              <span className="px-1.5 py-0.5 rounded text-[10px] font-mono bg-[#18181b] text-zinc-300 border border-white/[0.08]">
+                                              <span className="px-1.5 py-0.5 rounded text-[11px] font-mono bg-[#18181b] text-zinc-300 border border-white/[0.08]">
                                                 {
                                                   Object.keys(ch.roleOverrides)
                                                     .length
@@ -1627,7 +1625,7 @@ export default function ServerBuilderDashboardPage() {
                                                 chIdx,
                                               })
                                             }
-                                            className="px-2.5 py-1 rounded-md text-[11px] font-medium flex items-center gap-1.5 transition-colors cursor-pointer bg-[#18181b] hover:bg-[#222226] text-zinc-200 border border-white/[0.08]"
+                                            className="px-2.5 py-1 rounded-md text-[12px] font-medium flex items-center gap-1.5 transition-colors cursor-pointer bg-[#18181b] hover:bg-[#222226] text-zinc-200 border border-white/[0.08]"
                                           >
                                             <Settings2 className="w-3 h-3 text-zinc-400" />
                                             <span>İzinler & Ayarlar</span>
@@ -1672,7 +1670,7 @@ export default function ServerBuilderDashboardPage() {
                         >
                           <div className="p-3 flex flex-wrap items-center justify-between gap-2.5 text-xs">
                             <div className="flex items-center gap-2.5 flex-1 min-w-[140px]">
-                              <input
+                              <input aria-label="Renk seç"
                                 type="color"
                                 value={role.color || '#5865F2'}
                                 onChange={(e) =>
@@ -1682,7 +1680,7 @@ export default function ServerBuilderDashboardPage() {
                                 }
                                 className="w-6 h-6 rounded-md bg-transparent cursor-pointer border border-white/[0.1] p-0.5 shrink-0"
                               />
-                              <input
+                              <input aria-label="Rol adı"
                                 type="text"
                                 value={role.name}
                                 onChange={(e) =>
@@ -1696,20 +1694,20 @@ export default function ServerBuilderDashboardPage() {
 
                             <div className="flex flex-wrap items-center gap-2 shrink-0">
                               {hasAdmin ? (
-                                <span className="px-2 py-0.5 rounded-md text-[10px] font-medium bg-amber-500/10 text-amber-300 border border-amber-500/20">
+                                <span className="px-2 py-0.5 rounded-md text-[11px] font-medium bg-amber-500/10 text-amber-300 border border-amber-500/20">
                                   👑 Yönetici
                                 </span>
                               ) : rolePerms.length > 0 ? (
-                                <span className="px-2 py-0.5 rounded-md text-[10px] font-mono bg-[#111113] text-zinc-300 border border-white/[0.06]">
+                                <span className="px-2 py-0.5 rounded-md text-[11px] font-mono bg-[#111113] text-zinc-300 border border-white/[0.06]">
                                   {rolePerms.length} Yetki
                                 </span>
                               ) : (
-                                <span className="px-2 py-0.5 rounded-md text-[10px] bg-[#111113] text-zinc-500 border border-white/[0.06]">
+                                <span className="px-2 py-0.5 rounded-md text-[11px] bg-[#111113] text-zinc-500 border border-white/[0.06]">
                                   Varsayılan
                                 </span>
                               )}
 
-                              <label className="flex items-center gap-1.5 text-[11px] text-zinc-400 cursor-pointer">
+                              <label className="flex items-center gap-1.5 text-[12px] text-zinc-400 cursor-pointer">
                                 <input
                                   type="checkbox"
                                   checked={Boolean(role.hoist)}
@@ -1730,7 +1728,7 @@ export default function ServerBuilderDashboardPage() {
                                     isExpanded ? null : roleIdx
                                   )
                                 }
-                                className={`px-2.5 py-1 rounded-lg text-[11px] font-medium flex items-center gap-1.5 transition-colors cursor-pointer border ${
+                                className={`px-2.5 py-1 rounded-lg text-[12px] font-medium flex items-center gap-1.5 transition-colors cursor-pointer border ${
                                   isExpanded
                                     ? 'bg-white text-zinc-950 border-white font-semibold'
                                     : 'bg-[#18181b] hover:bg-[#222226] text-zinc-200 border-white/[0.08]'
@@ -1759,7 +1757,7 @@ export default function ServerBuilderDashboardPage() {
                           {isExpanded && (
                             <div className="p-4 bg-[#111113] border-t border-white/[0.06] space-y-3.5 animate-fadeIn">
                               <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-white/[0.06]">
-                                <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
+                                <span className="text-[12px] font-semibold uppercase tracking-wider text-zinc-500">
                                   Hızlı İzin Şablonları
                                 </span>
                                 <div className="flex flex-wrap gap-1.5">
@@ -1768,7 +1766,7 @@ export default function ServerBuilderDashboardPage() {
                                     onClick={() =>
                                       handleSetRolePreset(roleIdx, 'ALL')
                                     }
-                                    className="px-2.5 py-1 rounded-md bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 border border-amber-500/20 text-[10px] font-medium cursor-pointer transition-colors"
+                                    className="px-2.5 py-1 rounded-md bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 border border-amber-500/20 text-[11px] font-medium cursor-pointer transition-colors"
                                   >
                                     👑 Tam Yönetici
                                   </button>
@@ -1777,7 +1775,7 @@ export default function ServerBuilderDashboardPage() {
                                     onClick={() =>
                                       handleSetRolePreset(roleIdx, 'MOD')
                                     }
-                                    className="px-2.5 py-1 rounded-md bg-[#18181b] hover:bg-[#222226] text-zinc-200 border border-white/[0.08] text-[10px] font-medium cursor-pointer transition-colors"
+                                    className="px-2.5 py-1 rounded-md bg-[#18181b] hover:bg-[#222226] text-zinc-200 border border-white/[0.08] text-[11px] font-medium cursor-pointer transition-colors"
                                   >
                                     🛡️ Moderatör Paketi
                                   </button>
@@ -1786,7 +1784,7 @@ export default function ServerBuilderDashboardPage() {
                                     onClick={() =>
                                       handleSetRolePreset(roleIdx, 'MEMBER')
                                     }
-                                    className="px-2.5 py-1 rounded-md bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-300 border border-emerald-500/20 text-[10px] font-medium cursor-pointer transition-colors"
+                                    className="px-2.5 py-1 rounded-md bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-300 border border-emerald-500/20 text-[11px] font-medium cursor-pointer transition-colors"
                                   >
                                     🎮 Standart Üye
                                   </button>
@@ -1795,7 +1793,7 @@ export default function ServerBuilderDashboardPage() {
                                     onClick={() =>
                                       handleSetRolePreset(roleIdx, 'CLEAR')
                                     }
-                                    className="px-2.5 py-1 rounded-md bg-[#161618] hover:bg-[#1f1f23] text-zinc-400 border border-white/[0.06] text-[10px] cursor-pointer transition-colors"
+                                    className="px-2.5 py-1 rounded-md bg-[#161618] hover:bg-[#1f1f23] text-zinc-400 border border-white/[0.06] text-[11px] cursor-pointer transition-colors"
                                   >
                                     Temizle
                                   </button>
@@ -1841,7 +1839,7 @@ export default function ServerBuilderDashboardPage() {
                                         <div className="text-xs font-medium leading-tight truncate">
                                           {perm.label}
                                         </div>
-                                        <div className="text-[10px] text-zinc-500 leading-snug">
+                                        <div className="text-[11px] text-zinc-500 leading-snug">
                                           {perm.desc}
                                         </div>
                                       </div>
@@ -1872,7 +1870,7 @@ export default function ServerBuilderDashboardPage() {
                 {/* SEKME 3: BOT ÖZELLİKLERİ (MODÜLLER) */}
                 {activeTab === 'features' && (
                   <div className="space-y-3">
-                    <div className="p-3 rounded-xl bg-[#161618] border border-white/[0.06] text-[11px] text-zinc-400 leading-relaxed">
+                    <div className="p-3 rounded-xl bg-[#161618] border border-white/[0.06] text-[12px] text-zinc-400 leading-relaxed">
                       AI Sunucu Mimarı promptlarıyla (örn:{' '}
                       <span className="text-zinc-200">
                         &quot;ekonomiyi kapat, koruma ve mod-log&apos;u aç, kelime oyunu ekle&quot;
@@ -1907,22 +1905,22 @@ export default function ServerBuilderDashboardPage() {
                                 <span className="text-xs font-semibold text-zinc-100">
                                   {item.label}
                                 </span>
-                                <span className="text-[10px] px-1.5 py-0.5 rounded bg-white/[0.04] text-zinc-400">
+                                <span className="text-[11px] px-1.5 py-0.5 rounded bg-white/[0.04] text-zinc-400">
                                   {item.group}
                                 </span>
                               </div>
-                              <p className="text-[11px] text-zinc-400 leading-snug">
+                              <p className="text-[12px] text-zinc-400 leading-snug">
                                 {item.desc}
                               </p>
                               {(linkedChannel || linkedRole) && (
                                 <div className="flex flex-wrap gap-1.5 pt-1">
                                   {linkedChannel && (
-                                    <span className="text-[10px] px-1.5 py-0.5 rounded bg-sky-500/10 border border-sky-500/20 text-sky-300">
+                                    <span className="text-[11px] px-1.5 py-0.5 rounded bg-sky-500/10 border border-sky-500/20 text-sky-300">
                                       #{linkedChannel}
                                     </span>
                                   )}
                                   {linkedRole && (
-                                    <span className="text-[10px] px-1.5 py-0.5 rounded bg-violet-500/10 border border-violet-500/20 text-violet-300">
+                                    <span className="text-[11px] px-1.5 py-0.5 rounded bg-violet-500/10 border border-violet-500/20 text-violet-300">
                                       @{linkedRole}
                                     </span>
                                   )}
@@ -1933,12 +1931,13 @@ export default function ServerBuilderDashboardPage() {
                             <button
                               type="button"
                               role="switch"
+                              aria-label={item.label}
                               aria-checked={isEnabled}
                               onClick={(e) => {
                                 e.stopPropagation();
                                 handleToggleBotFeature(item.key);
                               }}
-                              className={`shrink-0 px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-colors cursor-pointer ${
+                              className={`shrink-0 px-2.5 py-1 rounded-lg text-[12px] font-semibold border transition-colors cursor-pointer ${
                                 isEnabled
                                   ? 'bg-emerald-500/20 border-emerald-500/40 text-emerald-300'
                                   : 'bg-[#111113] border-white/[0.08] text-zinc-400'
@@ -2005,7 +2004,7 @@ export default function ServerBuilderDashboardPage() {
                 ) : (
                   structure.categories?.map((cat, cIdx) => (
                     <div key={cIdx} className="space-y-1">
-                      <div className="flex items-center gap-1 px-1 py-0.5 text-[10px] font-semibold uppercase text-zinc-400 tracking-wider">
+                      <div className="flex items-center gap-1 px-1 py-0.5 text-[11px] font-semibold uppercase text-zinc-400 tracking-wider">
                         <ChevronDown className="w-3 h-3" />
                         <span className="truncate">{cat.name}</span>
                       </div>
@@ -2036,7 +2035,7 @@ export default function ServerBuilderDashboardPage() {
                             </div>
 
                             {ch.type === 'GUILD_VOICE' && (
-                              <span className="text-[10px] font-mono text-zinc-500">
+                              <span className="text-[11px] font-mono text-zinc-500">
                                 {ch.userLimit ? `${ch.userLimit} Kişi` : '∞'}
                               </span>
                             )}
@@ -2050,14 +2049,14 @@ export default function ServerBuilderDashboardPage() {
 
               {structure && structure.roles?.length > 0 && (
                 <div className="p-3 bg-[#111113] border-t border-white/[0.06]">
-                  <span className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500 block mb-2">
+                  <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500 block mb-2">
                     Hiyerarşik Roller ({structure.roles.length})
                   </span>
                   <div className="flex flex-wrap gap-1.5 max-h-24 overflow-y-auto subtle-scroll">
                     {structure.roles.map((r, rIdx) => (
                       <span
                         key={rIdx}
-                        className="px-2 py-0.5 rounded-md text-[10px] font-medium bg-[#161618] border border-white/[0.06] flex items-center gap-1.5 text-zinc-200"
+                        className="px-2 py-0.5 rounded-md text-[11px] font-medium bg-[#161618] border border-white/[0.06] flex items-center gap-1.5 text-zinc-200"
                       >
                         <span
                           className="w-2 h-2 rounded-full shrink-0"
@@ -2084,7 +2083,7 @@ export default function ServerBuilderDashboardPage() {
                 </div>
 
                 <div className="space-y-2 pt-3 border-t border-white/[0.06]">
-                  <label className="block text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
+                  <label className="block text-[12px] font-semibold uppercase tracking-wider text-zinc-500">
                     Kurulum Tercihi
                   </label>
                   <div className="grid grid-cols-2 gap-2">
@@ -2100,7 +2099,7 @@ export default function ServerBuilderDashboardPage() {
                       <div className="font-semibold">
                         🔄 Akıllı Senkronizasyon
                       </div>
-                      <div className="text-[10px] text-zinc-500 mt-0.5">
+                      <div className="text-[11px] text-zinc-500 mt-0.5">
                         Var olanları günceller, eksikleri ekler
                       </div>
                     </button>
@@ -2115,7 +2114,7 @@ export default function ServerBuilderDashboardPage() {
                       }`}
                     >
                       <div className="font-semibold">⚠️ Sıfırdan Kur</div>
-                      <div className="text-[10px] text-zinc-500 mt-0.5">
+                      <div className="text-[11px] text-zinc-500 mt-0.5">
                         Eski kanalları ve rolleri temizler
                       </div>
                     </button>
@@ -2129,7 +2128,7 @@ export default function ServerBuilderDashboardPage() {
                         onChange={(e) => setDeleteMissingChannels(e.target.checked)}
                         className="mt-0.5 rounded border-zinc-600 bg-zinc-900 accent-rose-500 cursor-pointer"
                       />
-                      <span className="text-[11px] leading-snug text-zinc-300">
+                      <span className="text-[12px] leading-snug text-zinc-300">
                         <strong className="text-zinc-100 block">
                           Şablondan çıkarılan kanalları ve kategorileri de sil
                         </strong>
@@ -2141,7 +2140,7 @@ export default function ServerBuilderDashboardPage() {
                   )}
 
                   {installMode === 'CLEAN_INSTALL' && (
-                    <p className="text-[11px] text-amber-300/90 leading-snug pt-1">
+                    <p className="text-[12px] text-amber-300/90 leading-snug pt-1">
                       <strong>Önemli:</strong> Bot sadece kendi rolünün altındaki rolleri silebilir. Bot rolünün üstte olduğundan emin olun.
                     </p>
                   )}
@@ -2206,7 +2205,7 @@ export default function ServerBuilderDashboardPage() {
             (currentRoleOverride.deny?.length || 0);
 
           return createPortal(
-            <div
+            <div role="dialog" aria-modal="true" aria-label="Kanal izinleri ve ayarları"
               className="fixed inset-0 z-[9999] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"
               onClick={() => setEditingChannelModal(null)}
             >
@@ -2225,7 +2224,7 @@ export default function ServerBuilderDashboardPage() {
                       )}
                     </div>
                     <div className="min-w-0">
-                      <div className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500 truncate">
+                      <div className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500 truncate">
                         {cat.name}
                       </div>
                       <h3 className="text-xs font-semibold text-white truncate">
@@ -2249,10 +2248,10 @@ export default function ServerBuilderDashboardPage() {
                   {/* Temel Kanal Bilgileri */}
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
-                      <label className="block text-[11px] font-semibold uppercase tracking-wider text-zinc-500 mb-1.5">
+                      <label htmlFor="serverbuilder-alan-2" className="block text-[12px] font-semibold uppercase tracking-wider text-zinc-500 mb-1.5">
                         Kanal Türü
                       </label>
-                      <select
+                      <select id="serverbuilder-alan-2"
                         value={ch.type || 'GUILD_TEXT'}
                         onChange={(e) =>
                           handleUpdateChannel(catIdx, chIdx, {
@@ -2270,10 +2269,10 @@ export default function ServerBuilderDashboardPage() {
 
                     {ch.type === 'GUILD_VOICE' ? (
                       <div>
-                        <label className="block text-[11px] font-semibold uppercase tracking-wider text-zinc-500 mb-1.5">
+                        <label htmlFor="serverbuilder-alan-3" className="block text-[12px] font-semibold uppercase tracking-wider text-zinc-500 mb-1.5">
                           Kullanıcı Limiti
                         </label>
-                        <input
+                        <input id="serverbuilder-alan-3"
                           type="number"
                           min="0"
                           max="99"
@@ -2291,10 +2290,10 @@ export default function ServerBuilderDashboardPage() {
                       </div>
                     ) : (
                       <div>
-                        <label className="block text-[11px] font-semibold uppercase tracking-wider text-zinc-500 mb-1.5">
+                        <label htmlFor="serverbuilder-alan-4" className="block text-[12px] font-semibold uppercase tracking-wider text-zinc-500 mb-1.5">
                           Kanal Başlığı / Açıklaması (Topic)
                         </label>
-                        <input
+                        <input id="serverbuilder-alan-4"
                           type="text"
                           value={ch.topic || ''}
                           onChange={(e) =>
@@ -2317,11 +2316,11 @@ export default function ServerBuilderDashboardPage() {
                           <Lock className="w-3.5 h-3.5 text-rose-400" />
                           <span>Gizli / Kilitli Kanal</span>
                         </div>
-                        <div className="text-[11px] text-zinc-500">
+                        <div className="text-[12px] text-zinc-500">
                           @everyone kanalı göremez; sadece izinli roller görebilir.
                         </div>
                       </div>
-                      <ToggleSwitch
+                      <ToggleSwitch label="Gizli / Kilitli Kanal"
                         enabled={Boolean(ch.isPrivate)}
                         onClick={() =>
                           handleUpdateChannel(catIdx, chIdx, {
@@ -2338,11 +2337,11 @@ export default function ServerBuilderDashboardPage() {
                             <Shield className="w-3.5 h-3.5 text-amber-400" />
                             <span>Salt Okunur (Duyuru / Kural)</span>
                           </div>
-                          <div className="text-[11px] text-zinc-500">
+                          <div className="text-[12px] text-zinc-500">
                             @everyone okuyabilir ama mesaj yazamaz veya tepki veremez.
                           </div>
                         </div>
-                        <ToggleSwitch
+                        <ToggleSwitch label="Salt Okunur"
                           enabled={Boolean(ch.readOnly)}
                           onClick={() =>
                             handleUpdateChannel(catIdx, chIdx, {
@@ -2358,11 +2357,11 @@ export default function ServerBuilderDashboardPage() {
                             <Radio className="w-3.5 h-3.5 text-emerald-400" />
                             <span>Ekran Paylaşımı & Yayın</span>
                           </div>
-                          <div className="text-[11px] text-zinc-500">
+                          <div className="text-[12px] text-zinc-500">
                             Üyelerin bu ses odasında yayın açmasına izin ver.
                           </div>
                         </div>
-                        <ToggleSwitch
+                        <ToggleSwitch label="Ekran Paylaşımı ve Yayın"
                           enabled={ch.allowStream !== false}
                           onClick={() =>
                             handleUpdateChannel(catIdx, chIdx, {
@@ -2382,7 +2381,7 @@ export default function ServerBuilderDashboardPage() {
                           <UserCheck className="w-3.5 h-3.5 text-emerald-400" />
                           <span>Giriş İzni Olan Roller</span>
                         </div>
-                        <span className="text-[10px] font-mono text-zinc-400">
+                        <span className="text-[11px] font-mono text-zinc-400">
                           {ch.allowedRoles?.length || 0} İzinli
                         </span>
                       </div>
@@ -2402,7 +2401,7 @@ export default function ServerBuilderDashboardPage() {
                                   r.name
                                 )
                               }
-                              className={`px-2 py-1 rounded-md text-[10px] font-medium border transition-colors cursor-pointer flex items-center gap-1.5 ${
+                              className={`px-2 py-1 rounded-md text-[11px] font-medium border transition-colors cursor-pointer flex items-center gap-1.5 ${
                                 isAllowed
                                   ? 'bg-emerald-500/15 border-emerald-500/30 text-emerald-200'
                                   : 'bg-[#111113] border-white/[0.06] text-zinc-400 hover:text-zinc-200'
@@ -2430,7 +2429,7 @@ export default function ServerBuilderDashboardPage() {
                           <UserX className="w-3.5 h-3.5 text-rose-400" />
                           <span>Giriş İzni Olmayan Roller</span>
                         </div>
-                        <span className="text-[10px] font-mono text-zinc-400">
+                        <span className="text-[11px] font-mono text-zinc-400">
                           {ch.deniedRoles?.length || 0} Engelli
                         </span>
                       </div>
@@ -2450,7 +2449,7 @@ export default function ServerBuilderDashboardPage() {
                                   r.name
                                 )
                               }
-                              className={`px-2 py-1 rounded-md text-[10px] font-medium border transition-colors cursor-pointer flex items-center gap-1.5 ${
+                              className={`px-2 py-1 rounded-md text-[11px] font-medium border transition-colors cursor-pointer flex items-center gap-1.5 ${
                                 isDenied
                                   ? 'bg-rose-500/15 border-rose-500/30 text-rose-200'
                                   : 'bg-[#111113] border-white/[0.06] text-zinc-400 hover:text-zinc-200'
@@ -2482,7 +2481,7 @@ export default function ServerBuilderDashboardPage() {
                           Rol Bazlı Detaylı İzinler (Bağlantı, Dosya/Resim, Tepki vb.)
                         </span>
                       </div>
-                      <span className="text-[10px] font-mono text-zinc-400">
+                      <span className="text-[11px] font-mono text-zinc-400">
                         {totalCustomizedRoles > 0
                           ? `${totalCustomizedRoles} Rol Özelleştirildi`
                           : 'Varsayılan'}
@@ -2507,7 +2506,7 @@ export default function ServerBuilderDashboardPage() {
                                 [chKey]: r.name,
                               }))
                             }
-                            className={`px-2.5 py-1 rounded-md text-[10px] font-medium border transition-colors cursor-pointer flex items-center gap-1.5 ${
+                            className={`px-2.5 py-1 rounded-md text-[11px] font-medium border transition-colors cursor-pointer flex items-center gap-1.5 ${
                               isSelected
                                 ? 'bg-white text-zinc-950 border-white font-semibold'
                                 : rCount > 0
@@ -2524,7 +2523,7 @@ export default function ServerBuilderDashboardPage() {
                             <span>{r.name}</span>
                             {rCount > 0 && (
                               <span
-                                className={`px-1 rounded text-[9px] font-mono ${
+                                className={`px-1 rounded text-[10px] font-mono ${
                                   isSelected
                                     ? 'bg-zinc-900/15 text-zinc-900'
                                     : 'bg-[#161618] text-zinc-300'
@@ -2539,7 +2538,7 @@ export default function ServerBuilderDashboardPage() {
                     </div>
 
                     <div className="flex items-center justify-between pt-2 border-t border-white/[0.06]">
-                      <span className="text-[11px] font-medium text-zinc-300">
+                      <span className="text-[12px] font-medium text-zinc-300">
                         Seçili Rol:{' '}
                         <span className="text-white font-semibold">
                           {selectedRole}
@@ -2555,7 +2554,7 @@ export default function ServerBuilderDashboardPage() {
                               selectedRole
                             )
                           }
-                          className="text-[11px] font-medium text-rose-400 hover:text-rose-300 transition-colors cursor-pointer"
+                          className="text-[12px] font-medium text-rose-400 hover:text-rose-300 transition-colors cursor-pointer"
                         >
                           Bu Rolü Sıfırla
                         </button>
@@ -2589,10 +2588,10 @@ export default function ServerBuilderDashboardPage() {
                             }`}
                           >
                             <div className="min-w-0">
-                              <div className="text-[11px] font-medium text-zinc-200 truncate">
+                              <div className="text-[12px] font-medium text-zinc-200 truncate">
                                 {perm.label}
                               </div>
-                              <div className="text-[10px] text-zinc-500 truncate">
+                              <div className="text-[11px] text-zinc-500 truncate">
                                 {perm.desc}
                               </div>
                             </div>
@@ -2610,7 +2609,7 @@ export default function ServerBuilderDashboardPage() {
                                     'deny'
                                   )
                                 }
-                                className={`w-7 h-7 flex items-center justify-center text-[11px] font-bold transition-colors cursor-pointer ${
+                                className={`w-7 h-7 flex items-center justify-center text-[12px] font-bold transition-colors cursor-pointer ${
                                   state === 'deny'
                                     ? 'bg-rose-500 text-white'
                                     : 'text-zinc-500 hover:text-rose-400 hover:bg-white/[0.04]'
@@ -2630,7 +2629,7 @@ export default function ServerBuilderDashboardPage() {
                                     'neutral'
                                   )
                                 }
-                                className={`w-7 h-7 flex items-center justify-center text-[11px] font-bold transition-colors cursor-pointer border-x border-white/[0.08] ${
+                                className={`w-7 h-7 flex items-center justify-center text-[12px] font-bold transition-colors cursor-pointer border-x border-white/[0.08] ${
                                   state === 'neutral'
                                     ? 'bg-[#27272a] text-white'
                                     : 'text-zinc-500 hover:text-zinc-200 hover:bg-white/[0.04]'
@@ -2650,7 +2649,7 @@ export default function ServerBuilderDashboardPage() {
                                     'allow'
                                   )
                                 }
-                                className={`w-7 h-7 flex items-center justify-center text-[11px] font-bold transition-colors cursor-pointer ${
+                                className={`w-7 h-7 flex items-center justify-center text-[12px] font-bold transition-colors cursor-pointer ${
                                   state === 'allow'
                                     ? 'bg-emerald-500 text-zinc-950'
                                     : 'text-zinc-500 hover:text-emerald-400 hover:bg-white/[0.04]'
@@ -2668,7 +2667,7 @@ export default function ServerBuilderDashboardPage() {
 
                 {/* Modal Sabit Alt Çubuk */}
                 <div className="px-5 py-3 bg-[#161618] border-t border-white/[0.06] flex items-center justify-between gap-4 shrink-0">
-                  <span className="text-[11px] text-zinc-500">
+                  <span className="text-[12px] text-zinc-500">
                     Tüm değişiklikler şablona anında işlenir.
                   </span>
                   <button
@@ -2689,7 +2688,7 @@ export default function ServerBuilderDashboardPage() {
       {typeof document !== 'undefined' &&
         publishModalOpen &&
         createPortal(
-          <div
+          <div role="dialog" aria-modal="true" aria-label="Şablonu Marketplace'te Paylaş"
             className="fixed inset-0 z-[9999] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"
             onClick={() => setPublishModalOpen(false)}
           >
@@ -2713,8 +2712,8 @@ export default function ServerBuilderDashboardPage() {
 
               <form onSubmit={handlePublishTemplate} className="p-5 space-y-4">
                 <div>
-                  <label className="block text-xs text-zinc-400 mb-1.5">Şablon Başlığı *</label>
-                  <input
+                  <label htmlFor="serverbuilder-alan-5" className="block text-xs text-zinc-400 mb-1.5">Şablon Başlığı *</label>
+                  <input id="serverbuilder-alan-5"
                     type="text"
                     required
                     value={publishForm.name}
@@ -2725,8 +2724,8 @@ export default function ServerBuilderDashboardPage() {
                 </div>
 
                 <div>
-                  <label className="block text-xs text-zinc-400 mb-1.5">Açıklama</label>
-                  <textarea
+                  <label htmlFor="serverbuilder-alan-6" className="block text-xs text-zinc-400 mb-1.5">Açıklama</label>
+                  <textarea id="serverbuilder-alan-6"
                     rows={3}
                     value={publishForm.description}
                     onChange={(e) => setPublishForm((f) => ({ ...f, description: e.target.value }))}
@@ -2737,8 +2736,8 @@ export default function ServerBuilderDashboardPage() {
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
-                    <label className="block text-xs text-zinc-400 mb-1.5">Kategori</label>
-                    <select
+                    <label htmlFor="serverbuilder-alan-7" className="block text-xs text-zinc-400 mb-1.5">Kategori</label>
+                    <select id="serverbuilder-alan-7"
                       value={publishForm.category}
                       onChange={(e) => setPublishForm((f) => ({ ...f, category: e.target.value }))}
                       className="w-full px-3 py-2 rounded-xl bg-[#161618] border border-white/[0.08] text-xs text-zinc-200 focus:outline-none"
@@ -2752,8 +2751,8 @@ export default function ServerBuilderDashboardPage() {
                   </div>
 
                   <div>
-                    <label className="block text-xs text-zinc-400 mb-1.5">Etiketler (virgülle)</label>
-                    <input
+                    <label htmlFor="serverbuilder-alan-8" className="block text-xs text-zinc-400 mb-1.5">Etiketler (virgülle)</label>
+                    <input id="serverbuilder-alan-8"
                       type="text"
                       value={publishForm.tagsText}
                       onChange={(e) => setPublishForm((f) => ({ ...f, tagsText: e.target.value }))}
@@ -2768,7 +2767,7 @@ export default function ServerBuilderDashboardPage() {
                     <Globe className="w-4 h-4 text-zinc-400" />
                     <div>
                       <div className="text-xs font-medium text-zinc-200">Herkese Açık Marketplace&apos;te Listele</div>
-                      <div className="text-[11px] text-zinc-500">
+                      <div className="text-[12px] text-zinc-500">
                         Kapalıysa yalnızca üretilecek paylaşım koduyla yüklenebilir.
                       </div>
                     </div>
@@ -2780,7 +2779,7 @@ export default function ServerBuilderDashboardPage() {
                   />
                 </label>
 
-                <div className="px-3.5 py-2.5 rounded-xl bg-amber-500/10 border border-amber-500/20 text-[11px] text-amber-200">
+                <div className="px-3.5 py-2.5 rounded-xl bg-amber-500/10 border border-amber-500/20 text-[12px] text-amber-200">
                   Güvenlik gereği sunucunuza ait rol/kanal ID&apos;leri ve <strong>Administrator</strong> izinleri yayınlama sırasında otomatik olarak temizlenir.
                 </div>
 

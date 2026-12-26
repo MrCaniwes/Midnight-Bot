@@ -110,11 +110,11 @@ export default function DashboardServerSelectionPage() {
                 <span className="font-semibold text-sm tracking-wide text-white">
                   MIDNIGHT BOT
                 </span>
-                <span className="text-[10px] font-mono font-semibold px-1.5 py-0.5 rounded-md bg-[#161618] text-zinc-300 border border-white/[0.08]">
+                <span className="text-[11px] font-mono font-semibold px-1.5 py-0.5 rounded-md bg-[#161618] text-zinc-300 border border-white/[0.08]">
                   Panel
                 </span>
               </div>
-              <p className="text-[11px] text-zinc-500">
+              <p className="text-[12px] text-zinc-500">
                 Yönetim &amp; Kontrol Merkezi
               </p>
             </div>
@@ -179,7 +179,7 @@ export default function DashboardServerSelectionPage() {
         {/* Header Hero */}
         <div className="flex flex-col md:flex-row md:items-end justify-between gap-5 mb-7">
           <div>
-            <span className="inline-block text-[11px] font-semibold uppercase tracking-wider text-zinc-500 mb-1.5">
+            <span className="inline-block text-[12px] font-semibold uppercase tracking-wider text-zinc-500 mb-1.5">
               YÖNETİM PANELİ
             </span>
             <h1 className="text-2xl sm:text-3xl font-bold text-white tracking-tight">
@@ -196,7 +196,7 @@ export default function DashboardServerSelectionPage() {
           <div className="flex items-center gap-2.5">
             <div className="relative w-full sm:w-72">
               <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-zinc-500" />
-              <input
+              <input aria-label="Sunucu adı ile ara..."
                 type="text"
                 placeholder="Sunucu adı ile ara..."
                 value={searchQuery}
@@ -308,7 +308,7 @@ export default function DashboardServerSelectionPage() {
                       <div className="flex items-center gap-2 mt-1 text-xs text-zinc-400">
                         <span className="flex items-center gap-1.5">
                           <Users className="w-3.5 h-3.5 text-zinc-500" />
-                          <span className="font-mono text-[11px]">
+                          <span className="font-mono text-[12px]">
                             {guild.memberCount?.toLocaleString?.('tr-TR') ||
                               guild.memberCount ||
                               '0'}{' '}
@@ -322,7 +322,7 @@ export default function DashboardServerSelectionPage() {
                   {/* Middle Status Indicator */}
                   <div className="flex items-center gap-2 mb-4">
                     {guild.isPlaying ? (
-                      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-emerald-500/10 border border-emerald-500/20 text-emerald-300 text-[11px] font-medium">
+                      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-emerald-500/10 border border-emerald-500/20 text-emerald-300 text-[12px] font-medium">
                         <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
                         <Music2 className="w-3 h-3" />
                         <span className="truncate max-w-[180px]">
@@ -330,7 +330,7 @@ export default function DashboardServerSelectionPage() {
                         </span>
                       </span>
                     ) : (
-                      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[#161618] border border-white/[0.06] text-zinc-400 text-[11px] font-medium">
+                      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[#161618] border border-white/[0.06] text-zinc-400 text-[12px] font-medium">
                         <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
                         <span>Bot Çevrimiçi</span>
                       </span>
@@ -361,7 +361,7 @@ export default function DashboardServerSelectionPage() {
               <span className="font-semibold text-xs text-zinc-200">
                 Farklı Sunucuya Ekle
               </span>
-              <span className="text-[11px] text-zinc-500 text-center mt-1">
+              <span className="text-[12px] text-zinc-500 text-center mt-1">
                 Midnight Bot&apos;u başka bir sunucuya davet edin
               </span>
             </a>
@@ -370,7 +370,7 @@ export default function DashboardServerSelectionPage() {
       </main>
 
       {/* Footer */}
-      <footer className="border-t border-white/[0.06] bg-[#09090b] py-6 px-6 text-center text-[11px] text-zinc-500">
+      <footer className="border-t border-white/[0.06] bg-[#09090b] py-6 px-6 text-center text-[12px] text-zinc-500">
         © 2026 Midnight Bot • Güçlü, Hızlı ve Modüler Discord Bot Altyapısı
       </footer>
     </div>

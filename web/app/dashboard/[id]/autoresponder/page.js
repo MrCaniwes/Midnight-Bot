@@ -20,6 +20,8 @@ import {
   Send,
   RefreshCw,
 } from 'lucide-react';
+import ToggleSwitch from '@/components/dashboard/ToggleSwitch';
+import { usePanel } from '@/components/dashboard/PanelProvider';
 
 const PRESET_COLORS = [
   { name: 'Discord Blurple', hex: '#5865F2' },
@@ -44,43 +46,23 @@ const INPUT_CLASS =
 
 const LABEL_CLASS = 'block text-xs font-medium text-zinc-300 mb-1.5';
 
-function ToggleSwitch({ enabled, onClick }) {
-  return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={enabled}
-      onClick={onClick}
-      className={`relative inline-flex h-5 w-9 p-0.5 shrink-0 cursor-pointer rounded-full transition-colors duration-200 focus:outline-none ${
-        enabled ? 'bg-emerald-500' : 'bg-zinc-700'
-      }`}
-    >
-      <span
-        className={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow transition duration-200 ${
-          enabled ? 'translate-x-4' : 'translate-x-0'
-        }`}
-      />
-    </button>
-  );
-}
-
 function AccentColorControl({ label, value, onChange }) {
   return (
     <div>
       <label className={LABEL_CLASS}>{label}</label>
       <div className="flex items-center gap-2 flex-wrap">
         <div className="flex items-center gap-2 px-2.5 py-1.5 rounded-xl bg-[#161618] border border-white/[0.08]">
-          <input
+          <input aria-label="Renk seç"
             type="color"
             value={value || '#5865F2'}
             onChange={(e) => onChange(e.target.value)}
             className="w-5 h-5 rounded border-0 bg-transparent cursor-pointer"
           />
-          <input
+          <input aria-label="Renk kodu (Hex)"
             type="text"
             value={value || ''}
             onChange={(e) => onChange(e.target.value)}
-            className="w-16 bg-transparent text-[11px] font-mono text-zinc-200 uppercase focus:outline-none"
+            className="w-16 bg-transparent text-[12px] font-mono text-zinc-200 uppercase focus:outline-none"
           />
         </div>
         <div className="flex items-center gap-1">
@@ -105,6 +87,7 @@ function AccentColorControl({ label, value, onChange }) {
 }
 
 export default function AutoResponderPage() {
+  const { toast, failLoad } = usePanel();
   const params = useParams();
   const guildId = params?.id;
 
@@ -172,6 +155,8 @@ export default function AutoResponderPage() {
               setPreviewData(data.items[0]);
             }
           }
+        } else {
+          failLoad();
         }
       } catch (err) {
         console.error('Veri yükleme hatası:', err);
@@ -182,7 +167,8 @@ export default function AutoResponderPage() {
     loadData();
   }, [guildId]);
 
-  const handleSaveAll = async (newItems) => {
+  // Kayıt başarısızsa liste önceki hâline döner; ekranda kaydedilmemiş kural kalmaz.
+  const handleSaveAll = async (newItems, previousItems = items) => {
     if (!guildId) return;
     setSaving(true);
     setSaveStatus(null);
@@ -194,17 +180,24 @@ export default function AutoResponderPage() {
       });
       const data = await res.json();
       if (res.ok && data.success) {
-        setSaveStatus({ type: 'success', message: 'Oto-Cevaplayıcı kuralları başarıyla kaydedildi!' });
-        notifyModuleStatus('autoresponder', items.some((it) => it.enabled));
+        setSaveStatus({
+          type: data.warning ? 'warning' : 'success',
+          message: data.warning || 'Oto-cevaplayıcı kuralları kaydedildi.',
+        });
+        notifyModuleStatus('autoresponder', newItems.some((it) => it.enabled));
+        return true;
       } else {
+        setItems(previousItems);
         setSaveStatus({ type: 'error', message: data.error || 'Kayıt sırasında hata oluştu.' });
       }
     } catch (err) {
+      setItems(previousItems);
       setSaveStatus({ type: 'error', message: 'Bağlantı hatası: ' + err.message });
     } finally {
       setSaving(false);
       setTimeout(() => setSaveStatus(null), 4000);
     }
+    return false;
   };
 
   const updateFormAndPreview = (patch) => {
@@ -253,9 +246,9 @@ export default function AutoResponderPage() {
     setIsEditing(true);
   };
 
-  const handleSaveForm = () => {
+  const handleSaveForm = async () => {
     if (!formData.trigger.trim()) {
-      alert('Lütfen bir tetikleyici kelime girin.');
+      toast('Lütfen bir tetikleyici kelime girin.');
       return;
     }
 
@@ -272,9 +265,9 @@ export default function AutoResponderPage() {
 
     setItems(updatedList);
     setPreviewData(formData);
+    if (!(await handleSaveAll(updatedList))) return; // Form açık kalır, yazılanlar kaybolmaz.
     setIsEditing(false);
     setEditingId(null);
-    handleSaveAll(updatedList);
   };
 
   const handleDeleteItem = (id) => {
@@ -376,7 +369,7 @@ export default function AutoResponderPage() {
               return (
                 <span
                   key={pIdx}
-                  className="bg-[#5865F2]/20 text-[#8ea1e1] px-1 py-0.5 rounded font-mono text-[11px]"
+                  className="bg-[#5865F2]/20 text-[#8ea1e1] px-1 py-0.5 rounded font-mono text-[12px]"
                 >
                   {p}
                 </span>
@@ -386,7 +379,7 @@ export default function AutoResponderPage() {
               return (
                 <span
                   key={pIdx}
-                  className="bg-[#111113] hover:bg-zinc-700/80 px-1 py-0.5 rounded cursor-pointer transition-colors text-zinc-400 hover:text-zinc-200 text-[11px]"
+                  className="bg-[#111113] hover:bg-zinc-700/80 px-1 py-0.5 rounded cursor-pointer transition-colors text-zinc-400 hover:text-zinc-200 text-[12px]"
                 >
                   {p.slice(2, -2)}
                 </span>
@@ -463,7 +456,7 @@ export default function AutoResponderPage() {
             {isEditing ? (
               <>
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
+                  <span className="text-[12px] font-semibold uppercase tracking-wider text-zinc-500">
                     {editingId ? 'KURAL DÜZENLEYİCİ' : 'YENİ KURAL OLUŞTUR'}
                   </span>
 
@@ -494,8 +487,8 @@ export default function AutoResponderPage() {
                     <div className="space-y-4 animate-fadeIn">
                       <div className="grid grid-cols-1 sm:grid-cols-12 gap-3.5">
                         <div className="sm:col-span-7">
-                          <label className={LABEL_CLASS}>Tetikleyici Kelime / Cümle *</label>
-                          <input
+                          <label htmlFor="autoresponder-alan-1" className={LABEL_CLASS}>Tetikleyici Kelime / Cümle *</label>
+                          <input id="autoresponder-alan-1"
                             type="text"
                             value={formData.trigger}
                             onChange={(e) => updateFormAndPreview({ trigger: e.target.value })}
@@ -505,8 +498,8 @@ export default function AutoResponderPage() {
                         </div>
 
                         <div className="sm:col-span-5">
-                          <label className={LABEL_CLASS}>Eşleşme Şekli</label>
-                          <select
+                          <label htmlFor="autoresponder-alan-2" className={LABEL_CLASS}>Eşleşme Şekli</label>
+                          <select id="autoresponder-alan-2"
                             value={formData.matchType}
                             onChange={(e) => updateFormAndPreview({ matchType: e.target.value })}
                             className={INPUT_CLASS}
@@ -567,8 +560,8 @@ export default function AutoResponderPage() {
                       </div>
 
                       <div>
-                        <label className={LABEL_CLASS}>Geçerli Kanallar</label>
-                        <select
+                        <label htmlFor="autoresponder-alan-3" className={LABEL_CLASS}>Geçerli Kanallar</label>
+                        <select id="autoresponder-alan-3"
                           value={formData.channelScope}
                           onChange={(e) =>
                             setFormData((prev) => ({ ...prev, channelScope: e.target.value }))
@@ -582,7 +575,7 @@ export default function AutoResponderPage() {
 
                         {formData.channelScope !== 'ALL' && (
                           <div className="mt-2.5 p-3 rounded-xl bg-[#161618] border border-white/[0.06] space-y-2">
-                            <span className="text-[11px] font-medium text-zinc-400 block">
+                            <span className="text-[12px] font-medium text-zinc-400 block">
                               {formData.channelScope === 'ONLY'
                                 ? 'Çalışacağı Kanalları Seçin:'
                                 : 'Hariç Tutulacak Kanalları Seçin:'}
@@ -655,7 +648,7 @@ export default function AutoResponderPage() {
                       </div>
 
                       <div>
-                        <span className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500 block mb-1.5">
+                        <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500 block mb-1.5">
                           Kullanılabilir Değişkenler (Tıklayarak Kopyala)
                         </span>
                         <div className="flex flex-wrap gap-1.5">
@@ -665,7 +658,7 @@ export default function AutoResponderPage() {
                               type="button"
                               onClick={() => copyToClipboard(p.tag)}
                               title={p.label}
-                              className="flex items-center gap-1.5 px-2 py-1 rounded-lg bg-[#161618] hover:bg-[#1f1f23] border border-white/[0.06] hover:border-white/[0.14] text-zinc-300 hover:text-white text-[11px] font-mono transition-colors"
+                              className="flex items-center gap-1.5 px-2 py-1 rounded-lg bg-[#161618] hover:bg-[#1f1f23] border border-white/[0.06] hover:border-white/[0.14] text-zinc-300 hover:text-white text-[12px] font-mono transition-colors"
                             >
                               <span>{p.tag}</span>
                               {copiedTag === p.tag ? (
@@ -682,8 +675,8 @@ export default function AutoResponderPage() {
 
                       {formData.messageType === 'NORMAL' && (
                         <div>
-                          <label className={LABEL_CLASS}>Yanıt Metni</label>
-                          <textarea
+                          <label htmlFor="autoresponder-alan-4" className={LABEL_CLASS}>Yanıt Metni</label>
+                          <textarea id="autoresponder-alan-4"
                             rows={4}
                             value={formData.normalContent}
                             onChange={(e) => updateFormAndPreview({ normalContent: e.target.value })}
@@ -696,8 +689,8 @@ export default function AutoResponderPage() {
                         <div className="space-y-3.5">
                           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                             <div>
-                              <label className={LABEL_CLASS}>Embed Başlığı</label>
-                              <input
+                              <label htmlFor="autoresponder-alan-5" className={LABEL_CLASS}>Embed Başlığı</label>
+                              <input id="autoresponder-alan-5"
                                 type="text"
                                 value={formData.embedTitle}
                                 onChange={(e) => updateFormAndPreview({ embedTitle: e.target.value })}
@@ -712,8 +705,8 @@ export default function AutoResponderPage() {
                           </div>
 
                           <div>
-                            <label className={LABEL_CLASS}>Embed Açıklaması</label>
-                            <textarea
+                            <label htmlFor="autoresponder-alan-6" className={LABEL_CLASS}>Embed Açıklaması</label>
+                            <textarea id="autoresponder-alan-6"
                               rows={3}
                               value={formData.embedDescription}
                               onChange={(e) =>
@@ -724,8 +717,8 @@ export default function AutoResponderPage() {
                           </div>
 
                           <div>
-                            <label className={LABEL_CLASS}>Alt Bilgi (Footer)</label>
-                            <input
+                            <label htmlFor="autoresponder-alan-7" className={LABEL_CLASS}>Alt Bilgi (Footer)</label>
+                            <input id="autoresponder-alan-7"
                               type="text"
                               value={formData.embedFooter}
                               onChange={(e) => updateFormAndPreview({ embedFooter: e.target.value })}
@@ -739,8 +732,8 @@ export default function AutoResponderPage() {
                         <div className="space-y-3.5">
                           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                             <div>
-                              <label className={LABEL_CLASS}>Kutu Başlığı</label>
-                              <input
+                              <label htmlFor="autoresponder-alan-8" className={LABEL_CLASS}>Kutu Başlığı</label>
+                              <input id="autoresponder-alan-8"
                                 type="text"
                                 value={formData.containerTitle}
                                 onChange={(e) =>
@@ -765,7 +758,7 @@ export default function AutoResponderPage() {
                                 <button
                                   type="button"
                                   onClick={handleInsertSeparator}
-                                  className="flex items-center gap-1 px-2 py-1 rounded-lg bg-[#161618] hover:bg-[#1f1f23] border border-white/[0.08] text-zinc-300 text-[11px] font-medium transition-colors"
+                                  className="flex items-center gap-1 px-2 py-1 rounded-lg bg-[#161618] hover:bg-[#1f1f23] border border-white/[0.08] text-zinc-300 text-[12px] font-medium transition-colors"
                                 >
                                   <Plus className="w-3 h-3" />
                                   <span>Ayırıcı (---)</span>
@@ -773,14 +766,14 @@ export default function AutoResponderPage() {
                                 <button
                                   type="button"
                                   onClick={handleToggleSpoiler}
-                                  className="flex items-center gap-1 px-2 py-1 rounded-lg bg-[#161618] hover:bg-[#1f1f23] border border-white/[0.08] text-zinc-300 text-[11px] font-medium transition-colors"
+                                  className="flex items-center gap-1 px-2 py-1 rounded-lg bg-[#161618] hover:bg-[#1f1f23] border border-white/[0.08] text-zinc-300 text-[12px] font-medium transition-colors"
                                 >
                                   <Eye className="w-3 h-3" />
                                   <span>Spoiler</span>
                                 </button>
                               </div>
                             </div>
-                            <textarea
+                            <textarea aria-label="Kutu metni"
                               ref={containerTextareaRef}
                               rows={4}
                               value={formData.containerText}
@@ -790,8 +783,8 @@ export default function AutoResponderPage() {
                           </div>
 
                           <div>
-                            <label className={LABEL_CLASS}>Alt Metin (Sub-Text)</label>
-                            <input
+                            <label htmlFor="autoresponder-alan-9" className={LABEL_CLASS}>Alt Metin (Sub-Text)</label>
+                            <input id="autoresponder-alan-9"
                               type="text"
                               value={formData.containerSubText}
                               onChange={(e) =>
@@ -809,7 +802,7 @@ export default function AutoResponderPage() {
                               <span className="text-xs font-medium text-zinc-200">
                                 Kutu Altı Buton Ekle
                               </span>
-                              <ToggleSwitch
+                              <ToggleSwitch label="Kutu Altı Buton Ekle"
                                 enabled={formData.hasButton}
                                 onClick={(e) => {
                                   e.stopPropagation();
@@ -847,10 +840,10 @@ export default function AutoResponderPage() {
 
                                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                                   <div>
-                                    <label className="block text-[11px] font-medium text-zinc-400 mb-1">
+                                    <label htmlFor="autoresponder-alan-10" className="block text-[12px] font-medium text-zinc-400 mb-1">
                                       Buton Yazısı
                                     </label>
-                                    <input
+                                    <input id="autoresponder-alan-10"
                                       type="text"
                                       value={formData.buttonText}
                                       onChange={(e) =>
@@ -862,10 +855,10 @@ export default function AutoResponderPage() {
 
                                   {formData.buttonType === 'LINK' ? (
                                     <div>
-                                      <label className="block text-[11px] font-medium text-zinc-400 mb-1">
+                                      <label htmlFor="autoresponder-alan-11" className="block text-[12px] font-medium text-zinc-400 mb-1">
                                         Buton Linki (URL)
                                       </label>
-                                      <input
+                                      <input id="autoresponder-alan-11"
                                         type="text"
                                         value={formData.buttonUrl}
                                         onChange={(e) =>
@@ -876,10 +869,10 @@ export default function AutoResponderPage() {
                                     </div>
                                   ) : (
                                     <div>
-                                      <label className="block text-[11px] font-medium text-zinc-400 mb-1">
+                                      <label htmlFor="autoresponder-alan-12" className="block text-[12px] font-medium text-zinc-400 mb-1">
                                         Buton Emojisi
                                       </label>
-                                      <input
+                                      <input id="autoresponder-alan-12"
                                         type="text"
                                         value={formData.buttonEmoji}
                                         onChange={(e) =>
@@ -922,10 +915,10 @@ export default function AutoResponderPage() {
             ) : (
               <>
                 <div className="flex items-center justify-between">
-                  <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
+                  <span className="text-[12px] font-semibold uppercase tracking-wider text-zinc-500">
                     KAYITLI KURALLAR ({items.length})
                   </span>
-                  <span className="text-[11px] text-zinc-500">
+                  <span className="text-[12px] text-zinc-500">
                     Önizlemek için bir kurala tıklayın
                   </span>
                 </div>
@@ -937,7 +930,7 @@ export default function AutoResponderPage() {
                         <h4 className="text-xs font-semibold text-zinc-200">
                           Henüz Oto-Cevap Kuralı Yok
                         </h4>
-                        <p className="text-[11px] text-zinc-500 max-w-sm mx-auto">
+                        <p className="text-[12px] text-zinc-500 max-w-sm mx-auto">
                           Örneğin sohbete <code className="text-zinc-300 font-mono">&quot;sa&quot;</code> yazıldığında botun{' '}
                           <code className="text-zinc-300 font-mono">&quot;Aleyküm selam&quot;</code> demesi için ilk kuralınızı ekleyin.
                         </p>
@@ -967,7 +960,7 @@ export default function AutoResponderPage() {
                           >
                             <div className="flex items-center gap-3 min-w-0">
                               <div onClick={(e) => e.stopPropagation()}>
-                                <ToggleSwitch
+                                <ToggleSwitch label={`${item.trigger} kuralı aktif`}
                                   enabled={item.enabled}
                                   onClick={() => handleToggleEnabled(item.id)}
                                 />
@@ -978,14 +971,14 @@ export default function AutoResponderPage() {
                                   <span className="font-semibold text-xs text-white font-mono bg-[#111113] px-2 py-0.5 rounded-md border border-white/[0.08]">
                                     &quot;{item.trigger}&quot;
                                   </span>
-                                  <span className="text-[10px] font-medium px-2 py-0.5 rounded-md bg-[#242429] text-zinc-300 border border-white/[0.06]">
+                                  <span className="text-[11px] font-medium px-2 py-0.5 rounded-md bg-[#242429] text-zinc-300 border border-white/[0.06]">
                                     {item.matchType === 'EXACT'
                                       ? 'Tam Eşleşme'
                                       : item.matchType === 'STARTS_WITH'
                                       ? 'İle Başlarsa'
                                       : 'İçerirse'}
                                   </span>
-                                  <span className="text-[10px] font-mono text-zinc-400">
+                                  <span className="text-[11px] font-mono text-zinc-400">
                                     {item.messageType === 'CONTAINER'
                                       ? 'Components V2'
                                       : item.messageType === 'EMBED'
@@ -994,7 +987,7 @@ export default function AutoResponderPage() {
                                   </span>
                                 </div>
 
-                                <p className="text-[11px] text-zinc-400 mt-1 truncate max-w-md">
+                                <p className="text-[12px] text-zinc-400 mt-1 truncate max-w-md">
                                   {item.messageType === 'CONTAINER'
                                     ? item.containerText
                                     : item.messageType === 'EMBED'
@@ -1038,10 +1031,10 @@ export default function AutoResponderPage() {
           {/* RIGHT COLUMN: Sticky Live Preview (5 Cols, compact height) */}
           <div className="lg:col-span-5 lg:sticky lg:top-5 space-y-2.5">
             <div className="flex items-center justify-between">
-              <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
+              <span className="text-[12px] font-semibold uppercase tracking-wider text-zinc-500">
                 CANLI ÖNİZLEME
               </span>
-              <span className="inline-flex items-center gap-1 text-[11px] font-mono text-zinc-400 bg-[#111113] border border-white/[0.08] px-2 py-0.5 rounded-md">
+              <span className="inline-flex items-center gap-1 text-[12px] font-mono text-zinc-400 bg-[#111113] border border-white/[0.08] px-2 py-0.5 rounded-md">
                 <Hash className="w-3 h-3 text-zinc-500" />
                 sohbet
               </span>
@@ -1059,7 +1052,7 @@ export default function AutoResponderPage() {
                       <span className="font-medium text-white text-xs">
                         {user?.global_name || user?.username || 'MrCaniwes'}
                       </span>
-                      <span className="text-[10px] text-zinc-500">Bugün 14:15</span>
+                      <span className="text-[11px] text-zinc-500">Bugün 14:15</span>
                     </div>
                     <div className="mt-0.5 text-xs text-zinc-200 font-mono">
                       {previewData?.trigger || 'sa'}
@@ -1081,10 +1074,10 @@ export default function AutoResponderPage() {
                     <div className="flex-1 min-w-0 space-y-1.5">
                       <div className="flex items-center gap-1.5">
                         <span className="font-semibold text-xs text-white">Midnight Bot</span>
-                        <span className="px-1.5 py-0.5 rounded bg-[#5865F2] text-white text-[9px] font-bold uppercase tracking-wider">
+                        <span className="px-1.5 py-0.5 rounded bg-[#5865F2] text-white text-[10px] font-bold uppercase tracking-wider">
                           BOT
                         </span>
-                        <span className="text-[10px] text-zinc-500 ml-1">Bugün 14:15</span>
+                        <span className="text-[11px] text-zinc-500 ml-1">Bugün 14:15</span>
                       </div>
 
                       {previewData?.messageType === 'NORMAL' && (
@@ -1109,7 +1102,7 @@ export default function AutoResponderPage() {
                             {renderContainerMarkdown(previewData?.embedDescription || '')}
                           </div>
                           {previewData?.embedFooter && (
-                            <div className="pt-2 border-t border-white/[0.06] text-[10px] text-zinc-500">
+                            <div className="pt-2 border-t border-white/[0.06] text-[11px] text-zinc-500">
                               {parsePreviewText(previewData.embedFooter)}
                             </div>
                           )}
@@ -1122,7 +1115,7 @@ export default function AutoResponderPage() {
                             className="rounded-xl bg-[#1c1d22] border border-white/[0.08] border-l-4 p-3.5 space-y-2"
                             style={{ borderLeftColor: previewData?.embedColor || '#5865F2' }}
                           >
-                            <div className="inline-flex px-2 py-0.5 rounded text-[9px] font-semibold tracking-wider bg-white/[0.05] text-zinc-400 border border-white/[0.08] uppercase">
+                            <div className="inline-flex px-2 py-0.5 rounded text-[10px] font-semibold tracking-wider bg-white/[0.05] text-zinc-400 border border-white/[0.08] uppercase">
                               COMPONENTS V2 • CONTAINER
                             </div>
 
@@ -1137,7 +1130,7 @@ export default function AutoResponderPage() {
                             </div>
 
                             {previewData?.containerSubText && (
-                              <div className="pt-1 text-[10px] text-zinc-500 italic">
+                              <div className="pt-1 text-[11px] text-zinc-500 italic">
                                 {parsePreviewText(previewData.containerSubText)}
                               </div>
                             )}
@@ -1164,7 +1157,7 @@ export default function AutoResponderPage() {
               </div>
 
               {/* Footer Status Strip */}
-              <div className="pt-2.5 border-t border-white/[0.06] text-[11px] text-zinc-400 flex items-center justify-between flex-wrap gap-2">
+              <div className="pt-2.5 border-t border-white/[0.06] text-[12px] text-zinc-400 flex items-center justify-between flex-wrap gap-2">
                 <span>
                   Tetikleyici:{' '}
                   <strong className="text-zinc-200 font-mono">
@@ -1172,14 +1165,14 @@ export default function AutoResponderPage() {
                   </strong>
                 </span>
                 <div className="flex items-center gap-2">
-                  <span className="font-mono text-[10px] text-zinc-400 bg-[#161618] px-2 py-0.5 rounded border border-white/[0.06]">
+                  <span className="font-mono text-[11px] text-zinc-400 bg-[#161618] px-2 py-0.5 rounded border border-white/[0.06]">
                     {previewData?.matchType === 'EXACT'
                       ? 'Tam Eşleşme'
                       : previewData?.matchType === 'STARTS_WITH'
                       ? 'İle Başlarsa'
                       : 'İçerirse'}
                   </span>
-                  <span className="font-mono text-[10px] text-zinc-400 bg-[#161618] px-2 py-0.5 rounded border border-white/[0.06]">
+                  <span className="font-mono text-[11px] text-zinc-400 bg-[#161618] px-2 py-0.5 rounded border border-white/[0.06]">
                     {previewData?.messageType || 'NORMAL'}
                   </span>
                 </div>

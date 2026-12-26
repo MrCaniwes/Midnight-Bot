@@ -17,6 +17,7 @@ import {
   X,
   Wand2,
 } from 'lucide-react';
+import { usePanel } from '@/components/dashboard/PanelProvider';
 
 const MARKETPLACE_CATEGORIES = [
   'Oyun & Espor',
@@ -29,6 +30,7 @@ const MARKETPLACE_CATEGORIES = [
 ];
 
 export default function ServerBackupsPage() {
+  const { toast, confirm } = usePanel();
   const params = useParams();
   const router = useRouter();
   const guildId = params?.id;
@@ -133,15 +135,16 @@ export default function ServerBackupsPage() {
   };
 
   const handleDeleteBackup = async (id) => {
-    if (!confirm('Bu sunucu yedeğini silmek istediğinize emin misiniz?')) return;
+    if (!(await confirm({ title: 'Sunucu yedeği silinsin mi?', text: 'Bu işlem geri alınamaz.', confirmLabel: 'Yedeği sil', danger: true }))) return;
     try {
       const res = await fetch(`/api/guilds/${guildId}/server-builder/backups?id=${encodeURIComponent(id)}`, {
         method: 'DELETE',
       });
-      if (res.ok) {
-        setBackups((prev) => prev.filter((b) => b.id !== id));
-      }
-    } catch {}
+      if (!res.ok) throw new Error();
+      setBackups((prev) => prev.filter((b) => b.id !== id));
+    } catch {
+      toast('Yedek silinemedi.');
+    }
   };
 
   const handleOpenPublishModal = (bkp) => {
@@ -217,7 +220,7 @@ export default function ServerBackupsPage() {
           </div>
 
           <div className="flex items-center gap-2.5">
-            <span className="text-[11px] font-mono text-zinc-400 bg-[#161618] border border-white/[0.08] px-3 py-1.5 rounded-xl">
+            <span className="text-[12px] font-mono text-zinc-400 bg-[#161618] border border-white/[0.08] px-3 py-1.5 rounded-xl">
               {backups.length} / 15 Yedek
             </span>
             <button
@@ -232,14 +235,14 @@ export default function ServerBackupsPage() {
         </div>
 
         <form onSubmit={handleCreateLiveSnapshot} className="grid grid-cols-1 md:grid-cols-12 gap-3 items-center">
-          <input
+          <input aria-label="Yedek adı (Örn: Sezon 3 Öncesi Yedek)..."
             type="text"
             placeholder="Yedek adı (Örn: Sezon 3 Öncesi Yedek)..."
             value={backupForm.name}
             onChange={(e) => setBackupForm((f) => ({ ...f, name: e.target.value }))}
             className="md:col-span-4 px-3.5 py-2.5 rounded-xl bg-[#161618] border border-white/[0.08] text-xs text-zinc-200 focus:outline-none"
           />
-          <input
+          <input aria-label="Kısa açıklama (opsiyonel)..."
             type="text"
             placeholder="Kısa açıklama (opsiyonel)..."
             value={backupForm.description}
@@ -303,14 +306,14 @@ export default function ServerBackupsPage() {
               <div className="space-y-2">
                 <div className="flex items-start justify-between gap-2">
                   <h2 className="text-sm font-bold text-white truncate">{bkp.name}</h2>
-                  <span className="px-2 py-0.5 rounded-md bg-[#161618] border border-white/[0.08] text-[10px] font-mono text-zinc-400 shrink-0">
+                  <span className="px-2 py-0.5 rounded-md bg-[#161618] border border-white/[0.08] text-[11px] font-mono text-zinc-400 shrink-0">
                     {bkp.roleCount}R • {bkp.categoryCount}K • {bkp.channelCount}Ch
                   </span>
                 </div>
                 {bkp.description && (
                   <p className="text-xs text-zinc-400 line-clamp-2">{bkp.description}</p>
                 )}
-                <div className="text-[11px] text-zinc-500">
+                <div className="text-[12px] text-zinc-500">
                   {bkp.createdByName || 'Yetkili'} •{' '}
                   {bkp.createdAt ? new Date(bkp.createdAt).toLocaleString('tr-TR') : ''}
                 </div>
@@ -359,7 +362,7 @@ export default function ServerBackupsPage() {
       {typeof document !== 'undefined' &&
         publishModalOpen &&
         createPortal(
-          <div
+          <div role="dialog" aria-modal="true" aria-label="Yedeği Marketplace'te Paylaş"
             className="fixed inset-0 z-[9999] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"
             onClick={() => setPublishModalOpen(false)}
           >
@@ -383,8 +386,8 @@ export default function ServerBackupsPage() {
 
               <form onSubmit={handlePublishTemplate} className="p-5 space-y-4">
                 <div>
-                  <label className="block text-xs text-zinc-400 mb-1.5">Şablon Başlığı *</label>
-                  <input
+                  <label htmlFor="backups-alan-1" className="block text-xs text-zinc-400 mb-1.5">Şablon Başlığı *</label>
+                  <input id="backups-alan-1"
                     type="text"
                     required
                     value={publishForm.name}
@@ -394,8 +397,8 @@ export default function ServerBackupsPage() {
                 </div>
 
                 <div>
-                  <label className="block text-xs text-zinc-400 mb-1.5">Açıklama</label>
-                  <textarea
+                  <label htmlFor="backups-alan-2" className="block text-xs text-zinc-400 mb-1.5">Açıklama</label>
+                  <textarea id="backups-alan-2"
                     rows={3}
                     value={publishForm.description}
                     onChange={(e) => setPublishForm((f) => ({ ...f, description: e.target.value }))}
@@ -405,8 +408,8 @@ export default function ServerBackupsPage() {
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
-                    <label className="block text-xs text-zinc-400 mb-1.5">Kategori</label>
-                    <select
+                    <label htmlFor="backups-alan-3" className="block text-xs text-zinc-400 mb-1.5">Kategori</label>
+                    <select id="backups-alan-3"
                       value={publishForm.category}
                       onChange={(e) => setPublishForm((f) => ({ ...f, category: e.target.value }))}
                       className="w-full px-3 py-2 rounded-xl bg-[#161618] border border-white/[0.08] text-xs text-zinc-200 focus:outline-none"
@@ -420,8 +423,8 @@ export default function ServerBackupsPage() {
                   </div>
 
                   <div>
-                    <label className="block text-xs text-zinc-400 mb-1.5">Etiketler (virgülle)</label>
-                    <input
+                    <label htmlFor="backups-alan-4" className="block text-xs text-zinc-400 mb-1.5">Etiketler (virgülle)</label>
+                    <input id="backups-alan-4"
                       type="text"
                       value={publishForm.tagsText}
                       onChange={(e) => setPublishForm((f) => ({ ...f, tagsText: e.target.value }))}
@@ -436,7 +439,7 @@ export default function ServerBackupsPage() {
                     <Globe className="w-4 h-4 text-zinc-400" />
                     <div>
                       <div className="text-xs font-medium text-zinc-200">Herkese Açık Listele</div>
-                      <div className="text-[11px] text-zinc-500">
+                      <div className="text-[12px] text-zinc-500">
                         Kapalıysa yalnızca üretilecek paylaşım koduyla yüklenebilir.
                       </div>
                     </div>
@@ -448,7 +451,7 @@ export default function ServerBackupsPage() {
                   />
                 </label>
 
-                <div className="px-3.5 py-2.5 rounded-xl bg-amber-500/10 border border-amber-500/20 text-[11px] text-amber-200">
+                <div className="px-3.5 py-2.5 rounded-xl bg-amber-500/10 border border-amber-500/20 text-[12px] text-amber-200">
                   Güvenlik gereği sunucu ID&apos;leri ve <strong>Administrator</strong> izinleri yayınlarken otomatik temizlenir.
                 </div>
 
