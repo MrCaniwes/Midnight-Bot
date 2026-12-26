@@ -5,7 +5,7 @@ const {
   SeparatorBuilder,
   MessageFlags,
 } = require('discord.js');
-const { getEconomySettings, getUserEconomy, addWallet } = require('../db');
+const { getEconomySettings, getUserEconomy, addWallet, spendWallet } = require('../db');
 const {
   getGameConfig,
   validateBet,
@@ -75,6 +75,14 @@ module.exports = {
 
     markGameCooldown(guildId, userId, 'yazitura');
 
+    const walletAfterBet = await spendWallet(guildId, userId, bahis);
+    if (walletAfterBet === null) {
+      return interaction.reply({
+        content: '❌ Bahis tahsil edilemedi: bakiyeniz yetersiz veya işlem başarısız oldu.',
+        flags: MessageFlags.Ephemeral,
+      });
+    }
+
     const winChance = Math.min(95, Math.max(1, Number(gameConfig?.winChance) || 50));
     const multiplier = Math.max(1.1, Number(gameConfig?.multiplier) || 2);
 
@@ -88,8 +96,9 @@ module.exports = {
     const netProfit = Math.max(1, totalReturn - bahis);
     const netChange = kazandi ? netProfit : -bahis;
 
-    await addWallet(guildId, userId, netChange);
-    const newWallet = (eco.wallet || 0) + netChange;
+    const newWallet = kazandi
+      ? await addWallet(guildId, userId, bahis + netProfit)
+      : walletAfterBet;
 
     const container = new ContainerBuilder().setAccentColor(
       kazandi ? 0x2ecc71 : 0xe74c3c

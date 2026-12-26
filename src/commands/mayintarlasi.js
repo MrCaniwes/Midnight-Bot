@@ -8,7 +8,7 @@ const {
   ButtonStyle,
   MessageFlags,
 } = require('discord.js');
-const { getEconomySettings, getUserEconomy, addWallet } = require('../db');
+const { getEconomySettings, getUserEconomy, addWallet, spendWallet } = require('../db');
 const {
   getGameConfig,
   validateBet,
@@ -100,7 +100,13 @@ module.exports = {
     const houseEdge = Number(gameConfig?.houseEdge) || 0.95;
 
     // Bahsi cüzdandan düş
-    await addWallet(guildId, userId, -bahis);
+    const walletAfterBet = await spendWallet(guildId, userId, bahis);
+    if (walletAfterBet === null) {
+      return interaction.reply({
+        content: '❌ Bahis tahsil edilemedi: bakiyeniz yetersiz veya işlem başarısız oldu.',
+        flags: MessageFlags.Ephemeral,
+      });
+    }
 
     const gridSize = 16;
     const field = Array(gridSize).fill('safe');

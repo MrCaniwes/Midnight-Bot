@@ -35,6 +35,22 @@ function neutralizeMentions(text) {
     .replace(/@here/gi, '@\u200bhere');
 }
 
+// Kullanıcıdan veya fonksiyon sonucundan gelen metin script olarak yeniden yorumlanmasın diye
+// sözdizimi karakterleri özel kullanım (PUA) karakterleriyle saklanır, tüketilirken geri çevrilir.
+const SYNTAX_CHARS = '$[];=!<>';
+const PUA_BASE = 0xe000;
+
+function encodeData(value) {
+  return String(value ?? '').replace(/[$[\];=!<>]/g, (c) =>
+    String.fromCharCode(PUA_BASE + SYNTAX_CHARS.indexOf(c))
+  );
+}
+
+function decodeData(value) {
+  return String(value ?? '').replace(/[\uE000-\uE007]/g, (c) => SYNTAX_CHARS[c.charCodeAt(0) - PUA_BASE]);
+}
+
+/** condRaw kodlanmış olmalıdır: operatörler yalnızca script yazarının metninde aranır. */
 function evaluateCondition(condRaw) {
   const expr = String(condRaw || '').trim();
   if (!expr || expr === 'false' || expr === '0') return false;
@@ -44,8 +60,8 @@ function evaluateCondition(condRaw) {
   for (const op of ops) {
     const idx = expr.indexOf(op);
     if (idx !== -1) {
-      const leftRaw = expr.slice(0, idx).trim();
-      const rightRaw = expr.slice(idx + op.length).trim();
+      const leftRaw = decodeData(expr.slice(0, idx)).trim();
+      const rightRaw = decodeData(expr.slice(idx + op.length)).trim();
       const leftNum = Number(leftRaw);
       const rightNum = Number(rightRaw);
       const bothNum =
@@ -85,28 +101,28 @@ function replaceZeroArgTokens(text, ctx, flags) {
   }
 
   return out
-    .replace(/\$username\b/gi, ctx.username || 'Kullanıcı')
-    .replace(/\$mention\b/gi, ctx.userId ? `<@${ctx.userId}>` : '@kullanıcı')
-    .replace(/\$authorID\b/gi, ctx.userId || '')
-    .replace(/\$targetMention\b/gi, ctx.targetId ? `<@${ctx.targetId}>` : ctx.userId ? `<@${ctx.userId}>` : '')
-    .replace(/\$targetName\b/gi, ctx.targetName || ctx.username || 'Kullanıcı')
-    .replace(/\$targetID\b/gi, ctx.targetId || ctx.userId || '')
-    .replace(/\$targetRoleMention\b/gi, ctx.targetRoleId ? `<@&${ctx.targetRoleId}>` : '')
-    .replace(/\$targetRoleName\b/gi, ctx.targetRoleName || '')
-    .replace(/\$targetRoleID\b/gi, ctx.targetRoleId || '')
-    .replace(/\$serverName\b/gi, ctx.serverName || 'Sunucu')
-    .replace(/\$serverID\b/gi, ctx.serverId || '')
-    .replace(/\$memberCount\b/gi, String(ctx.memberCount || 0))
-    .replace(/\$boostCount\b/gi, String(ctx.boostCount || 0))
-    .replace(/\$roleCount\b/gi, String(ctx.roleCount || 0))
-    .replace(/\$channelName\b/gi, ctx.channelName || 'kanal')
-    .replace(/\$channelID\b/gi, ctx.channelId || '')
-    .replace(/\$authorAvatar\b/gi, ctx.authorAvatar || '')
-    .replace(/\$userAvatar\b/gi, ctx.authorAvatar || '')
-    .replace(/\$targetAvatar\b/gi, ctx.targetAvatar || ctx.authorAvatar || '')
-    .replace(/\$serverIcon\b/gi, ctx.serverIcon || '')
-    .replace(/\$date\b/gi, trDate)
-    .replace(/\$time\b/gi, trTime);
+    .replace(/\$username\b/gi, encodeData(ctx.username || 'Kullanıcı'))
+    .replace(/\$mention\b/gi, encodeData(ctx.userId ? `<@${ctx.userId}>` : '@kullanıcı'))
+    .replace(/\$authorID\b/gi, encodeData(ctx.userId || ''))
+    .replace(/\$targetMention\b/gi, encodeData(ctx.targetId ? `<@${ctx.targetId}>` : ctx.userId ? `<@${ctx.userId}>` : ''))
+    .replace(/\$targetName\b/gi, encodeData(ctx.targetName || ctx.username || 'Kullanıcı'))
+    .replace(/\$targetID\b/gi, encodeData(ctx.targetId || ctx.userId || ''))
+    .replace(/\$targetRoleMention\b/gi, encodeData(ctx.targetRoleId ? `<@&${ctx.targetRoleId}>` : ''))
+    .replace(/\$targetRoleName\b/gi, encodeData(ctx.targetRoleName || ''))
+    .replace(/\$targetRoleID\b/gi, encodeData(ctx.targetRoleId || ''))
+    .replace(/\$serverName\b/gi, encodeData(ctx.serverName || 'Sunucu'))
+    .replace(/\$serverID\b/gi, encodeData(ctx.serverId || ''))
+    .replace(/\$memberCount\b/gi, encodeData(String(ctx.memberCount || 0)))
+    .replace(/\$boostCount\b/gi, encodeData(String(ctx.boostCount || 0)))
+    .replace(/\$roleCount\b/gi, encodeData(String(ctx.roleCount || 0)))
+    .replace(/\$channelName\b/gi, encodeData(ctx.channelName || 'kanal'))
+    .replace(/\$channelID\b/gi, encodeData(ctx.channelId || ''))
+    .replace(/\$authorAvatar\b/gi, encodeData(ctx.authorAvatar || ''))
+    .replace(/\$userAvatar\b/gi, encodeData(ctx.authorAvatar || ''))
+    .replace(/\$targetAvatar\b/gi, encodeData(ctx.targetAvatar || ctx.authorAvatar || ''))
+    .replace(/\$serverIcon\b/gi, encodeData(ctx.serverIcon || ''))
+    .replace(/\$date\b/gi, encodeData(trDate))
+    .replace(/\$time\b/gi, encodeData(trTime));
 }
 
 /**
@@ -166,7 +182,8 @@ async function evaluateBdfdScript(rawScript, ctx = {}) {
 
     const fn = match[1].toLowerCase();
     const rawArgs = match[2];
-    const args = rawArgs.split(';');
+    const encodedArgs = rawArgs.split(';');
+    const args = encodedArgs.map(decodeData);
     let replacement = '';
 
     switch (fn) {
@@ -250,7 +267,7 @@ async function evaluateBdfdScript(rawScript, ctx = {}) {
         break;
       }
       case 'checkcondition': {
-        replacement = evaluateCondition(args[0]) ? 'true' : 'false';
+        replacement = evaluateCondition(encodedArgs[0]) ? 'true' : 'false';
         break;
       }
       case 'contains': {
@@ -265,7 +282,7 @@ async function evaluateBdfdScript(rawScript, ctx = {}) {
         break;
       }
       case 'onlyif': {
-        if (!evaluateCondition(args[0])) {
+        if (!evaluateCondition(encodedArgs[0])) {
           result.aborted = true;
           result.abortMessage = String(args.slice(1).join(';') || '').trim() || 'Koşul sağlanmadı.';
         }
@@ -291,7 +308,7 @@ async function evaluateBdfdScript(rawScript, ctx = {}) {
         break;
       }
       case 'if': {
-        const cond = evaluateCondition(args[0]);
+        const cond = evaluateCondition(encodedArgs[0]);
         replacement = cond ? String(args[1] ?? '') : String(args[2] ?? '');
         break;
       }
@@ -481,11 +498,11 @@ async function evaluateBdfdScript(rawScript, ctx = {}) {
         break;
       }
       case 'and': {
-        replacement = args.length > 0 && args.every((c) => evaluateCondition(c)) ? 'true' : 'false';
+        replacement = encodedArgs.every((c) => evaluateCondition(c)) ? 'true' : 'false';
         break;
       }
       case 'or': {
-        replacement = args.some((c) => evaluateCondition(c)) ? 'true' : 'false';
+        replacement = encodedArgs.some((c) => evaluateCondition(c)) ? 'true' : 'false';
         break;
       }
       case 'deletein': {
@@ -531,7 +548,7 @@ async function evaluateBdfdScript(rawScript, ctx = {}) {
 
     if (result.aborted) break;
 
-    text = text.slice(0, match.index) + replacement + text.slice(match.index + match[0].length);
+    text = text.slice(0, match.index) + encodeData(replacement) + text.slice(match.index + match[0].length);
   }
 
   if (result.aborted) {
@@ -559,7 +576,7 @@ async function evaluateBdfdScript(rawScript, ctx = {}) {
   }
 
   // Değerlendirme sonrası $token veya $ephemeral/$dm kalmışsa tekrar temizle
-  text = replaceZeroArgTokens(text, ctx, result);
+  text = decodeData(replaceZeroArgTokens(text, ctx, result));
 
   result.content = neutralizeMentions(text)
     .replace(/\n{3,}/g, '\n\n')

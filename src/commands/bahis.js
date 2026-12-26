@@ -8,7 +8,7 @@ const {
   ButtonStyle,
   MessageFlags,
 } = require('discord.js');
-const { getEconomySettings, getUserEconomy, addWallet } = require('../db');
+const { getEconomySettings, getUserEconomy, addWallet, spendWallet } = require('../db');
 const {
   getEffectiveMaxBet,
   getEffectiveMinBet,
@@ -222,6 +222,16 @@ module.exports = {
     }
 
     markGameCooldown(guildId, userId, game.id);
+
+    // Bahsi baştan düş (çifte harcama engeli)
+    const walletAfterBet = await spendWallet(guildId, userId, miktar);
+    if (walletAfterBet === null) {
+      return interaction.reply({
+        content: '❌ Bahis tahsil edilemedi: bakiyeniz yetersiz veya işlem başarısız oldu.',
+        flags: MessageFlags.Ephemeral,
+      });
+    }
+
     const titlePrefix = `${game.emoji || '🎲'} ${game.isim}`;
 
     // ENGINE A: CHANCE
@@ -232,10 +242,8 @@ module.exports = {
 
       const totalReturn = Math.floor(miktar * multiplier);
       const netProfit = totalReturn - miktar;
-      const netChange = won ? netProfit : -miktar;
 
-      await addWallet(guildId, userId, netChange);
-      const newWallet = (eco.wallet || 0) + netChange;
+      const newWallet = won ? await addWallet(guildId, userId, totalReturn) : walletAfterBet;
 
       const customText = formatCustomMessage(
         won ? game.winMessage : game.loseMessage,
@@ -312,8 +320,8 @@ module.exports = {
         status === 'lose' ? 0 : Math.floor(miktar * appliedMult);
       const netChange = status === 'lose' ? -miktar : totalReturn - miktar;
 
-      await addWallet(guildId, userId, netChange);
-      const newWallet = (eco.wallet || 0) + netChange;
+      const newWallet =
+        totalReturn > 0 ? await addWallet(guildId, userId, totalReturn) : walletAfterBet;
 
       const accent =
         status === 'jackpot'
@@ -356,9 +364,6 @@ module.exports = {
         ? game.choices.slice(0, 5)
         : ['🔴 Kırmızı', '⚫ Siyah', '🟢 Yeşil'];
     const choiceMultiplier = Math.max(1.1, Number(game.multiplier) || 2);
-
-    // Bahsi baştan düş (seçim sırasında çifte harcama engeli)
-    await addWallet(guildId, userId, -miktar);
 
     let finished = false;
     let chosenIdx = null;

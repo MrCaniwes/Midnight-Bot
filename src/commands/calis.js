@@ -5,7 +5,7 @@ const {
   SeparatorBuilder,
   MessageFlags,
 } = require('discord.js');
-const { getEconomySettings, getUserEconomy, updateUserEconomy, addWallet } = require('../db');
+const { getEconomySettings, getUserEconomy, claimEconomyReward } = require('../db');
 
 const WORK_PHRASES = {
   issiz: [
@@ -81,8 +81,13 @@ module.exports = {
     const totalEarned = baseSalary + jobBonusAmount + ringBonusAmount + charmBonusAmount;
 
     // Bakiyeyi güncelle ve lastWork kaydet
-    await addWallet(guildId, userId, totalEarned);
-    await updateUserEconomy(guildId, userId, { lastWork: new Date() });
+    const newWallet = await claimEconomyReward(guildId, userId, 'lastWork', eco.lastWork, totalEarned);
+    if (newWallet === null) {
+      return interaction.reply({
+        content: '⏳ Mesai şu anda işlenemedi veya az önce tamamlandı. Lütfen tekrar deneyin.',
+        flags: MessageFlags.Ephemeral,
+      });
+    }
 
     const phrases = eco.jobId === 'issiz' ? WORK_PHRASES.issiz : WORK_PHRASES.default;
     const randomPhrase = phrases[Math.floor(Math.random() * phrases.length)];
@@ -109,8 +114,7 @@ module.exports = {
       breakdown += `\n✨ **Bereket Tılsımı (+%25):** \`+${charmBonusAmount.toLocaleString()} ${settings.currencyEmoji}\``;
     }
 
-    const guncelCuzdan = (eco.wallet || 0) + totalEarned;
-    breakdown += `\n\n💰 **Güncel Cüzdan:** **${guncelCuzdan.toLocaleString()} ${settings.currencyEmoji}**`;
+    breakdown += `\n\n💰 **Güncel Cüzdan:** **${newWallet.toLocaleString()} ${settings.currencyEmoji}**`;
 
     container.addTextDisplayComponents(new TextDisplayBuilder().setContent(breakdown));
     container.addSeparatorComponents(new SeparatorBuilder().setDivider(true));

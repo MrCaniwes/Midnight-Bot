@@ -5,7 +5,7 @@ const {
   SeparatorBuilder,
   MessageFlags,
 } = require('discord.js');
-const { getEconomySettings, getUserEconomy, updateUserEconomy, addWallet } = require('../db');
+const { getEconomySettings, getUserEconomy, claimEconomyReward } = require('../db');
 
 module.exports = {
   data: new SlashCommandBuilder()
@@ -45,7 +45,7 @@ module.exports = {
 
     const now = Date.now();
 
-    let startTime = eco.lastPassive ? new Date(eco.lastPassive).getTime() : 0;
+    let startTime = eco.lastPassiveCollect ? new Date(eco.lastPassiveCollect).getTime() : 0;
     if (!startTime) {
       const oldestInvestment = userInvestments
         .map((i) => (i.boughtAt ? new Date(i.boughtAt).getTime() : 0))
@@ -105,10 +105,19 @@ module.exports = {
       });
     }
 
-    if (passiveIncome > 0) {
-      await addWallet(guildId, userId, passiveIncome);
+    const newWallet = await claimEconomyReward(
+      guildId,
+      userId,
+      'lastPassiveCollect',
+      eco.lastPassiveCollect,
+      passiveIncome
+    );
+    if (newWallet === null) {
+      return interaction.reply({
+        content: '⏳ Hasılat şu anda toplanamadı veya az önce toplandı. Lütfen tekrar deneyin.',
+        flags: MessageFlags.Ephemeral,
+      });
     }
-    await updateUserEconomy(guildId, userId, { lastPassive: new Date() });
 
     const container = new ContainerBuilder().setAccentColor(passiveIncome > 0 ? 0x2ecc71 : 0xe74c3c);
 
@@ -143,7 +152,7 @@ module.exports = {
     container.addSeparatorComponents(new SeparatorBuilder().setDivider(true));
     container.addTextDisplayComponents(
       new TextDisplayBuilder().setContent(
-        `💳 **Güncel Cüzdan Bakiyesi:** **${((eco.wallet || 0) + passiveIncome).toLocaleString()} ${settings.currencyEmoji}**\n` +
+        `💳 **Güncel Cüzdan Bakiyesi:** **${newWallet.toLocaleString()} ${settings.currencyEmoji}**\n` +
         (isVaultFull ? `\n⚠️ *Kasalar 24 saatlik maksimum kapasiteye ulaşmıştı.*` : `\n*İşletmeleriniz siz çevrimdışıyken de her saat nakit üretmeye devam eder.*`)
       )
     );

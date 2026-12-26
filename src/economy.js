@@ -13,7 +13,11 @@ const {
   getUserEconomy,
   updateUserEconomy,
   addWallet,
+  spendWallet,
 } = require('./db');
+
+// Aynı rolün çift tıklamayla iki kez satın alınmasını engeller
+const rolePurchasesInFlight = new Set();
 
 const MAX_ITEMS_PER_PAGE = 5;
 
@@ -249,8 +253,13 @@ async function handleShopInteraction(interaction) {
         });
       }
 
-      await addWallet(guildId, userId, -item.fiyat);
-      await updateUserEconomy(guildId, userId, { jobId: item.id });
+      const paid = await spendWallet(guildId, userId, item.fiyat, { jobId: item.id });
+      if (paid === null) {
+        return interaction.reply({
+          content: '❌ Satın alma tamamlanamadı: bakiyeniz yetersiz veya işlem zaten yapıldı.',
+          ephemeral: true,
+        });
+      }
 
       return interaction.reply({
         content: `🎉 **Tebrikler!** **${item.emoji || '💼'} ${item.isim}** mesleğine geçiş yaptınız! Artık her çalışmanızda ekstra **+%${item.bonusYuzdesi}** bonus maaş kazanacaksınız.`,
@@ -260,36 +269,50 @@ async function handleShopInteraction(interaction) {
 
     // Rol Satın Alma
     if (meta.key === 'roles') {
-      const member = await interaction.guild.members.fetch(userId).catch(() => null);
-      if (!member) {
-        return interaction.reply({ content: '❌ Sunucu üye bilgisi alınamadı.', ephemeral: true });
+      const purchaseKey = `${guildId}:${userId}:${item.rolId}`;
+      if (rolePurchasesInFlight.has(purchaseKey)) {
+        return interaction.reply({ content: '⏳ Bu satın alma zaten işleniyor.', ephemeral: true });
       }
-
-      if (member.roles.cache.has(item.rolId)) {
-        return interaction.reply({ content: `👑 Zaten <@&${item.rolId}> rolüne sahipsiniz!`, ephemeral: true });
-      }
+      rolePurchasesInFlight.add(purchaseKey);
 
       try {
-        await member.roles.add(item.rolId);
-      } catch (err) {
+        const member = await interaction.guild.members.fetch(userId).catch(() => null);
+        if (!member) {
+          return interaction.reply({ content: '❌ Sunucu üye bilgisi alınamadı.', ephemeral: true });
+        }
+
+        if (member.roles.cache.has(item.rolId)) {
+          return interaction.reply({ content: `👑 Zaten <@&${item.rolId}> rolüne sahipsiniz!`, ephemeral: true });
+        }
+
+        const paid = await spendWallet(guildId, userId, item.fiyat);
+        if (paid === null) {
+          return interaction.reply({
+            content: '❌ Satın alma tamamlanamadı: bakiyeniz yetersiz veya işlem zaten yapıldı.',
+            ephemeral: true,
+          });
+        }
+
+        try {
+          await member.roles.add(item.rolId);
+        } catch (err) {
+          await addWallet(guildId, userId, Math.floor(Number(item.fiyat) || 0));
+          return interaction.reply({
+            content: `⚠️ Rol verilemedi: Botun rol sırası bu rolü vermek için yeterli yetkiye sahip olmayabilir.`,
+            ephemeral: true,
+          });
+        }
+
         return interaction.reply({
-          content: `⚠️ Rol verilemedi: Botun rol sırası bu rolü vermek için yeterli yetkiye sahip olmayabilir.`,
+          content: `👑 **Tebrikler!** **${(item.fiyat || 0).toLocaleString()} ${settings.currencyEmoji}** karşılığında <@&${item.rolId}> rolünü satın aldınız!`,
           ephemeral: true,
         });
+      } finally {
+        rolePurchasesInFlight.delete(purchaseKey);
       }
-
-      await addWallet(guildId, userId, -item.fiyat);
-
-      return interaction.reply({
-        content: `👑 **Tebrikler!** **${(item.fiyat || 0).toLocaleString()} ${settings.currencyEmoji}** karşılığında <@&${item.rolId}> rolünü satın aldınız!`,
-        ephemeral: true,
-      });
     }
 
     // Diğer Eşyalar (Yüzük, Yatırım, Tılsım) -> Envantere Ekle
-    await addWallet(guildId, userId, -item.fiyat);
-
-    const inventory = eco.inventory || [];
     let itemType = 'item';
     if (meta.key === 'rings') itemType = 'ring';
     if (meta.key === 'investments') itemType = 'investment';
@@ -308,12 +331,14 @@ async function handleShopInteraction(interaction) {
       newItem.expiresAt = Date.now() + (item.sureSaat || 24) * 60 * 60 * 1000;
     }
 
-    inventory.push(newItem);
-    const updates = { inventory };
-    if (meta.key === 'investments' && !eco.lastPassive) {
-      updates.lastPassive = new Date();
+    // Ücret ve envanter aynı sorguda işlenir
+    const paid = await spendWallet(guildId, userId, item.fiyat, { appendItem: newItem });
+    if (paid === null) {
+      return interaction.reply({
+        content: '❌ Satın alma tamamlanamadı: bakiyeniz yetersiz veya işlem zaten yapıldı.',
+        ephemeral: true,
+      });
     }
-    await updateUserEconomy(guildId, userId, updates);
 
     let successMsg = `🛒 **Satın Alma Başarılı!** **${item.emoji || '📦'} ${item.isim}** satın alındı. (-${(item.fiyat || 0).toLocaleString()} ${settings.currencyEmoji})`;
     if (meta.key === 'rings') {

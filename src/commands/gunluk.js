@@ -5,7 +5,7 @@ const {
   SeparatorBuilder,
   MessageFlags,
 } = require('discord.js');
-const { getEconomySettings, getUserEconomy, updateUserEconomy, addWallet } = require('../db');
+const { getEconomySettings, getUserEconomy, claimEconomyReward } = require('../db');
 
 module.exports = {
   data: new SlashCommandBuilder()
@@ -41,10 +41,13 @@ module.exports = {
 
     const reward = settings.dailySalary || settings.dailyAmount || 1000;
 
-    await addWallet(guildId, userId, reward);
-    await updateUserEconomy(guildId, userId, { lastDaily: new Date() });
-
-    const newWallet = (eco.wallet || 0) + reward;
+    const newWallet = await claimEconomyReward(guildId, userId, 'lastDaily', eco.lastDaily, reward);
+    if (newWallet === null) {
+      return interaction.reply({
+        content: '⏳ Günlük ödül şu anda verilemedi veya az önce alındı. Lütfen tekrar deneyin.',
+        flags: MessageFlags.Ephemeral,
+      });
+    }
 
     const container = new ContainerBuilder().setAccentColor(0xf1c40f);
 

@@ -3768,43 +3768,125 @@ async function addWallet(guildId, userId, amount) {
   }
 }
 
+/**
+ * Cüzdandan atomik olarak para düşer. Bakiye yetersizse (veya işlem başarısızsa) hiçbir şey
+ * değiştirmeden null, aksi halde yeni cüzdan bakiyesini döner.
+ * jobId / appendItem verilirse meslek veya envanter aynı sorguda güncellenir.
+ */
+async function spendWallet(guildId, userId, amount, { jobId = null, appendItem = null } = {}) {
+  if (!guildId || !userId) return null;
+  const cost = Math.floor(Number(amount) || 0);
+  if (!Number.isSafeInteger(cost) || cost < 0) return null;
+  const key = `${guildId}_${userId}`;
+  const db = getPool();
+
+  if (!db) {
+    const user = userEconomyMemoryCache.get(key) || defaultUserEconomy(guildId, userId);
+    if (user.wallet < cost || (jobId && user.jobId === jobId)) return null;
+    user.wallet -= cost;
+    if (jobId) user.jobId = jobId;
+    if (appendItem) user.inventory = [...(user.inventory || []), appendItem];
+    userEconomyMemoryCache.set(key, user);
+    return user.wallet;
+  }
+
+  try {
+    // Kullanıcı satırı yoksa önce oluştur
+    await getUserEconomy(guildId, userId);
+
+    const params = [cost, guildId, userId];
+    const sets = ['"wallet" = "wallet" - $1', '"updatedAt" = NOW()'];
+    let where = '"guildId" = $2 AND "userId" = $3 AND "wallet" >= $1';
+    if (jobId) {
+      params.push(jobId);
+      sets.push(`"jobId" = $${params.length}`);
+      where += ` AND "jobId" IS DISTINCT FROM $${params.length}`;
+    }
+    if (appendItem) {
+      params.push(JSON.stringify([appendItem]));
+      sets.push(`"inventory" = COALESCE("inventory", '[]'::jsonb) || $${params.length}::jsonb`);
+    }
+
+    const res = await db.query(
+      `UPDATE "UserEconomy" SET ${sets.join(', ')} WHERE ${where} RETURNING "wallet"`,
+      params
+    );
+    if (res.rows.length === 0) return null;
+    userEconomyMemoryCache.delete(key);
+    return Number(res.rows[0].wallet);
+  } catch (err) {
+    console.warn('[DB] spendWallet hata:', err.message);
+    return null;
+  }
+}
+
+const REWARD_TIME_FIELDS = new Set(['lastDaily', 'lastWork', 'lastPassiveCollect']);
+
+/**
+ * Süreli ödülü ve zaman damgasını tek sorguda işler. Zaman damgası, çağıranın okuduğu
+ * değerden (expectedLast) farklıysa ödül başka bir istekte alınmıştır ve null döner.
+ */
+async function claimEconomyReward(guildId, userId, field, expectedLast, reward) {
+  if (!guildId || !userId || !REWARD_TIME_FIELDS.has(field)) return null;
+  const amount = Math.max(0, Math.floor(Number(reward) || 0));
+  const expected = expectedLast ? new Date(expectedLast) : null;
+  const key = `${guildId}_${userId}`;
+  const db = getPool();
+
+  if (!db) {
+    const user = userEconomyMemoryCache.get(key) || defaultUserEconomy(guildId, userId);
+    const current = user[field] ? new Date(user[field]).getTime() : null;
+    if (current !== (expected ? expected.getTime() : null)) return null;
+    user.wallet += amount;
+    user[field] = new Date();
+    userEconomyMemoryCache.set(key, user);
+    return user.wallet;
+  }
+
+  try {
+    await ensureTable(db);
+    const res = await db.query(
+      `UPDATE "UserEconomy"
+       SET "wallet" = "wallet" + $1, "${field}" = $2, "updatedAt" = NOW()
+       WHERE "guildId" = $3 AND "userId" = $4 AND "${field}" IS NOT DISTINCT FROM $5::timestamp
+       RETURNING "wallet"`,
+      [amount, new Date(), guildId, userId, expected]
+    );
+    if (res.rows.length === 0) return null;
+    userEconomyMemoryCache.delete(key);
+    return Number(res.rows[0].wallet);
+  } catch (err) {
+    console.warn('[DB] claimEconomyReward hata:', err.message);
+    return null;
+  }
+}
+
+const USER_ECONOMY_COLUMNS = [
+  'wallet', 'bank', 'jobId', 'inventory', 'marriedTo', 'ringId', 'marriageDate',
+  'lastDaily', 'lastWork', 'lastPassiveCollect', 'kaderPoints',
+];
+
+/** Yalnızca verilen alanları günceller; diğer sütunlara (ör. wallet) dokunmaz. */
 async function updateUserEconomy(guildId, userId, updateData) {
   if (!guildId || !userId) return null;
   const key = `${guildId}_${userId}`;
   const current = (await getUserEconomy(guildId, userId)) || defaultUserEconomy(guildId, userId);
   const merged = { ...current, ...updateData };
+  const columns = USER_ECONOMY_COLUMNS.filter((col) => updateData?.[col] !== undefined);
 
   const db = getPool();
-  if (db) {
+  if (db && columns.length > 0) {
     try {
       await ensureTable(db);
-      await db.query(`
-        INSERT INTO "UserEconomy" (
-          "id", "guildId", "userId", "wallet", "bank", "jobId", "inventory",
-          "marriedTo", "ringId", "marriageDate", "lastDaily", "lastWork",
-          "lastPassiveCollect", "kaderPoints", "updatedAt"
-        ) VALUES (
-          $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, NOW()
-        )
-        ON CONFLICT ("id") DO UPDATE SET
-          "wallet" = EXCLUDED."wallet",
-          "bank" = EXCLUDED."bank",
-          "jobId" = EXCLUDED."jobId",
-          "inventory" = EXCLUDED."inventory",
-          "marriedTo" = EXCLUDED."marriedTo",
-          "ringId" = EXCLUDED."ringId",
-          "marriageDate" = EXCLUDED."marriageDate",
-          "lastDaily" = EXCLUDED."lastDaily",
-          "lastWork" = EXCLUDED."lastWork",
-          "lastPassiveCollect" = EXCLUDED."lastPassiveCollect",
-          "kaderPoints" = EXCLUDED."kaderPoints",
-          "updatedAt" = NOW()
-      `, [
-        key, guildId, userId, merged.wallet, merged.bank, merged.jobId,
-        JSON.stringify(merged.inventory || []), merged.marriedTo, merged.ringId,
-        merged.marriageDate, merged.lastDaily, merged.lastWork,
-        merged.lastPassiveCollect, merged.kaderPoints
-      ]);
+      const values = columns.map((col) =>
+        col === 'inventory' ? JSON.stringify(updateData.inventory || []) : updateData[col]
+      );
+      const sets = columns.map((col, i) => `"${col}" = $${i + 3}`);
+      await db.query(
+        `UPDATE "UserEconomy" SET ${sets.join(', ')}, "updatedAt" = NOW()
+         WHERE "guildId" = $1 AND "userId" = $2`,
+        [guildId, userId, ...values]
+      );
     } catch (err) {
       console.warn('[DB] updateUserEconomy hata:', err.message);
     }
@@ -5654,6 +5736,38 @@ async function saveGiveaway(data) {
   }
 
   return normalized;
+}
+
+/** Katılımcıyı atomik ekler. Çekiliş kapandıysa veya kullanıcı zaten kayıtlıysa null döner. */
+async function addGiveawayEntry(id, userId) {
+  if (!id || !userId) return null;
+  const now = new Date();
+  const db = getPool();
+  if (!db) {
+    const g = giveawayMemoryCache.get(id);
+    if (!g || g.status !== 'ACTIVE' || new Date(g.endAt) <= now || g.entries.includes(userId)) return null;
+    g.entries = [...g.entries, userId];
+    return g;
+  }
+
+  await ensureTable(db);
+  try {
+    const res = await db.query(
+      `UPDATE "Giveaway"
+       SET "entries" = COALESCE("entries", '[]'::jsonb) || $2::jsonb, "updatedAt" = NOW()
+       WHERE "id" = $1 AND "status" = 'ACTIVE' AND "endAt" > $3
+         AND NOT (COALESCE("entries", '[]'::jsonb) @> $2::jsonb)
+       RETURNING *`,
+      [id, JSON.stringify([userId]), now]
+    );
+    if (!res.rows[0]) return null;
+    const updated = normalizeGiveawayRow(res.rows[0]);
+    giveawayMemoryCache.set(id, updated);
+    return updated;
+  } catch (err) {
+    console.warn('[DB] addGiveawayEntry hata:', err.message);
+    return null;
+  }
 }
 
 async function deleteGiveaway(guildId, id) {
@@ -7675,6 +7789,8 @@ module.exports = {
   getUserEconomy,
   updateUserEconomy,
   addWallet,
+  spendWallet,
+  claimEconomyReward,
   getEconomyLeaderboard,
   transferMoney,
   DEFAULT_JOBS,
@@ -7746,6 +7862,7 @@ module.exports = {
   getGiveawayById,
   getExpiredActiveGiveaways,
   saveGiveaway,
+  addGiveawayEntry,
   deleteGiveaway,
 
   getStreamNotifications,

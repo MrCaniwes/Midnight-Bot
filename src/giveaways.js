@@ -12,9 +12,11 @@ const {
   getGiveawayById,
   getExpiredActiveGiveaways,
   saveGiveaway,
+  addGiveawayEntry,
   getEconomySettings,
   getUserEconomy,
   addWallet,
+  spendWallet,
   getUserLevel,
 } = require('./db');
 const logger = require('./logger');
@@ -239,8 +241,7 @@ async function handleGiveawayJoin(interaction) {
     });
   }
 
-  const entries = Array.isArray(giveaway.entries) ? [...giveaway.entries] : [];
-  if (entries.includes(userId)) {
+  if (giveaway.entries.includes(userId)) {
     return interaction.reply({
       content: '✅ Bu çekilişe zaten katıldınız! Bol şanslar 🎉',
       flags: MessageFlags.Ephemeral,
@@ -273,7 +274,8 @@ async function handleGiveawayJoin(interaction) {
   const ecoSettings = await getEconomySettings(guildId).catch(() => null);
   const currencyEmoji = ecoSettings?.currencyEmoji || '🪙';
 
-  if (Number(giveaway.entryCost) > 0) {
+  const entryCost = Math.floor(Number(giveaway.entryCost) || 0);
+  if (entryCost > 0) {
     if (!ecoSettings?.enabled) {
       return interaction.reply({
         content: '🔒 Ücretli çekiliş için ekonomi sistemi aktif olmalıdır.',
@@ -287,18 +289,29 @@ async function handleGiveawayJoin(interaction) {
         flags: MessageFlags.Ephemeral,
       });
     }
-    await addWallet(guildId, userId, -Number(giveaway.entryCost));
+    if ((await spendWallet(guildId, userId, entryCost)) === null) {
+      return interaction.reply({
+        content: '❌ Katılım ücreti tahsil edilemedi. Lütfen bakiyenizi kontrol edip tekrar deneyin.',
+        flags: MessageFlags.Ephemeral,
+      });
+    }
   }
 
-  entries.push(userId);
-  const updated = await saveGiveaway({ ...giveaway, entries });
+  const updated = await addGiveawayEntry(giveawayId, userId);
+  if (!updated) {
+    if (entryCost > 0) await addWallet(guildId, userId, entryCost);
+    return interaction.reply({
+      content: '❌ Katılım kaydedilemedi: zaten katılmış olabilirsiniz veya çekiliş sona erdi. Ücret alındıysa iade edildi.',
+      flags: MessageFlags.Ephemeral,
+    });
+  }
 
   try {
     await interaction.message.edit(buildGiveawayPayload(updated, currencyEmoji));
   } catch (e) {}
 
   return interaction.reply({
-    content: `🎉 **${giveaway.prize}** çekilişine başarıyla katıldınız! (Toplam Katılımcı: **${entries.length}**)`,
+    content: `🎉 **${giveaway.prize}** çekilişine başarıyla katıldınız! (Toplam Katılımcı: **${updated.entries.length}**)`,
     flags: MessageFlags.Ephemeral,
   });
 }
