@@ -1,7 +1,7 @@
-FROM node:20-alpine
+FROM node:22-alpine
 
 RUN apk add --no-cache ffmpeg python3 py3-pip ttf-dejavu && \
-    pip install --break-system-packages -U yt-dlp
+    pip install --break-system-packages -U "yt-dlp[default]"
 
 WORKDIR /app
 

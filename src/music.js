@@ -29,7 +29,7 @@ try {
 } catch {
   console.log('⚙️ yt-dlp ses motoru bulunamadı, otomatik yükleniyor...');
   try {
-    execSync('apk add --no-cache py3-pip && pip install --break-system-packages -U yt-dlp', { stdio: 'inherit' });
+    execSync('apk add --no-cache py3-pip && pip install --break-system-packages -U "yt-dlp[default]"', { stdio: 'inherit' });
     console.log('✅ yt-dlp ses motoru kuruldu.');
   } catch (err) {
     console.error('❌ yt-dlp kurulum hatası:', err);
@@ -255,6 +255,18 @@ const ALLOWED_MUSIC_HOSTS = new Set([
   'youtu.be',
 ]);
 const MAX_CONCURRENT_YTDLP_SEARCHES = 4;
+const YTDLP_SEARCH_TIMEOUT_MS = 30_000;
+// Arama yalnızca başlık/süre gibi bilgileri okur; ses formatlarını çözmez.
+// Böylece hem hızlı kalır hem de format hatası aramayı düşürmez.
+const YTDLP_SEARCH_ARGS = [
+  '--print', '%(title)s\t%(id)s\t%(duration_string)s\t%(webpage_url)s\t%(uploader)s',
+  '--flat-playlist',
+  '--ignore-no-formats-error',
+  '--no-playlist',
+  '--no-warnings',
+  '--socket-timeout', '10',
+  '--extractor-args', 'youtube:player_skip=js',
+];
 let activeYtDlpSearches = 0;
 
 function isAllowedMusicUrl(rawUrl) {
@@ -286,20 +298,16 @@ function searchTrack(query) {
     activeYtDlpSearches += 1;
 
     execFile('yt-dlp', [
-      '--print', '%(title)s\t%(id)s\t%(duration_string)s\t%(webpage_url)s\t%(uploader)s',
-      '--no-playlist',
-      '--no-warnings',
-      '--socket-timeout', '10',
-      '--extractor-args', 'youtube:player_client=android,ios',
+      ...YTDLP_SEARCH_ARGS,
       '--',
       searchArg
-    ], { timeout: 15000, maxBuffer: 1024 * 1024 }, (err, stdout, stderr) => {
+    ], { timeout: YTDLP_SEARCH_TIMEOUT_MS, maxBuffer: 1024 * 1024 }, (err, stdout, stderr) => {
       activeYtDlpSearches = Math.max(0, activeYtDlpSearches - 1);
       if (err || !stdout.trim()) {
         console.error('yt-dlp arama hatası:', err, stderr);
         return resolve(null);
       }
-      const parts = stdout.trim().split('\t');
+      const parts = stdout.trim().split('\n')[0].split('\t');
       const title = parts[0] || 'Bilinmeyen Şarkı';
       const id = parts[1] || '';
       const duration = parts[2] || 'Bilinmiyor';
@@ -336,14 +344,10 @@ function searchMultipleTracks(query, count = 5) {
     activeYtDlpSearches += 1;
 
     execFile('yt-dlp', [
-      '--print', '%(title)s\t%(id)s\t%(duration_string)s\t%(webpage_url)s\t%(uploader)s',
-      '--no-playlist',
-      '--no-warnings',
-      '--socket-timeout', '10',
-      '--extractor-args', 'youtube:player_client=android,ios',
+      ...YTDLP_SEARCH_ARGS,
       '--',
       searchArg
-    ], { timeout: 15000, maxBuffer: 1024 * 1024 }, (err, stdout, stderr) => {
+    ], { timeout: YTDLP_SEARCH_TIMEOUT_MS, maxBuffer: 1024 * 1024 }, (err, stdout, stderr) => {
       activeYtDlpSearches = Math.max(0, activeYtDlpSearches - 1);
       if (err || !stdout.trim()) {
         console.error('yt-dlp çoklu arama hatası:', err, stderr);
@@ -401,12 +405,28 @@ function startAudioStream(queue, track, seekSeconds = 0) {
     '--no-playlist',
     '--max-filesize', '150M',
     '--socket-timeout', '15',
-    '--extractor-args', 'youtube:player_client=android,ios',
+    // YouTube imzalarını çözmek için gerekli (yt-dlp en az Node 22 ister)
+    '--js-runtimes', 'node',
     '--',
     track.url
   ], { stdio: ['ignore', 'pipe', 'pipe'] });
 
   const ffmpeg = spawn('/usr/bin/ffmpeg', ffmpegArgs, { stdio: ['pipe', 'pipe', 'ignore'] });
+
+  // stderr okunmazsa çalma hataları sessizce kaybolur
+  let ytdlError = '';
+  ytdl.stderr.on('data', (chunk) => {
+    ytdlError = (ytdlError + chunk).slice(-2000);
+  });
+  ytdl.on('error', (err) => {
+    console.error('yt-dlp başlatılamadı:', err.message);
+  });
+  ytdl.on('close', (code) => {
+    // Şarkı geçilince süreç sinyalle kapatılır (code null), o hata değildir
+    if (code && queue.currentYtdl === ytdl) {
+      console.error(`yt-dlp çalma hatası (${track.url}):`, ytdlError.trim());
+    }
+  });
 
   ytdl.stdout.on('error', (err) => {
     if (err.code === 'EPIPE' || err.code === 'ERR_STREAM_PREMATURE_CLOSE') return;
